@@ -1,207 +1,59 @@
-<p align="center">
-  <img src="docs/assets/logo.svg" width="128" height="128" alt="Nestbox logo: a nest box with a phone inside">
-</p>
+# NestPilot
 
-<h1 align="center">Nestbox</h1>
+> **Based on Nestbox by BrainCluster and contributors**
+>
+> An AI assistant app for controlling virtual phones running on the Nestbox runtime.
 
-<p align="center">
-  <b>Older Android versions, running as an app on your phone.</b><br>
-  No root, no ads, no accounts, no telemetry. Free software (GPL-3.0).
-</p>
+NestPilot is a **separate project** built on the [Nestbox](https://github.com/BrainCluster/nestbox) codebase. It is not a feature of Nestbox itself. The split and its licence/credit terms were discussed in [BrainCluster/nestbox#35](https://github.com/BrainCluster/nestbox/issues/35), where the Nestbox maintainer approved this separate project and asked for this credit line.
 
-<p align="center">
-  <a href="https://github.com/BrainCluster/nestbox/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/BrainCluster/nestbox?color=4fb3a9"></a>
-  <img alt="Android 10 or later, arm64" src="https://img.shields.io/badge/host-Android%2010%2B%20arm64-2f857c">
-  <img alt="Licence: GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-1c242c">
-</p>
+NestPilot is an early **UI preview** (`0.1.0-alpha.1`). The assistant UI, virtual-phone/ROM management and model settings are being built here; the inherited Nestbox runtime remains the engine that creates, boots and displays virtual phones.
 
-Nestbox runs a complete Android system (Android 4.4 KitKat up to Android 13)
-inside an ordinary app. Each **virtual phone** boots its own init, system
-server, launcher and apps, with its own storage, settings and installed
-apps, and you use it full screen like a second phone. Old games and apps
-that no longer install or start on a modern phone run in it as they did on
-the phones they were made for.
+## What is in this first preview
 
-There is no hypervisor and nothing is emulated instruction by instruction:
-the guest's code runs directly on the phone's CPU, as processes of the
-Nestbox app, and the GPU draws its screen. On phones without 32-bit support,
-32-bit code is translated.
+- **First-run onboarding** — a short, skippable carousel (what NestPilot does → prepare a virtual phone → pick a model), followed by a preparation checklist before entering chat.
+- **Virtual phones** — a NestPilot screen wired to the real Nestbox runtime: list created virtual phones, create one from an installed ROM, start, stop, open its display, delete (when stopped), show which ones are running against the 3-slot limit, and show Nestbox job progress.
+- **ROM management** — list installed ROMs, import a `.nbrom` file from the phone, download official Nestbox ROMs from the upstream release page, delete installed ROMs, and show import/download progress.
+- **Chat home + task preview** — the Droidance-inspired single-column chat design. The target virtual phone can be picked in chat; sending a task starts a stopped virtual phone through Nestbox before showing the task preview. “Open myself” starts the phone if needed and opens the real Nestbox display.
+- **Model settings** — local / cloud tabs:
+  - Local model page with the concept UI for installed models, downloads, Wi-Fi-only toggle and storage. **Local downloads are simulated for now.**
+  - Cloud model page with multiple custom-named endpoints (e.g. “中转 A · 主力”, “中转 B · 备用”), masked keys, default selection and a local-only switch.
+  - Add/edit cloud endpoint page: custom name, base URL, API key, and an **automatically fetched, searchable model dropdown**. Filling the base URL and key calls the OpenAI-compatible `GET {baseUrl}/models` directly; there is no NestPilot server in between.
+- **Compatibility entry** — the original Nestbox manager is still inside the app under **Nestbox 兼容管理** in the drawer, so every existing Nestbox capability (settings, ROMs, etc.) stays reachable while the new UI is under construction.
 
-> **Status: alpha.** The virtual phones work well, and the app's own
-> screens are still being built. Expect rough edges, and back up what you
-> keep in a virtual phone.
+## Not wired yet (important)
 
-## Screenshots
+This is a UI-first alpha, so several things are deliberately still mock data or incomplete:
 
-Virtual phones, as they show on the phone (screenshots from a Poco F3):
+- **AI tasks are a preview.** The chat thread, progress card, mini virtual-phone window, pause/stop and mid-task instruction flow use seeded demo data. No model is called to operate the phone yet and no automatic UI actions are executed. The target-selection and start/stop/open parts are real.
+- **Local model downloads and inference are simulated.** The seeded local catalog, sizes, progress and completion are demo data. No model file is downloaded and no local inference runtime is included yet.
+- **Cloud endpoint key storage is in memory only.** Keys are not written to disk yet, so encrypted persistence still needs to be implemented before this is safe for daily use. Fetched model lists and the selected model are real network results, but tool-calling / vision capability probing is not implemented; “Save and test” currently re-checks the endpoint and that the selected model is in its model list.
+- Anthropic and Gemini template rows are visible but not configurable yet; current cloud configuration targets OpenAI-compatible endpoints. The upstream ROM download and import flows for unsigned ROMs are not exposed in the new UI (official signed ROMs only).
+- The legacy Nestbox manager is still present for compatibility and is reachable from the drawer. Its update check now points at this repository; it may show “no release” until NestPilot publishes its own releases.
 
-<table>
-  <tr>
-    <td align="center"><img src="docs/assets/screens/android-4.4.png" width="180" alt="Android 4.4 home screen"><br>Android 4.4</td>
-    <td align="center"><img src="docs/assets/screens/android-5.1.png" width="180" alt="Android 5.1 home screen"><br>Android 5.1</td>
-    <td align="center"><img src="docs/assets/screens/android-7.1.png" width="180" alt="Android 7.1 home screen"><br>Android 7.1</td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/assets/screens/android-9.png" width="180" alt="Android 9 home screen"><br>Android 9</td>
-    <td align="center"><img src="docs/assets/screens/android-11.png" width="180" alt="Android 11 home screen"><br>Android 11</td>
-    <td align="center"><img src="docs/assets/screens/android-13.png" width="180" alt="Android 13 home screen"><br>Android 13</td>
-  </tr>
-</table>
+See [docs/CHANGES-FROM-NESTBOX.md](docs/CHANGES-FROM-NESTBOX.md) for the exact list of modifications from upstream Nestbox.
 
-Games of the Android 4 era, drawn by the phone's GPU in an Android 4.4
-virtual phone:
+## Build
 
-<table>
-  <tr>
-    <td align="center"><img src="docs/assets/screens/game-cut-the-rope.jpg" width="180" alt="Cut the Rope"></td>
-    <td align="center"><img src="docs/assets/screens/game-wheres-my-water.jpg" width="180" alt="Where's My Water?"></td>
-    <td align="center"><img src="docs/assets/screens/game-temple-run.jpg" width="180" alt="Temple Run"></td>
-  </tr>
-  <tr>
-    <td align="center" colspan="2"><img src="docs/assets/screens/game-angry-birds.jpg" width="368" alt="Angry Birds, in landscape"></td>
-    <td align="center"><img src="docs/assets/screens/android-9-recents.png" width="180" alt="Recents in Android 9"><br>Recents, Android 9</td>
-  </tr>
-</table>
+Requirements are the same as Nestbox: JDK 17, Android SDK 36, and the Android Gradle plugin toolchain. The quickest check on a developer machine:
 
-## Features
+```powershell
+./gradlew :app:assembleDebug
+# APK: app/build/outputs/apk/debug/app-debug.apk
 
-**Android versions**
-
-- Android 4.4, 5.1, 7.1, 9, 11, 12 and 13, from Nestbox's own ROMs, built
-  from AOSP and attached to every release. Install one in the app with
-  **Download ROM…** or **Import ROM…**; ROMs are signed, and **Check for
-  updates** offers newer builds.
-- Several virtual phones, each with its own data, screen size and
-  settings, made from any installed ROM. Up to three run at the same
-  time, each in its own window in the phone's recent apps.
-- 32-bit Android: Android 4.4 (32-bit only) and the 32-bit side of the
-  others run on 64-bit-only phones, through a translator built on
-  [Dynarmic](https://github.com/dima-xd/dynarmic). Phones that still run
-  32-bit code natively use it directly.
-
-**Using a virtual phone**
-
-- Full-screen display with multi-touch, the Back, Home and Recents keys,
-  the phone's volume keys, and screen rotation.
-- Graphics through the phone's GPU (OpenGL ES 2.0, with the Android
-  emulator's renderer ported to run on the phone), or on the CPU where the
-  GPU cannot run it.
-- Internet through the phone's connection, shown to apps as Wi-Fi.
-  Optional ad blocking per virtual phone (on by default).
-- Sound on the phone's speaker or headphones, and the phone's microphone
-  (Nestbox's own ROMs).
-- The phone's accelerometer, gyroscope and compass, and its battery level.
-- Typing with the virtual phone's own keyboard, and a clipboard shared
-  both ways with the phone.
-- Root for apps inside the virtual phone, as a per-phone setting (Nestbox's
-  own ROMs).
-
-**Apps and files**
-
-- Install an APK into a virtual phone from any file manager or browser
-  download (**Open with Nestbox** or **Share**), or with **Install app…**.
-- `/sdcard/Shared` in each virtual phone is a folder on the phone, which
-  the phone's file manager and a PC over USB can reach.
-
-**Privacy and distribution**
-
-- No accounts, no ads, no telemetry. Nestbox goes online only when you ask
-  it to: downloading a ROM, or checking for updates.
-- No Google apps or services are included. You can install microG or any
-  app store yourself.
-- Reproducible builds: the release APK can be rebuilt byte for byte from
-  its tag, for F-Droid and anyone who wants to check
-  ([docs/specs/release.md](docs/specs/release.md)). Obtainium picks up
-  releases directly.
-
-## How it works
-
-Every guest process is an ordinary process of the Nestbox app, started by
-a small loader. A syscall shim in each one, built on seccomp, makes the
-unmodified Android userspace believe it owns a machine: it maps paths into
-the virtual phone's folder, presents fake user IDs and mounts, and sends
-device access to replacements for the kernel drivers Android needs. A
-supervisor process implements binder (Android's IPC) and the emulator's
-devices (graphics pipe, input, sound, sensors), and the app's renderer
-turns the guest's OpenGL ES calls into calls to the phone's GPU.
-
-See [docs/PLAN.md](docs/PLAN.md) for the architecture and
-[docs/specs/](docs/specs/) for the details of each part.
-
-## Getting started
-
-1. Download `nestbox-<version>.apk` from the
-   [latest release](https://github.com/BrainCluster/nestbox/releases/latest)
-   and install it.
-2. In Nestbox, tap **Download ROM…**. The suggested address is the newest
-   Android 7.1 ROM; the release lists the others (4.4, 5.1, 9, 11, 12, 13),
-   whose addresses work too. Or download a `.nbrom` file and use
-   **Import ROM…**.
-3. Make a virtual phone from the ROM, start it, and open its screen.
-   The first boot takes longer than the next ones, while Android prepares
-   its apps.
-
-**Requirements:** a phone with Android 10 or later and a 64-bit ARM CPU,
-and free storage for the ROM and each virtual phone (a ROM download is
-150 to 450 MB, a virtual phone grows with what you install). 6 GB of RAM or
-more is comfortable. Developed and tested on a Poco F3 (Snapdragon 870)
-and a Poco F6 (Snapdragon 8s Gen 3, no 32-bit support).
-
-## Limitations
-
-- **Not a security sandbox.** Every process of every virtual phone runs as
-  the Nestbox app, so they are not isolated from each other or from
-  Nestbox's own data. Do not use a virtual phone to contain apps you do not
-  trust.
-- No Google Play services, and no mobile network, calls or SMS.
-- No camera, GPS or Bluetooth.
-- Speed: native code runs at full speed; on phones without 32-bit support,
-  32-bit code is translated and slower.
-
-Release notes are in [docs/releases/](docs/releases/), and the work in
-progress is tracked in [docs/TASKS.md](docs/TASKS.md).
-
-## Building and testing
-
-Requirements: JDK 17, Android SDK (platform 36, build-tools 36, NDK 29),
-Rust stable with targets `aarch64-linux-android` and `armv7-linux-androideabi`,
-`cargo-ndk`, Python 3.
-
-```
-python tools/nb.py doctor      # check tools and the connected phone
-python tools/nb.py build       # native programs + debug APK
-python tools/nb.py install
-python tools/nb.py test t_pass # run a test program in shell and app sandboxes
-
-python tools/nb.py rootfs fetch 25   # Android 7.1 emulator image -> rootfs tar (needs root on the phone)
-python tools/nb.py guest setup       # unpack it inside the app
-python tools/nb.py guest test m1     # guest conformance suite
-python tools/nb.py guest test m2 --boot   # boots the guest, then binder and ashmem checks
-python tools/nb.py guest test m3 --boot 2  # headless boot: pm, am, services
-python tools/nb.py guest test m4 --boot 2  # launcher, storage, input device
-python tools/nb.py guest test m5 --boot 2  # network: DNS, TCP, HTTP, framework network
-python tools/nb.py guest boot --keep  # leave a guest running; `guest stop` ends it
-                                      # (--display 1080x1920@420: another screen)
-python tools/nb.py guest displaytest # screen size, density and touch of a running guest
-python tools/nb.py guest uitest      # taps, keys and swipes against the running guest
-python tools/nb.py guest installtest # APK install from the phone, /sdcard/Shared
-python tools/nb.py guest audiotest   # a 440 Hz tone from a guest app (after installtest)
-python tools/nb.py guest keytest     # typing, paste and copy in a guest text field (after installtest)
-python tools/nb.py rom pack --push   # signed .nbrom of the dev image, copied to the phone
-python tools/nb.py instrument        # the app's instrumentation tests; keeps the app's data
-python tools/nb.py licences          # regenerate the licences screen after changing a dependency
-                                     # (never use Gradle's connectedAndroidTest: it uninstalls the app)
-python tools/nb.py guest tap 360 640 # also: swipe X1 Y1 X2 Y2 [MS], key CODE, fps [S]
-python tools/nb.py guest screenshot out.png   # needs adb root
-python tools/nb.py guest script file.sh       # run a shell script in the guest
-python tools/nb.py guest sh          # interactive guest shell
+./gradlew :app:testDebugUnitTest --tests "org.nestbox.app.pilot.OpenAiModelListTest"
 ```
 
-## Licence
+The new application id is `org.nestpilot.app`, so a debug build can be installed alongside Nestbox (`org.nestbox.app`). Install on a connected test phone with:
 
-Nestbox is free software under the GNU General Public License, version 3
-(see `LICENSE`).
+```powershell
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n org.nestpilot.app/org.nestbox.app.pilot.PilotActivity
+```
 
-`renderer/emugl/` is the Android emulator's host renderer, under the
-Apache License 2.0; the licence notice is at the top of each of its files,
-and `renderer/README.md` lists what was changed.
+A newly installed app starts with no virtual phones and no ROMs. Use **虚拟手机 → ROM 管理** to download an official ROM or import a `.nbrom` file, then create and start a virtual phone.
+
+## Project status and contributing
+
+This is an early alpha. The most useful next steps are wiring a real task executor to an existing cloud endpoint, encrypted API-key persistence, real local-model downloading/inference, and capability tests for tool calling and vision. Issues and pull requests are welcome.
+
+New NestPilot code is licensed under **GPL-3.0-or-later**. Nestbox code and assets remain under their original licences; see [CREDITS.md](CREDITS.md) and [LICENSE](LICENSE). The upstream Nestbox README is kept verbatim in [README.nestbox.md](README.nestbox.md).

@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 tuke-code and NestPilot contributors
+//
+// NestPilot is based on Nestbox by BrainCluster and contributors.
+package org.nestbox.app.pilot
+
+import android.graphics.Color as AndroidColor
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.background
+import org.nestbox.app.VmClient
+
+/**
+ * The launcher for NestPilot. The inherited Nestbox activities (the legacy
+ * virtual-phone manager, display, settings) are still available from the
+ * navigation drawer while the assistant UI is being built.
+ */
+class PilotActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        // Connect to the Nestbox virtual-phone runtime (the VmService slots and
+        // the long-job service). This is the same bind the legacy manager uses.
+        VmClient.bind(this)
+        setContent {
+            PilotTheme {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(PilotColors.Paper)
+                        .pilotBackground(),
+                ) {
+                    PilotRoot()
+                }
+            }
+        }
+    }
+}

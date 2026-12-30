@@ -1,0 +1,514 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 tuke-code and NestPilot contributors
+//
+// NestPilot is based on Nestbox by BrainCluster and contributors.
+package org.nestbox.app.pilot
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.nestbox.app.DisplayActivity
+import org.nestbox.app.Library
+import org.nestbox.app.Vm
+import org.nestbox.app.VmClient
+import org.nestbox.app.VmSlots
+import org.nestbox.app.VmState
+import org.nestbox.app.VmStateMachine
+
+private const val PREFS_NAME = "pilot_prefs"
+private const val KEY_ONBOARDING_SEEN = "onboarding_seen"
+
+private sealed interface PilotScreen {
+    data object Onboarding : PilotScreen
+    data object Setup : PilotScreen
+    data object ChatHome : PilotScreen
+    data class TaskRunning(val goal: String, val vmLabel: String, val vmId: String) : PilotScreen
+    data object ModelsLocal : PilotScreen
+    data object ModelsCloud : PilotScreen
+    data class ModelConfig(val editId: String? = null) : PilotScreen
+    data object Phones : PilotScreen
+    data object Roms : PilotScreen
+}
+
+/**
+ * Root of the NestPilot assistant UI.
+ *
+ * Virtual phone and ROM management are wired to the Nestbox runtime. The task
+ * thread, simulated local downloads and the seeded demo endpoints are still
+ * UI-preview data; model list fetching for new cloud endpoints is real.
+ */
+@Composable
+fun PilotRoot() {
+    val context = LocalContext.current
+    val state = remember { PilotAppState() }
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val scope = rememberCoroutineScope()
+    var backStack by remember {
+        mutableStateOf(
+            listOf<PilotScreen>(
+                if (prefs.getBoolean(KEY_ONBOARDING_SEEN, false)) PilotScreen.ChatHome else PilotScreen.Onboarding,
+            ),
+        )
+    }
+    var menuOpen by remember { mutableStateOf(false) }
+    var vmPickerOpen by remember { mutableStateOf(false) }
+
+    // Real Nestbox runtime state.
+    val slots by VmClient.slots.collectAsState()
+    val job by VmClient.job.collectAsState()
+    var containers by remember { mutableStateOf<List<Library.Container>>(emptyList()) }
+    var roms by remember { mutableStateOf<List<Library.Rom>>(emptyList()) }
+    var reloadKey by remember { mutableStateOf(0) }
+    var targetVmId by remember { mutableStateOf<String?>(null) }
+    var pendingOpenVmId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(job.state, job.kind, reloadKey) {
+        val (loadedContainers, loadedRoms) = withContext(Dispatchers.IO) {
+            Library.containers(context.filesDir) to Library.roms(context.filesDir)
+        }
+        containers = loadedContainers
+        roms = loadedRoms
+    }
+
+    // Simulated local-model downloads advance while the preview is open.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(250)
+            state.tickDownloads()
+        }
+    }
+
+    // Open the display of a virtual phone as soon as a requested start finishes.
+    LaunchedEffect(slots, pendingOpenVmId) {
+        val id = pendingOpenVmId ?: return@LaunchedEffect
+        if (vmStateOf(slots, id) == VmState.RUNNING) {
+            pendingOpenVmId = null
+            context.startActivity(DisplayActivity.intent(context, id))
+        }
+    }
+
+    val targetVm = containers.firstOrNull { it.id == targetVmId }
+        ?: containers.firstOrNull { vmStateOf(slots, it.id) == VmState.RUNNING }
+        ?: containers.firstOrNull()
+    val setupVm = containers.firstOrNull { vmStateOf(slots, it.id) == VmState.RUNNING } ?: targetVm
+    val setupState = setupVm?.let { vmStateOf(slots, it.id) } ?: VmState.STOPPED
+    val setupRunning = setupVm != null && setupState == VmState.RUNNING
+
+    fun toast(message: String) {
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    fun markOnboardingSeen() {
+        prefs.edit().putBoolean(KEY_ONBOARDING_SEEN, true).apply()
+    }
+
+    /** Asks the Nestbox runtime to start a container. Returns false if it could not start. */
+    fun beginStart(id: String): Boolean {
+        val container = containers.firstOrNull { it.id == id }
+        if (container == null) {
+            toast("没有找到这台虚拟手机")
+            return false
+        }
+        val gpu = Library.settings(Vm.containerDir(context, id)).gpu
+        return when (VmClient.start(id, gpu)) {
+            VmClient.Start.STARTED, VmClient.Start.ALREADY_RUNNING -> true
+            VmClient.Start.NO_SLOT -> {
+                toast("最多同时运行 ${VmSlots.COUNT} 台虚拟手机，请先停止一台")
+                false
+            }
+            VmClient.Start.FAILED -> {
+                toast("启动失败，请稍后再试")
+                false
+            }
+        }
+    }
+
+    /** Opens the virtual phone; starts it first when it is stopped. */
+    fun openDisplayOrStart(id: String) {
+        when (vmStateOf(slots, id)) {
+            VmState.RUNNING -> context.startActivity(DisplayActivity.intent(context, id))
+            VmState.STARTING -> {
+                pendingOpenVmId = id
+                toast("虚拟手机正在启动，启动后会打开画面…")
+            }
+            VmState.STOPPING -> toast("虚拟手机正在停止，请稍后再打开")
+            else -> if (beginStart(id)) {
+                pendingOpenVmId = id
+                toast("正在启动虚拟手机，启动后会自动打开画面…")
+            }
+        }
+    }
+
+    fun startTask(goal: String) {
+        val vm = targetVm
+        if (vm == null) {
+            toast("还没有虚拟手机，请先创建并启动一台")
+            backStack = backStack + PilotScreen.Phones
+            return
+        }
+        val label = androidLabel(vm.androidApi)
+        when (vmStateOf(slots, vm.id)) {
+            VmState.RUNNING -> {
+                backStack = backStack + PilotScreen.TaskRunning(goal, label, vm.id)
+            }
+            VmState.STARTING -> toast("虚拟手机正在启动，请稍后再发送")
+            VmState.STOPPING -> toast("虚拟手机正在停止，请稍后")
+            else -> if (beginStart(vm.id)) {
+                // The runtime starts the VM; the task page below is still a UI
+                // preview until the assistant executor is wired in.
+                toast("正在启动 $label，任务会绑定到这台虚拟手机")
+                backStack = backStack + PilotScreen.TaskRunning(goal, label, vm.id)
+            }
+        }
+    }
+
+    val romPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val started = withContext(Dispatchers.IO) {
+                try {
+                    var size = 0L
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst() && !cursor.isNull(0)) size = cursor.getLong(0)
+                    }
+                    context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                        VmClient.importRom(pfd, size, allowUnsigned = false)
+                    } ?: false
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            if (!started) toast("无法导入 ROM：文件无法读取，或已有任务正在运行")
+        }
+    }
+
+    fun openLegacyManager() {
+        context.startActivity(Intent(context, org.nestbox.app.MainActivity::class.java))
+    }
+
+    val isHome = backStack.lastOrNull() == PilotScreen.ChatHome
+    BackHandler(enabled = vmPickerOpen || menuOpen || !isHome) {
+        when {
+            vmPickerOpen -> vmPickerOpen = false
+            menuOpen -> menuOpen = false
+            backStack.lastOrNull() == PilotScreen.Onboarding -> {
+                markOnboardingSeen()
+                backStack = listOf(PilotScreen.ChatHome)
+            }
+            backStack.size > 1 -> backStack = backStack.dropLast(1)
+            else -> backStack = listOf(PilotScreen.ChatHome)
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().pilotBackground()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .imePadding(),
+        ) {
+            when (val screen = backStack.last()) {
+                PilotScreen.Onboarding -> PilotOnboardingScreen(
+                    onSkip = {
+                        markOnboardingSeen()
+                        backStack = listOf(PilotScreen.ChatHome)
+                    },
+                    onStartSetup = {
+                        markOnboardingSeen()
+                        backStack = listOf(PilotScreen.Setup)
+                    },
+                )
+
+                PilotScreen.Setup -> PilotSetupScreen(
+                    vmCount = containers.size,
+                    vmRunning = setupRunning,
+                    vmName = setupVm?.name,
+                    vmStatus = vmStateText(setupState),
+                    state = state,
+                    onOpenPhones = { backStack = listOf(PilotScreen.Setup, PilotScreen.Phones) },
+                    onOpenRoms = { backStack = backStack + PilotScreen.Roms },
+                    onOpenModels = { backStack = listOf(PilotScreen.Setup, PilotScreen.ModelsLocal) },
+                    onEnterChat = {
+                        setupVm?.let { targetVmId = it.id }
+                        backStack = listOf(PilotScreen.ChatHome)
+                    },
+                    onSkipSetup = { backStack = listOf(PilotScreen.ChatHome) },
+                )
+
+                PilotScreen.ChatHome -> PilotChatHomeScreen(
+                    targetVmLabel = targetVm?.let { androidLabel(it.androidApi) },
+                    onOpenMenu = { menuOpen = true },
+                    onChooseVm = { vmPickerOpen = true },
+                    onSelfOperate = {
+                        val vm = targetVm
+                        if (vm == null) {
+                            toast("还没有虚拟手机，请先创建一台")
+                            backStack = backStack + PilotScreen.Phones
+                        } else {
+                            openDisplayOrStart(vm.id)
+                        }
+                    },
+                    onStartTask = { goal -> startTask(goal) },
+                )
+
+                is PilotScreen.TaskRunning -> PilotTaskScreen(
+                    goal = screen.goal,
+                    vmLabel = screen.vmLabel,
+                    onBack = { backStack = backStack.dropLast(1) },
+                    onSelfOperate = { openDisplayOrStart(screen.vmId) },
+                )
+
+                PilotScreen.ModelsLocal -> PilotModelsLocalScreen(
+                    state = state,
+                    onBack = { backStack = backStack.dropLast(1) },
+                    onOpenCloud = { backStack = backStack.dropLast(1) + PilotScreen.ModelsCloud },
+                )
+
+                PilotScreen.ModelsCloud -> PilotModelsCloudScreen(
+                    state = state,
+                    onBack = { backStack = backStack.dropLast(1) },
+                    onOpenLocal = { backStack = backStack.dropLast(1) + PilotScreen.ModelsLocal },
+                    onAddEndpoint = { backStack = backStack + PilotScreen.ModelConfig() },
+                    onEditEndpoint = { id -> backStack = backStack + PilotScreen.ModelConfig(id) },
+                )
+
+                is PilotScreen.ModelConfig -> PilotModelConfigScreen(
+                    state = state,
+                    editId = screen.editId,
+                    onBack = { backStack = backStack.dropLast(1) },
+                    onSaved = { backStack = backStack.dropLast(1) },
+                    onDeleted = { backStack = backStack.dropLast(1) },
+                )
+
+                PilotScreen.Phones -> PilotPhonesScreen(
+                    containers = containers,
+                    roms = roms,
+                    statuses = slots,
+                    job = job,
+                    onBack = { backStack = backStack.dropLast(1) },
+                    onOpenRoms = { backStack = backStack + PilotScreen.Roms },
+                    onStart = { id -> beginStart(id) },
+                    onStop = { id -> VmClient.stop(id) },
+                    onOpenDisplay = { id -> context.startActivity(DisplayActivity.intent(context, id)) },
+                    onCreate = { romId, name ->
+                        if (VmClient.createContainer(romId, name, Library.Screen.DEFAULT)) {
+                            toast("正在创建虚拟手机…")
+                        } else {
+                            toast("无法创建：已有任务正在运行")
+                        }
+                    },
+                    onDelete = { id ->
+                        if (VmClient.deleteContainer(id)) {
+                            toast("正在删除虚拟手机…")
+                        } else {
+                            toast("无法删除：请先停止虚拟手机")
+                        }
+                    },
+                    onHandToAi = { id ->
+                        targetVmId = id
+                        backStack = listOf(PilotScreen.ChatHome)
+                        menuOpen = false
+                    },
+                )
+
+                PilotScreen.Roms -> PilotRomsScreen(
+                    roms = roms,
+                    job = job,
+                    onBack = { backStack = backStack.dropLast(1) },
+                    onImportFile = { romPicker.launch(arrayOf("*/*")) },
+                    onDownloadRom = { url ->
+                        if (VmClient.downloadRom(url, allowUnsigned = false)) {
+                            toast("开始下载 ROM…")
+                        } else {
+                            toast("无法开始下载：已有任务正在运行")
+                        }
+                    },
+                    onDeleteRom = { id ->
+                        if (!VmClient.deleteRom(id)) {
+                            toast("无法删除 ROM：它可能仍被虚拟手机使用，或已有任务正在运行")
+                        }
+                    },
+                )
+            }
+        }
+
+        if (vmPickerOpen) {
+            PilotVmPickerSheet(
+                containers = containers,
+                statuses = slots,
+                selectedId = targetVm?.id,
+                onSelect = { id ->
+                    targetVmId = id
+                    vmPickerOpen = false
+                    val chosen = containers.firstOrNull { it.id == id }
+                    if (chosen != null) {
+                        val stateText = vmStateText(vmStateOf(slots, id))
+                        toast("已选择 ${chosen.name} · $stateText")
+                    }
+                },
+                onManage = {
+                    vmPickerOpen = false
+                    backStack = backStack + PilotScreen.Phones
+                },
+                onDismiss = { vmPickerOpen = false },
+            )
+        }
+
+        if (menuOpen) {
+            val scrimInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x57101B16))
+                    .clickable(interactionSource = scrimInteraction, indication = null) { menuOpen = false },
+            )
+            val panelInteraction = remember { MutableInteractionSource() }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .width(304.dp)
+                    .background(PilotColors.Paper)
+                    .clickable(interactionSource = panelInteraction, indication = null) {}
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 18.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PilotBrandMark(38.dp)
+                    Spacer(Modifier.width(11.dp))
+                    Column {
+                        Text("NestPilot", style = PilotType.PageTitle)
+                        Text("UI 预览 · 开发中", fontSize = 11.sp, color = PilotColors.Muted)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                PilotDivider()
+                Spacer(Modifier.height(8.dp))
+                DrawerItem(PilotIcons.Edit, "新对话", "回到对话首页") {
+                    backStack = listOf(PilotScreen.ChatHome)
+                    menuOpen = false
+                }
+                DrawerItem(PilotIcons.Phone, "虚拟手机", "创建、启动、停止、删除与 ROM 管理") {
+                    backStack = listOf(PilotScreen.ChatHome, PilotScreen.Phones)
+                    menuOpen = false
+                }
+                DrawerItem(PilotIcons.Layers, "模型设置", "本地模型 · 云端端点") {
+                    backStack = listOf(PilotScreen.ChatHome, PilotScreen.ModelsLocal)
+                    menuOpen = false
+                }
+                DrawerItem(PilotIcons.Sparkle, "新手引导", "再看一次初次使用说明") {
+                    backStack = listOf(PilotScreen.Onboarding)
+                    menuOpen = false
+                }
+                DrawerItem(PilotIcons.Cloud, "Nestbox 兼容管理", "旧版虚拟手机 / ROM 管理界面") {
+                    menuOpen = false
+                    openLegacyManager()
+                }
+                Spacer(Modifier.height(16.dp))
+                PilotDivider()
+                Spacer(Modifier.height(12.dp))
+                Text("原型说明", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5C7367))
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。对话中的任务进度、消息与本地模型下载仍是演示数据；云端端点可以用真实地址获取模型列表。",
+                    fontSize = 10.5.sp,
+                    lineHeight = 16.sp,
+                    color = Color(0xFF7C9085),
+                )
+                Spacer(Modifier.height(18.dp))
+                Text("NestPilot $PILOT_VERSION", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PilotColors.Muted)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Based on Nestbox by BrainCluster and contributors",
+                    fontSize = 10.sp,
+                    lineHeight = 15.sp,
+                    color = PilotColors.Muted,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "GPL-3.0-or-later · 开源协议与改动记录见仓库",
+                    fontSize = 10.sp,
+                    lineHeight = 15.sp,
+                    color = PilotColors.Muted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerItem(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(PilotColors.MintSoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            PIcon(icon, 18.dp, PilotColors.Primary)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(title, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = PilotColors.Ink)
+            Text(subtitle, fontSize = 10.5.sp, lineHeight = 15.sp, color = PilotColors.Muted)
+        }
+    }
+}

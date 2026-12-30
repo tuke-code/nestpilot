@@ -16,7 +16,9 @@ import java.net.URL
  * on its own.
  */
 object Updates {
-    const val REPO = "BrainCluster/nestbox"
+    // NestPilot releases live in this project's repository. The legacy
+    // manager's update check must not pull Nestbox releases into this app.
+    const val REPO = "tuke-code/nestpilot"
     /** The ROM every release carries, under a name without a version. */
     const val ROM_ID = "nbox-7-1-arm64"
     const val ROM_URL = "https://github.com/$REPO/releases/latest/download/$ROM_ID.nbrom"
