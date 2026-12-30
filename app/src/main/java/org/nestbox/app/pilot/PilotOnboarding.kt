@@ -3,9 +3,9 @@
 //
 // NestPilot is based on Nestbox by BrainCluster and contributors.
 //
-// First-run onboarding (skippable) and the preparation checklist that leads
-// into chat. The onboarding is deliberately short: explain, prepare a virtual
-// phone, pick a model. Everything can be revisited later from the drawer.
+// First-run introduction (skippable) and the mandatory preparation checklist
+// that leads into chat: device checks, a running virtual phone and a model.
+// Everything can be revisited later from the drawer.
 package org.nestbox.app.pilot
 
 import androidx.compose.foundation.background
@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.nestbox.app.DeviceChecks
 
 private data class OnboardingSlide(
     val title: String,
@@ -67,7 +68,7 @@ private val onboardingSlides = listOf(
     ),
     OnboardingSlide(
         title = "选一个模型，\n然后开始",
-        body = "本地模型直接下载到手机，离线可用；也可以接入自己的云端 API Key，选择服务商并填写模型名。",
+        body = "本地模型直接下载到手机，离线可用；也可以接入自己的云端 API Key，选择服务商并选择模型。",
         bullets = listOf("新任务的默认模型可以随时更换", "只用本地模型，不静默上传", "连接时检查端点和 API Key"),
         art = 2,
     ),
@@ -406,11 +407,14 @@ fun PilotSetupScreen(
     vmName: String?,
     vmStatus: String?,
     state: PilotAppState,
+    checks: List<DeviceChecks.Check>,
+    checksLoaded: Boolean,
+    onRecheck: () -> Unit,
+    onOpenChecks: () -> Unit,
     onOpenPhones: () -> Unit,
     onOpenRoms: () -> Unit,
     onOpenModels: () -> Unit,
     onEnterChat: () -> Unit,
-    onSkipSetup: () -> Unit,
 ) {
     val defaultLocal = state.defaultLocalModel()
     val defaultCloud = state.defaultCloudEndpoint()
@@ -420,7 +424,9 @@ fun PilotSetupScreen(
         defaultCloud != null -> "${defaultCloud.name} · ${defaultCloud.modelId} · 云端"
         else -> "还没有可用的模型"
     }
-    val ready = vmRunning && modelReady
+    val checksCanRun = checksLoaded && checks.isNotEmpty() && DeviceChecks.canRun(checks)
+    val gate = pilotSetupGate(checksLoaded, checksCanRun, vmRunning, modelReady)
+    val ready = gate == PilotSetupGate.READY
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -435,14 +441,6 @@ fun PilotSetupScreen(
                 Spacer(Modifier.width(8.dp))
                 Text("NestPilot", style = PilotType.Brand)
             }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable(onClick = onSkipSetup)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-            ) {
-                Text("稍后再说", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PilotColors.Muted)
-            }
         }
 
         Column(
@@ -456,18 +454,25 @@ fun PilotSetupScreen(
             PilotTag("准备清单", PilotColors.MintSoft, PilotColors.Primary, fontSize = 10.5.sp, horizontalPadding = 10.dp, verticalPadding = 5.dp)
             Spacer(Modifier.height(12.dp))
             Text(
-                "开始之前，\n准备好两件事",
+                "开始之前，\n准备好三件事",
                 style = PilotType.H1,
                 lineHeight = 38.sp,
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "先准备一台虚拟手机，再确认模型；之后就可以在对话里使用模型，虚拟手机可以自己操作。",
+                "先确认这台手机能运行虚拟机，再准备一台虚拟手机并配置模型；全部就绪后就可以进入对话。",
                 style = PilotType.Body.copy(color = Color(0xFF50685D)),
             )
             Spacer(Modifier.height(18.dp))
+            SetupDeviceChecksCard(
+                checks = checks,
+                loaded = checksLoaded,
+                onRecheck = onRecheck,
+                onOpenChecks = onOpenChecks,
+            )
+            Spacer(Modifier.height(12.dp))
             SetupStepCard(
-                number = "1",
+                number = "2",
                 title = "虚拟手机",
                 status = when {
                     vmRunning -> "已就绪"
@@ -496,7 +501,7 @@ fun PilotSetupScreen(
             )
             Spacer(Modifier.height(12.dp))
             SetupStepCard(
-                number = "2",
+                number = "3",
                 title = "模型",
                 status = if (modelReady) "已配置" else "未配置",
                 statusColor = if (modelReady) PilotColors.Primary else PilotColors.Coral,
@@ -547,7 +552,13 @@ fun PilotSetupScreen(
             if (!ready) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (!vmRunning) "先启动一台虚拟手机，按钮就可以点了。" else "配置一个模型后继续。",
+                    when (gate) {
+                        PilotSetupGate.CHECKING -> "正在检查设备兼容性，检查完成后才能继续。"
+                        PilotSetupGate.CHECKS -> "请先处理设备检查中的问题，处理完成后才能继续。"
+                        PilotSetupGate.VIRTUAL_PHONE -> "先启动一台虚拟手机，按钮就可以点了。"
+                        PilotSetupGate.MODEL -> "配置一个模型后继续。"
+                        PilotSetupGate.READY -> ""
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     fontSize = 10.5.sp,
                     lineHeight = 15.sp,

@@ -1,32 +1,39 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// NestPilot modifications Copyright (C) 2026 tuke-code and NestPilot contributors.
+//
+// NestPilot is based on Nestbox by BrainCluster and contributors.
 package org.nestbox.app
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Scaffold
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,7 +45,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -46,7 +56,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.nestbox.app.adb.PairState
+import org.nestbox.app.pilot.PIcon
+import org.nestbox.app.pilot.PilotCheckSummaryRow
+import org.nestbox.app.pilot.PilotColors
+import org.nestbox.app.pilot.PilotIcons
+import org.nestbox.app.pilot.PilotTag
+import org.nestbox.app.pilot.PilotType
+import org.nestbox.app.pilot.RoundIconButton
+import org.nestbox.app.pilot.pilotCard
+import org.nestbox.app.pilot.pilotBackground
 
 /** Everything the phone check shows (card K6). */
 data class ChecksState(
@@ -94,51 +114,145 @@ fun stateLabel(s: DeviceChecks.State): Int = when (s) {
     DeviceChecks.State.UNKNOWN -> R.string.checks_state_unknown
 }
 
+/**
+ * Redesigned phone-check page. The detection, shell actions and pairing flow
+ * are unchanged; only the hierarchy and visual language were reworked to match
+ * the NestPilot flow and to feel like a deliberate part of preparation.
+ */
 @Composable
 fun ChecksScreen(state: ChecksState, actions: ChecksActions, modifier: Modifier = Modifier) {
-    Scaffold(modifier = modifier, topBar = { BackTopBar(stringResource(R.string.checks_title), onBack = actions::done) }) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                val failing = state.checks.count { it.state == DeviceChecks.State.FAIL }
-                val ok = state.checks.isNotEmpty() && failing == 0
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (failing > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(
-                            if (failing > 0) Icons.Filled.Warning else if (ok) Icons.Filled.CheckCircle else Icons.Filled.Info,
-                            contentDescription = null,
-                        )
-                        Text(
-                            when {
-                                state.checks.isEmpty() -> stringResource(R.string.checks_checking)
-                                failing > 0 -> stringResource(
-                                    if (failing == 1) R.string.checks_summary_one else R.string.checks_summary_many,
-                                )
-                                else -> stringResource(R.string.checks_summary_ok)
-                            },
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.testTag("checks-summary"),
+    val failing = state.checks.count { it.state == DeviceChecks.State.FAIL }
+    val ok = state.checks.isNotEmpty() && failing == 0
+    val passed = state.checks.count { it.state == DeviceChecks.State.PASS }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .pilotBackground()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .padding(start = 8.dp, end = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundIconButton(
+                    icon = PilotIcons.ChevronLeft,
+                    contentDescription = stringResource(R.string.common_back),
+                    onClick = actions::done,
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    stringResource(R.string.checks_title),
+                    style = PilotType.PageTitle,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.checks.isNotEmpty()) {
+                    PilotTag(
+                        "$passed / ${state.checks.size}",
+                        PilotColors.White.copy(alpha = 0.72f),
+                        Color(0xFF365C4D),
+                        fontSize = 10.sp,
+                        horizontalPadding = 9.dp,
+                        verticalPadding = 4.dp,
+                    )
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item { ChecksHero(state, failing, ok, passed) }
+                if (state.busy) {
+                    item {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)),
                         )
                     }
                 }
-            }
-            if (state.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            state.message?.let { item { Text(it, modifier = Modifier.testTag("checks-message")) } }
-            items(state.checks, key = { it.id.name }) { c -> CheckCard(c, state, actions) }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = actions::done) {
-                        Text(stringResource(if (state.firstRun) R.string.common_continue else R.string.common_done))
+                state.message?.let { message ->
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(PilotColors.AmberSoft)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PIcon(PilotIcons.Sparkle, 15.dp, Color(0xFF916019))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                message,
+                                modifier = Modifier.testTag("checks-message"),
+                                fontSize = 11.5.sp,
+                                lineHeight = 17.sp,
+                                color = Color(0xFF6F4D16),
+                            )
+                        }
                     }
-                    OutlinedButton(onClick = actions::recheck, enabled = !state.busy) { Text(stringResource(R.string.common_check_again)) }
+                }
+                items(state.checks, key = { it.id.name }) { check ->
+                    CheckCard(check, state, actions)
+                }
+                if (state.checks.isEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(PilotColors.White.copy(alpha = 0.72f))
+                                .padding(horizontal = 14.dp, vertical = 16.dp),
+                        ) {
+                            Text(
+                                "正在读取处理器、内存页、存储空间和后台限制…",
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                color = PilotColors.Muted,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = actions::done,
+                    modifier = Modifier.weight(1f).height(50.dp),
+                    shape = RoundedCornerShape(17.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PilotColors.Primary,
+                        contentColor = PilotColors.White,
+                    ),
+                ) {
+                    Text(
+                        stringResource(if (state.firstRun) R.string.common_continue else R.string.common_done),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                OutlinedButton(
+                    onClick = actions::recheck,
+                    enabled = !state.busy,
+                    modifier = Modifier.height(50.dp),
+                    shape = RoundedCornerShape(17.dp),
+                    border = BorderStroke(1.dp, PilotColors.LineStrong),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PilotColors.Ink),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.common_check_again),
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
@@ -147,43 +261,146 @@ fun ChecksScreen(state: ChecksState, actions: ChecksActions, modifier: Modifier 
 }
 
 @Composable
-private fun CheckCard(c: DeviceChecks.Check, state: ChecksState, actions: ChecksActions) {
-    val color = when (c.state) {
-        DeviceChecks.State.PASS -> StatusColors.ok()
-        DeviceChecks.State.WARN, DeviceChecks.State.UNKNOWN -> StatusColors.warn()
-        DeviceChecks.State.FAIL -> MaterialTheme.colorScheme.error
+private fun ChecksHero(
+    state: ChecksState,
+    failing: Int,
+    ok: Boolean,
+    passed: Int,
+) {
+    val accent = when {
+        failing > 0 -> PilotColors.Coral
+        ok -> PilotColors.Primary
+        else -> PilotColors.Muted
     }
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = Modifier.fillMaxWidth().testTag("check-${c.id.name}"),
+    val startColor = when {
+        failing > 0 -> Color(0xFFFFE9E3)
+        ok -> Color(0xFFD7F3E8)
+        else -> Color(0xFFE8F2EC)
+    }
+    val borderColor = when {
+        failing > 0 -> Color(0xFFF1D5CE)
+        ok -> Color(0xFFD2E9DD)
+        else -> PilotColors.Line
+    }
+    val summary = when {
+        state.checks.isEmpty() -> stringResource(R.string.checks_checking)
+        failing > 0 -> stringResource(
+            if (failing == 1) R.string.checks_summary_one else R.string.checks_summary_many,
+        )
+        else -> stringResource(R.string.checks_summary_ok)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(startColor, PilotColors.Surface)))
+            .border(1.dp, borderColor, RoundedCornerShape(24.dp))
+            .padding(horizontal = 17.dp, vertical = 15.dp),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    when (c.state) {
-                        DeviceChecks.State.PASS -> Icons.Filled.CheckCircle
-                        DeviceChecks.State.FAIL -> Icons.Filled.Warning
-                        else -> Icons.Filled.Info
-                    },
-                    contentDescription = null,
-                    tint = color,
-                    modifier = Modifier.size(20.dp),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(PilotColors.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                PIcon(if (failing > 0) PilotIcons.Shield else PilotIcons.Check, 22.dp, accent)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "设备状态",
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
                 )
-                Text(stringResource(c.titleRes), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Text(stringResource(stateLabel(c.state)), color = color, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    summary,
+                    modifier = Modifier.testTag("checks-summary"),
+                    fontSize = 16.sp,
+                    lineHeight = 23.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PilotColors.Ink,
+                )
             }
-            Text(
-                stringResource(c.detailRes, *c.detailArgs.toTypedArray()),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            when (c.fix) {
-                DeviceChecks.Fix.SHELL -> ShellFix(c, state, actions)
-                DeviceChecks.Fix.BATTERY_DIALOG -> OutlinedButton(onClick = actions::requestBatteryExemption) {
-                    Text(stringResource(R.string.checks_allow))
+        }
+        if (state.checks.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PilotTag(
+                    "$passed / ${state.checks.size} 项正常",
+                    PilotColors.White.copy(alpha = 0.82f),
+                    Color(0xFF365C4D),
+                    fontSize = 9.5.sp,
+                    horizontalPadding = 9.dp,
+                    verticalPadding = 4.dp,
+                )
+                if (failing > 0) {
+                    PilotTag(
+                        "$failing 项需处理",
+                        PilotColors.White.copy(alpha = 0.82f),
+                        PilotColors.Coral,
+                        fontSize = 9.5.sp,
+                        horizontalPadding = 9.dp,
+                        verticalPadding = 4.dp,
+                    )
+                } else if (passed < state.checks.size) {
+                    PilotTag(
+                        "${state.checks.size - passed} 项建议或待确认",
+                        PilotColors.White.copy(alpha = 0.82f),
+                        Color(0xFF916019),
+                        fontSize = 9.5.sp,
+                        horizontalPadding = 9.dp,
+                        verticalPadding = 4.dp,
+                    )
                 }
-                null -> {}
             }
+        }
+    }
+}
+
+@Composable
+private fun CheckCard(c: DeviceChecks.Check, state: ChecksState, actions: ChecksActions) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("check-${c.id.name}")
+            .pilotCard(RoundedCornerShape(20.dp), borderColor = Color(0xFFE0EBE4), elevation = 1.dp)
+            .padding(14.dp),
+    ) {
+        PilotCheckSummaryRow(check = c, badgeSize = 34.dp)
+        when (c.fix) {
+            DeviceChecks.Fix.SHELL -> {
+                Spacer(Modifier.height(10.dp))
+                ShellFix(c, state, actions)
+            }
+            DeviceChecks.Fix.BATTERY_DIALOG -> {
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    OutlinedButton(
+                        onClick = actions::requestBatteryExemption,
+                        modifier = Modifier.height(36.dp),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, Color(0xFFA9D5C4)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = PilotColors.PrimaryDeep),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.checks_allow),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            null -> {}
         }
     }
 }
@@ -193,41 +410,103 @@ private fun ShellFix(c: DeviceChecks.Check, state: ChecksState, actions: ChecksA
     // Unknown: read it first; it may already be fine. A problem: change it.
     val fix = c.state == DeviceChecks.State.FAIL
     val verb = stringResource(if (fix) R.string.common_fix else R.string.common_check)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Wireless debugging is offered only for the phantom-process limit.
-        if (c.id == DeviceChecks.Id.PHANTOM) {
-            Button(onClick = actions::startPairing, enabled = !state.busy) {
-                Text(stringResource(R.string.checks_with_wireless, verb))
-            }
-        }
-        if (state.root) {
-            Button(onClick = { actions.shell(c.id, Via.ROOT, fix) }, enabled = !state.busy) {
-                Text(stringResource(R.string.checks_with_root, verb))
-            }
-        }
-        if (state.shizuku != ShizukuShell.State.NOT_INSTALLED) {
-            Button(onClick = { actions.shell(c.id, Via.SHIZUKU, fix) }, enabled = !state.busy) {
-                Text(stringResource(R.string.checks_with_shizuku, verb))
-            }
-        }
-    }
     val adb = c.commands.joinToString("\n") { "adb shell $it" }
-    Text(
-        stringResource(
-            if (state.root || state.shizuku != ShizukuShell.State.NOT_INSTALLED) R.string.checks_from_computer
-            else R.string.checks_from_computer_adb,
-        ),
-        style = MaterialTheme.typography.bodySmall,
-    )
-    SelectionContainer {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(PilotColors.SurfaceSoft)
+            .border(1.dp, Color(0xFFE7F0EA), RoundedCornerShape(16.dp))
+            .padding(11.dp),
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Wireless debugging is offered only for the phantom-process limit.
+            if (c.id == DeviceChecks.Id.PHANTOM) {
+                ShellActionButton(
+                    label = stringResource(R.string.checks_with_wireless, verb),
+                    enabled = !state.busy,
+                    onClick = actions::startPairing,
+                )
+            }
+            if (state.root) {
+                ShellActionButton(
+                    label = stringResource(R.string.checks_with_root, verb),
+                    enabled = !state.busy,
+                    onClick = { actions.shell(c.id, Via.ROOT, fix) },
+                )
+            }
+            if (state.shizuku != ShizukuShell.State.NOT_INSTALLED) {
+                ShellActionButton(
+                    label = stringResource(R.string.checks_with_shizuku, verb),
+                    enabled = !state.busy,
+                    onClick = { actions.shell(c.id, Via.SHIZUKU, fix) },
+                )
+            }
+        }
+        Spacer(Modifier.height(9.dp))
         Text(
-            adb,
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag("adb-${c.id.name}"),
+            stringResource(
+                if (state.root || state.shizuku != ShizukuShell.State.NOT_INSTALLED) {
+                    R.string.checks_from_computer
+                } else {
+                    R.string.checks_from_computer_adb
+                },
+            ),
+            fontSize = 10.5.sp,
+            lineHeight = 15.5.sp,
+            color = PilotColors.Muted,
         )
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(11.dp))
+                .background(PilotColors.White)
+                .border(1.dp, PilotColors.Line, RoundedCornerShape(11.dp))
+                .padding(horizontal = 9.dp, vertical = 8.dp),
+        ) {
+            SelectionContainer {
+                Text(
+                    adb,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    lineHeight = 15.sp,
+                    color = PilotColors.Ink,
+                    modifier = Modifier.testTag("adb-${c.id.name}"),
+                )
+            }
+        }
+        TextButton(
+            onClick = { actions.copyCommands(adb) },
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+        ) {
+            Text(
+                stringResource(R.string.checks_copy_commands),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = PilotColors.PrimaryDeep,
+            )
+        }
     }
-    TextButton(onClick = { actions.copyCommands(adb) }) { Text(stringResource(R.string.checks_copy_commands)) }
+}
+
+@Composable
+private fun ShellActionButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.height(36.dp),
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = PilotColors.Ink,
+            contentColor = PilotColors.White,
+            disabledContainerColor = PilotColors.Disabled,
+            disabledContentColor = PilotColors.Muted,
+        ),
+        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
+    ) {
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
 }
 
 /** Wireless debugging pairing: the code is typed here (split screen) or in the notification. */
@@ -236,18 +515,15 @@ private fun PairingDialog(state: ChecksState, actions: ChecksActions) {
     var code by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = actions::cancelPairing,
+        containerColor = PilotColors.Surface,
         title = { Text(stringResource(R.string.setup_pairing_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    stringResource(R.string.setup_pairing_body),
-                )
-                Text(
-                    stringResource(R.string.setup_pairing_shell_access),
-                )
+                Text(stringResource(R.string.setup_pairing_body))
+                Text(stringResource(R.string.setup_pairing_shell_access))
                 listOf(
                     stringResource(R.string.setup_step_wifi),
                     stringResource(R.string.setup_step_pair),
@@ -269,14 +545,15 @@ private fun PairingDialog(state: ChecksState, actions: ChecksActions) {
                 status?.let {
                     Text(
                         it,
-                        color = if (state.pair is PairState.Failed) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (state.pair is PairState.Failed) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
                 if (state.pair is PairState.Done) {
-                    Text(
-                        stringResource(R.string.setup_pairing_done_note),
-                    )
+                    Text(stringResource(R.string.setup_pairing_done_note))
                 }
                 when (state.pair) {
                     PairState.Done -> {}
@@ -295,18 +572,26 @@ private fun PairingDialog(state: ChecksState, actions: ChecksActions) {
         },
         confirmButton = {
             when (state.pair) {
-                PairState.Done -> TextButton(onClick = actions::cancelPairing) { Text(stringResource(R.string.action_close)) }
+                PairState.Done -> TextButton(onClick = actions::cancelPairing) {
+                    Text(stringResource(R.string.action_close))
+                }
                 is PairState.Ready, is PairState.Failed -> Button(
                     onClick = { if (code.length == 6) actions.submitPairingCode(code) },
                     enabled = code.length == 6,
-                ) { Text(stringResource(R.string.setup_pair)) }
+                ) {
+                    Text(stringResource(R.string.setup_pair))
+                }
                 is PairState.Working -> {}
-                else -> Button(onClick = actions::openWirelessSettings) { Text(stringResource(R.string.setup_open_wireless)) }
+                else -> Button(onClick = actions::openWirelessSettings) {
+                    Text(stringResource(R.string.setup_open_wireless))
+                }
             }
         },
         dismissButton = {
             if (state.pair !is PairState.Done) {
-                TextButton(onClick = actions::cancelPairing) { Text(stringResource(R.string.action_cancel)) }
+                TextButton(onClick = actions::cancelPairing) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             }
         },
     )

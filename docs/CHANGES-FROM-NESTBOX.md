@@ -48,7 +48,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | File | Purpose |
 | --- | --- |
 | `app/src/main/java/org/nestbox/app/pilot/PilotActivity.kt` | New launcher activity; edge-to-edge light system bars; binds the inherited `VmClient`. |
-| `PilotRoot.kt` | In-memory navigation, runtime state bridge (`VmClient`, `Library`), model state, drawer, first-run flag, VM picker, provider picker/config routes and local-model trial route. The legacy manager drawer entry was removed. |
+| `PilotRoot.kt` | In-memory navigation, runtime state bridge (`VmClient`, `Library`), model state, drawer, onboarding/setup flags, lifecycle-aware device-check state, mandatory setup routing, VM picker, provider picker/config routes and local-model trial route. The legacy manager drawer entry was removed. |
 | `PilotTheme.kt` | NestPilot light palette and typography. |
 | `PilotIcons.kt` | Line icon set used by the new screens (generated from the design's SVG paths). |
 | `PilotData.kt` | App state: real local-model download manager (mirror fallback, Range resume, SHA-256 verification, persistent files/default/deletion), encrypted persistent cloud endpoints, real chat and in-memory conversation branches, persisted local-inference performance settings, local/cloud default selection. |
@@ -68,7 +68,12 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PilotChatHome.kt` | Real chat home: welcome/thread states, model picker sheet, attachment picker sheet (camera/album/file), composer model chip, draft previews and message rendering. |
 | `PilotComponents.kt` | Shared cards, pills, inputs, switches, progress bars and brand mark. |
 | `PilotChatScreens.kt` | Shared home illustration/VM row helpers and the retained seeded task-preview screen (no longer launched by chat home). |
-| `PilotOnboarding.kt` | Skippable three-page onboarding and the preparation checklist. |
+| `PilotOnboarding.kt` | Skippable three-page introduction and the mandatory preparation checklist, including the embedded live device-check card. |
+| `PilotSetupGate.kt` | Pure start-routing and ordered setup-readiness helpers (`PilotStart`, `PilotSetupGate`). |
+| `PilotSetupChecks.kt` | Inline **设备检查** card on the preparation page: summary, all five check results and retry/open-check actions. |
+| `PilotDeviceCheckUi.kt` | Shared NestPilot-style check badges, status pills and compact check result row used by setup and the check page. |
+| `ChecksScreen.kt` | Redesigned full-page **手机检查** in the NestPilot visual system: status hero, compact check cards, styled fix panel and fixed footer. Detection, state/actions contracts, strings and test tags are preserved. |
+| `ChecksActivity.kt` | Existing phone-check activity now hosts the redesigned page in `PilotTheme`; root/Shizuku fixes, battery exemption request and wireless-debugging pairing logic are unchanged. |
 | `PilotModelScreens.kt` | Local model page with real download/verify/error states, installed-model delete confirmation, trial entry and **性能调节** card. Shared model cards/tabs/top bar are internal so the new cloud screens can use them. |
 | `OpenAiModelList.kt` | Real `GET {baseUrl}/models` client for OpenAI-compatible endpoints, JSON parsing and friendly error mapping. |
 | `PilotVmScreens.kt` | Real virtual-phone management (list/create/start/stop/open/delete) and ROM management (list/import/download/delete), plus the chat VM picker. |
@@ -77,6 +82,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/CloudApiTest.kt` | Tests for provider presets/URL builders, model-list discovery/fallback and parsing, all four protocol request bodies, image parts, response parsing, key redaction, and one-shot mock-HTTP connection/chat calls. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudEndpointCodecTest.kt` | Tests for encrypted endpoint JSON round-trip, skipping undecryptable records, and HTTPS/HTTP validity rules. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalInferenceSettingsTest.kt` | Tests for local inference defaults and clamping of sampler, context and thinking ranges. |
+| `app/src/test/java/org/nestbox/app/pilot/PilotSetupGateTest.kt` | Tests for onboarding/setup/chat start routing and the ordered readiness gate (checks, running virtual phone, model). |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
 | `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
 | `licenses/Apache-2.0.txt` | Apache-2.0 licence text for the bundled LiteRT-LM runtime and public Gemma 4/Qwen2.5 models. |
@@ -85,12 +91,38 @@ say they are part of the separate NestPilot project based on Nestbox.
 
 ### Onboarding and preparation
 
-On first launch the app shows three onboarding pages (what NestPilot does,
-preparing a virtual phone, picking a model). **跳过** goes straight to chat.
-**开始准备** opens a checklist: a running virtual phone is required before
-**进入对话** becomes enabled; the model step is shown with the current
-default model. The flow is skippable at every point. A “新手引导” entry in
-the drawer replays the onboarding.
+On first launch the app shows three introduction pages (what NestPilot does,
+preparing a virtual phone, picking a model). **跳过** now skips only the
+introduction and opens the preparation page. The preparation page is
+mandatory:
+
+- It no longer has **稍后再说**. The **进入对话** button is disabled until
+  (in order) device checks are loaded and can run, a virtual phone is running,
+  and a default local or cloud model is configured. The blocker is shown under
+  the button.
+- System back at the setup root closes the app instead of opening chat; on
+  reopening, setup is still there. Returning from setup sub-pages or the
+  **交给 AI** action on the phones page routes back to setup until it is
+  completed, so those paths cannot bypass it.
+- Entering chat successfully writes `setup_complete=true` in `pilot_prefs`.
+  Later launches start in chat. The drawer's “新手引导” replay remains an
+  introduction; after completion, skipping it returns to chat.
+- Setup uses the inherited `DeviceProbe.facts()` and `DeviceChecks.evaluate()`
+  rather than a second check implementation. The results are collected on a
+  background dispatcher and refreshed on lifecycle resume and by **重新检查**.
+  All five existing checks are rendered inline as a dedicated **设备检查**
+  card with title, status and detail, followed by the virtual-phone and model
+  cards (numbered 2 and 3). WARN/UNKNOWN checks do not block, matching
+  `DeviceChecks.canRun()`; a FAIL does.
+- The inline card can open the full **手机检查** page (`ChecksActivity`) for
+  root/Shizuku fixes, battery exemption and wireless-debugging pairing. That
+  page keeps the existing detection/actions logic and test tags but has a new
+  NestPilot visual design: status hero, compact check cards with icon badges,
+  framed fix panels and a fixed bottom action row. Its activity now uses
+  `PilotTheme`.
+- Rendering the inline checks requires no privileged access; UNKNOWN states
+  stay visible and can be resolved on the full check page. A privileged read
+  remembered by the page is picked up by the next setup refresh.
 
 ### Virtual phones and ROMs (real Nestbox runtime)
 

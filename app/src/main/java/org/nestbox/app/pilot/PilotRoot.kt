@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +58,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import org.nestbox.app.ChecksActivity
+import org.nestbox.app.DeviceChecks
+import org.nestbox.app.DeviceProbe
 import org.nestbox.app.DisplayActivity
 import org.nestbox.app.Library
 import org.nestbox.app.Vm
@@ -66,6 +73,7 @@ import org.nestbox.app.VmStateMachine
 
 private const val PREFS_NAME = "pilot_prefs"
 private const val KEY_ONBOARDING_SEEN = "onboarding_seen"
+private const val KEY_SETUP_COMPLETE = "setup_complete"
 
 private sealed interface PilotScreen {
     data object Onboarding : PilotScreen
@@ -94,15 +102,25 @@ fun PilotRoot() {
     val state = remember { PilotAppState(context.applicationContext) }
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
+    val onboardingSeen = prefs.getBoolean(KEY_ONBOARDING_SEEN, false)
+    val setupWasComplete = prefs.getBoolean(KEY_SETUP_COMPLETE, false)
+    var setupComplete by remember { mutableStateOf(setupWasComplete) }
     var backStack by remember {
         mutableStateOf(
-            listOf<PilotScreen>(
-                if (prefs.getBoolean(KEY_ONBOARDING_SEEN, false)) PilotScreen.ChatHome else PilotScreen.Onboarding,
+            listOf(
+                when (pilotStart(onboardingSeen, setupWasComplete)) {
+                    PilotStart.ONBOARDING -> PilotScreen.Onboarding
+                    PilotStart.SETUP -> PilotScreen.Setup
+                    PilotStart.CHAT -> PilotScreen.ChatHome
+                },
             ),
         )
     }
     var menuOpen by remember { mutableStateOf(false) }
     var vmPickerOpen by remember { mutableStateOf(false) }
+    var deviceChecks by remember { mutableStateOf<List<DeviceChecks.Check>>(emptyList()) }
+    var deviceChecksLoaded by remember { mutableStateOf(false) }
+    var checksRefresh by remember { mutableStateOf(0) }
 
     // Real Nestbox runtime state.
     val slots by VmClient.slots.collectAsState()
@@ -112,6 +130,34 @@ fun PilotRoot() {
     var reloadKey by remember { mutableStateOf(0) }
     var targetVmId by remember { mutableStateOf<String?>(null) }
     var pendingOpenVmId by remember { mutableStateOf<String?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                checksRefresh += 1
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Re-run the real DeviceChecks after returning from Settings, Shizuku or the
+    // full 手机检查 page. The logic is the inherited detection code; the setup
+    // page only renders its results inline.
+    LaunchedEffect(checksRefresh) {
+        deviceChecksLoaded = false
+        deviceChecks = emptyList()
+        val evaluated = withContext(Dispatchers.IO) {
+            try {
+                DeviceChecks.evaluate(DeviceProbe.facts(context.applicationContext))
+            } catch (_: Throwable) {
+                emptyList()
+            }
+        }
+        deviceChecks = evaluated
+        deviceChecksLoaded = true
+    }
 
     LaunchedEffect(job.state, job.kind, reloadKey) {
         val (loadedContainers, loadedRoms) = withContext(Dispatchers.IO) {
@@ -136,6 +182,9 @@ fun PilotRoot() {
     val setupVm = containers.firstOrNull { vmStateOf(slots, it.id) == VmState.RUNNING } ?: targetVm
     val setupState = setupVm?.let { vmStateOf(slots, it.id) } ?: VmState.STOPPED
     val setupRunning = setupVm != null && setupState == VmState.RUNNING
+    val checksCanRun = deviceChecksLoaded && deviceChecks.isNotEmpty() && DeviceChecks.canRun(deviceChecks)
+    val setupModelReady = state.defaultLocalModel() != null || state.defaultCloudEndpoint() != null
+    val setupGate = pilotSetupGate(deviceChecksLoaded, checksCanRun, setupRunning, setupModelReady)
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -143,6 +192,11 @@ fun PilotRoot() {
 
     fun markOnboardingSeen() {
         prefs.edit().putBoolean(KEY_ONBOARDING_SEEN, true).apply()
+    }
+
+    fun markSetupComplete() {
+        setupComplete = true
+        prefs.edit().putBoolean(KEY_SETUP_COMPLETE, true).apply()
     }
 
     /** Asks the Nestbox runtime to start a container. Returns false if it could not start. */
@@ -226,13 +280,16 @@ fun PilotRoot() {
     }
 
     val isHome = backStack.lastOrNull() == PilotScreen.ChatHome
-    BackHandler(enabled = vmPickerOpen || menuOpen || !isHome) {
+    val mandatorySetup = backStack.lastOrNull() == PilotScreen.Setup && !setupComplete
+    // At the mandatory setup root the system back button closes the app
+    // instead of skipping preparation. Sub-pages of setup still go back to it.
+    BackHandler(enabled = !mandatorySetup && (vmPickerOpen || menuOpen || !isHome)) {
         when {
             vmPickerOpen -> vmPickerOpen = false
             menuOpen -> menuOpen = false
             backStack.lastOrNull() == PilotScreen.Onboarding -> {
                 markOnboardingSeen()
-                backStack = listOf(PilotScreen.ChatHome)
+                backStack = listOf(if (setupComplete) PilotScreen.ChatHome else PilotScreen.Setup)
             }
             backStack.size > 1 -> backStack = backStack.dropLast(1)
             else -> backStack = listOf(PilotScreen.ChatHome)
@@ -250,7 +307,7 @@ fun PilotRoot() {
                 PilotScreen.Onboarding -> PilotOnboardingScreen(
                     onSkip = {
                         markOnboardingSeen()
-                        backStack = listOf(PilotScreen.ChatHome)
+                        backStack = listOf(if (setupComplete) PilotScreen.ChatHome else PilotScreen.Setup)
                     },
                     onStartSetup = {
                         markOnboardingSeen()
@@ -264,14 +321,22 @@ fun PilotRoot() {
                     vmName = setupVm?.name,
                     vmStatus = vmStateText(setupState),
                     state = state,
+                    checks = deviceChecks,
+                    checksLoaded = deviceChecksLoaded,
+                    onRecheck = { checksRefresh += 1 },
+                    onOpenChecks = { context.startActivity(Intent(context, ChecksActivity::class.java)) },
                     onOpenPhones = { backStack = listOf(PilotScreen.Setup, PilotScreen.Phones) },
                     onOpenRoms = { backStack = backStack + PilotScreen.Roms },
                     onOpenModels = { backStack = listOf(PilotScreen.Setup, PilotScreen.ModelsLocal) },
                     onEnterChat = {
-                        setupVm?.let { targetVmId = it.id }
-                        backStack = listOf(PilotScreen.ChatHome)
+                        if (setupGate == PilotSetupGate.READY) {
+                            setupVm?.let { targetVmId = it.id }
+                            markSetupComplete()
+                            backStack = listOf(PilotScreen.ChatHome)
+                        } else {
+                            toast("请先完成页面上的准备项")
+                        }
                     },
-                    onSkipSetup = { backStack = listOf(PilotScreen.ChatHome) },
                 )
 
                 PilotScreen.ChatHome -> PilotChatHomeScreen(
@@ -372,7 +437,9 @@ fun PilotRoot() {
                     },
                     onHandToAi = { id ->
                         targetVmId = id
-                        backStack = listOf(PilotScreen.ChatHome)
+                        backStack = listOf(
+                            if (setupComplete) PilotScreen.ChatHome else PilotScreen.Setup,
+                        )
                         menuOpen = false
                     },
                 )

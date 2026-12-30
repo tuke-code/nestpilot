@@ -12,18 +12,15 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.nestbox.app.adb.PairState
 import org.nestbox.app.adb.PairingService
 import org.nestbox.app.adb.ProcessLimit
+import org.nestbox.app.pilot.PilotTheme
 import kotlin.concurrent.thread
 
 /**
@@ -49,10 +46,8 @@ class ChecksActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         state = state.copy(firstRun = intent.getBooleanExtra(EXTRA_FIRST_RUN, false))
         setContent {
-            NestboxTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    ChecksScreen(state, actions)
-                }
+            PilotTheme {
+                ChecksScreen(state, actions)
             }
         }
         lifecycleScope.launch {
