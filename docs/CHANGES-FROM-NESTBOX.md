@@ -56,7 +56,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `LocalLiteRtRunner.kt` | Official LiteRT-LM CPU trial runner for installed `.litertlm` files; single short text prompt, native engine released afterwards. |
 | `LocalChat.kt` | Multi-turn text chat for an installed local model through LiteRT-LM CPU; compact transcript, 512-token output cap, engine released after each reply. |
 | `PilotLocalModelRun.kt` | New on-device trial screen reachable from an installed model's play button. |
-| `ChatModels.kt` | In-memory chat message and attachment records. |
+| `ChatModels.kt` | In-memory chat message, attachment, per-reply metrics and conversation/branch records. |
 | `ChatAttachments.kt` | Camera-bitmap and picked-URI import; image orientation/scaling to JPEG and UTF-8 text-file reading; attachment cleanup. |
 | `CloudProviders.kt` | Eleven built-in provider presets plus three custom protocols, default API bases, key-page links, protocols and endpoint validity helpers. |
 | `CloudStore.kt` | Android Keystore AES-256-GCM secret cipher, endpoint JSON codec and encrypted SharedPreferences store. |
@@ -121,9 +121,9 @@ the drawer replays the onboarding.
 - Assistant replies are rendered as direct text without a per-message avatar,
   name or relative-time header. Below each completed reply is an action row:
   copy to clipboard, read aloud through Android TextToSpeech, regenerate,
-  delete round (with confirmation), share through the system chooser and open
-  the statistics sheet. The row also shows elapsed time and a token rate when
-  output token counts are available.
+  delete round (with confirmation), create a branch and open the statistics
+  sheet. The row also shows elapsed time and a token rate when output token
+  counts are available.
 - `ChatMetrics` stores per-reply elapsed time, optional output-token count and
   optional first-token time on each message. Cloud token counts come from
   provider usage fields; local counts come from LiteRT-LM executor stats
@@ -134,8 +134,19 @@ the drawer replays the onboarding.
   unavailable.
 - Regenerating the last reply replaces it in place; regenerating an earlier
   reply asks for confirmation and discards later turns. Deleting a round
-  removes its user message and model reply together. Copy/share use the reply
+  removes its user message and model reply together. Copy uses the reply
   text; read-aloud hides for failed replies.
+- **创建分支** copies the conversation through the selected reply into a new
+  in-memory conversation and makes it active; the original conversation is
+  kept in `chatConversations`. The top-bar **对话分支** sheet lists saved
+  conversations/branches with round/reply counts and switches the active
+  thread. Title generation and "branch · …" naming are independent of the
+  reference app. Starting a new chat archives the current conversation rather
+  than deleting it.
+- Deleting/regenerating edits only the active conversation. Image attachment
+  files are shared by reference between branches and are not removed
+  immediately by those actions; they are cleared at the next app start
+  because conversations are in-memory only.
 - The model picker sheet lists installed local models and configured cloud
   endpoints. Choosing one updates the persisted default model; cloud items are
   disabled while “只用本地模型” is on. The target-VM chip and “自己操作” remain

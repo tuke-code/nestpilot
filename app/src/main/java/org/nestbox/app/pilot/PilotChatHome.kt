@@ -11,7 +11,6 @@ package org.nestbox.app.pilot
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.speech.tts.TextToSpeech
@@ -93,6 +92,7 @@ fun PilotChatHomeScreen(
     val draftAttachments = remember { mutableStateListOf<ChatAttachment>() }
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
+    var showConversationSheet by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var statsMessage by remember { mutableStateOf<ChatMessage?>(null) }
     val ttsReady = remember { mutableStateOf(false) }
@@ -116,18 +116,6 @@ fun PilotChatHomeScreen(
     fun copyText(text: String) {
         clipboard?.setPrimaryClip(ClipData.newPlainText("回复", text))
         toast("已复制到剪贴板")
-    }
-
-    fun shareText(text: String) {
-        try {
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, text)
-            }
-            context.startActivity(Intent.createChooser(send, "分享回复"))
-        } catch (_: Exception) {
-            toast("没有可用的分享应用")
-        }
     }
 
     fun speakText(text: String) {
@@ -181,7 +169,7 @@ fun PilotChatHomeScreen(
             toast("当前回复还没结束，请稍候")
             return
         }
-        if (!state.clearChat()) return
+        if (!state.startNewConversation()) return
         draft = ""
         if (draftAttachments.isNotEmpty()) {
             val toDelete = draftAttachments.toList()
@@ -264,6 +252,18 @@ fun PilotChatHomeScreen(
             Spacer(Modifier.width(8.dp))
             Text("NestPilot", style = PilotType.Brand)
             Spacer(Modifier.weight(1f))
+            RoundIconButton(
+                icon = PilotIcons.Layers,
+                contentDescription = "对话分支",
+                onClick = {
+                    if (state.chatSending) {
+                        toast("当前回复还没结束，请稍候")
+                    } else {
+                        showConversationSheet = true
+                    }
+                },
+            )
+            Spacer(Modifier.width(2.dp))
             RoundIconButton(PilotIcons.Edit, "新建对话", onClick = { startNewChat() })
         }
 
@@ -345,7 +345,10 @@ fun PilotChatHomeScreen(
                                     val error = state.deleteAssistantRound(message.id)
                                     if (error != null) toast(error)
                                 },
-                                onShare = { shareText(message.text) },
+                                onFork = {
+                                    val error = state.forkConversationFrom(message.id)
+                                    if (error != null) toast(error) else toast("已创建分支")
+                                },
                                 onStats = if (message.metrics != null) {
                                     { statsMessage = message }
                                 } else {
@@ -436,6 +439,23 @@ fun PilotChatHomeScreen(
         }
     }
 
+    if (showConversationSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showConversationSheet = false },
+            containerColor = PilotColors.Paper,
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        ) {
+            ConversationBranchesSheet(
+                state = state,
+                onDismiss = { showConversationSheet = false },
+                onSwitch = { id ->
+                    val error = state.switchConversation(id)
+                    if (error != null) toast(error) else showConversationSheet = false
+                },
+            )
+        }
+    }
+
     statsMessage?.let { message ->
         ModalBottomSheet(
             onDismissRequest = { statsMessage = null },
@@ -444,6 +464,103 @@ fun PilotChatHomeScreen(
         ) {
             ChatStatsSheet(state = state, message = message)
         }
+    }
+}
+
+@Composable
+private fun ConversationBranchesSheet(
+    state: PilotAppState,
+    onDismiss: () -> Unit,
+    onSwitch: (Long) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(start = 18.dp, end = 18.dp, bottom = 26.dp),
+    ) {
+        Text(
+            "对话分支",
+            style = PilotType.PageTitle,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "切换已有对话，或在回复下点分支按钮创建新分支；原对话会保留。",
+            fontSize = 10.5.sp,
+            lineHeight = 15.sp,
+            color = PilotColors.Muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(14.dp))
+        if (state.chatConversations.isEmpty()) {
+            Text(
+                "还没有已保存的对话。先发送一条消息，再从回复下方创建分支。",
+                style = PilotType.BodySmall,
+            )
+        } else {
+            state.chatConversations.sortedByDescending { it.updatedAt }.forEach { conversation ->
+                val active = conversation.id == state.activeConversationId
+                val isBranch = conversation.title.startsWith("分支")
+                val shape = RoundedCornerShape(15.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 7.dp)
+                        .clip(shape)
+                        .background(if (active) PilotColors.MintSoft else PilotColors.Surface)
+                        .border(1.dp, if (active) Color(0xFFCDE8DD) else PilotColors.Line, shape)
+                        .clickable(enabled = !state.chatSending) {
+                            if (active) onDismiss() else onSwitch(conversation.id)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(if (active) PilotColors.White else Color(0xFFF0F4F2)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PIcon(
+                            if (isBranch) PilotIcons.Branch else PilotIcons.Layers,
+                            16.dp,
+                            if (active) PilotColors.PrimaryDeep else PilotColors.InkSoft,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            conversation.title,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PilotColors.Ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val rounds = conversation.messages.count { it.role == ChatRole.USER }
+                        val replies = conversation.messages.count { it.role == ChatRole.ASSISTANT }
+                        Text(
+                            "$rounds 轮 · $replies 条回复",
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            color = PilotColors.Muted,
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    if (active) {
+                        PilotTag("当前", PilotColors.Mint, Color(0xFF0B6453), fontSize = 9.5.sp, verticalPadding = 4.dp)
+                    } else {
+                        PIcon(PilotIcons.ChevronRight, 15.dp, PilotColors.Muted)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -506,7 +623,7 @@ private fun AssistantActionRow(
     onSpeak: (() -> Unit)?,
     onRegenerate: () -> Unit,
     onDelete: () -> Unit,
-    onShare: () -> Unit,
+    onFork: () -> Unit,
     onStats: (() -> Unit)?,
 ) {
     var confirmRegenerate by remember(message.id) { mutableStateOf(false) }
@@ -521,7 +638,7 @@ private fun AssistantActionRow(
             if (isLast) onRegenerate() else confirmRegenerate = true
         }
         MessageActionButton(PilotIcons.Delete, "删除本轮", enabled) { confirmDelete = true }
-        MessageActionButton(PilotIcons.Share, "分享", enabled, onShare)
+        MessageActionButton(PilotIcons.Branch, "创建分支", enabled, onFork)
         if (onStats != null) MessageActionButton(PilotIcons.Chart, "查看统计", enabled, onStats)
         val metricsText = formatChatMetrics(message.metrics)
         if (metricsText.isNotEmpty()) {

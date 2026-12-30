@@ -106,9 +106,13 @@ class PilotAppState(context: Context) {
     var freeStorageGb by mutableStateOf(0.0)
         private set
     val chatMessages = mutableStateListOf<ChatMessage>()
+    val chatConversations = mutableStateListOf<ChatConversation>()
+    var activeConversationId by mutableStateOf(1L)
+        private set
     var chatSending by mutableStateOf(false)
         private set
     private var nextChatMessageId = 1L
+    private var nextConversationId = 2L
 
     init {
         ChatAttachments.clearAll(appContext)
@@ -685,9 +689,9 @@ class PilotAppState(context: Context) {
             }
         }
         if (userIndex < 0) return "找不到对应的用户消息。"
-        deleteAttachmentFiles(listOf(chatMessages[userIndex], chatMessages[index]))
         chatMessages.removeAt(index)
         chatMessages.removeAt(userIndex)
+        syncActiveConversation()
         return null
     }
 
@@ -732,10 +736,97 @@ class PilotAppState(context: Context) {
         return null
     }
 
-    fun clearChat(): Boolean {
+    /** Archives the current conversation in memory and starts an empty one. */
+    fun startNewConversation(): Boolean {
         if (chatSending) return false
-        deleteMessagesFrom(0)
+        syncActiveConversation()
+        activeConversationId = nextConversationId++
+        chatMessages.clear()
         return true
+    }
+
+    /** Switches the visible chat to a saved conversation or branch. */
+    fun switchConversation(id: Long): String? {
+        if (chatSending) return "正在回复中，请稍候。"
+        if (id == activeConversationId) return null
+        val target = chatConversations.firstOrNull { it.id == id } ?: return "找不到这段对话。"
+        syncActiveConversation()
+        activeConversationId = target.id
+        chatMessages.clear()
+        chatMessages.addAll(target.messages)
+        return null
+    }
+
+    /**
+     * Creates a branch at an assistant reply. The original conversation is
+     * kept in [chatConversations]; the new active branch contains every turn
+     * through [assistantId] and becomes the visible conversation.
+     */
+    fun forkConversationFrom(assistantId: Long): String? {
+        if (chatSending) return "正在回复中，请稍候。"
+        val index = chatMessages.indexOfFirst { it.id == assistantId }
+        if (index < 0 || chatMessages[index].role != ChatRole.ASSISTANT) return "找不到要创建分支的回复。"
+        syncActiveConversation()
+        val forked = chatMessages.take(index + 1).toList()
+        if (forked.isEmpty()) return "没有可创建分支的内容。"
+        val baseTitle = conversationTitle(forked)
+        val title = uniqueConversationTitle("分支 · ${baseTitle.take(22)}")
+        val id = nextConversationId++
+        chatConversations += ChatConversation(
+            id = id,
+            title = title,
+            messages = forked,
+            updatedAt = System.currentTimeMillis(),
+        )
+        activeConversationId = id
+        chatMessages.clear()
+        chatMessages.addAll(forked)
+        return null
+    }
+
+    private fun conversationTitle(messages: List<ChatMessage>): String {
+        val first = messages.firstOrNull { it.role == ChatRole.USER && it.text.isNotBlank() }
+            ?.text
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            ?.take(20)
+            .orEmpty()
+        return first.ifBlank { "新对话" }
+    }
+
+    private fun uniqueConversationTitle(base: String): String {
+        var candidate = base.take(32)
+        var suffixNumber = 2
+        while (chatConversations.any { it.title == candidate }) {
+            val suffix = " $suffixNumber"
+            candidate = base.take((32 - suffix.length).coerceAtLeast(1)) + suffix
+            suffixNumber++
+        }
+        return candidate
+    }
+
+    private fun syncActiveConversation() {
+        val index = chatConversations.indexOfFirst { it.id == activeConversationId }
+        if (chatMessages.isEmpty()) {
+            if (index >= 0) chatConversations.removeAt(index)
+            return
+        }
+        val title = if (index >= 0) {
+            chatConversations[index].title
+        } else {
+            uniqueConversationTitle(conversationTitle(chatMessages.toList()))
+        }
+        val record = ChatConversation(
+            id = activeConversationId,
+            title = title,
+            messages = chatMessages.toList(),
+            updatedAt = System.currentTimeMillis(),
+        )
+        if (index >= 0) {
+            chatConversations[index] = record
+        } else {
+            chatConversations += record
+        }
     }
 
     private fun startReply(
@@ -798,6 +889,7 @@ class PilotAppState(context: Context) {
                 }
             } finally {
                 chatSending = false
+                syncActiveConversation()
             }
         }
     }
@@ -810,19 +902,8 @@ class PilotAppState(context: Context) {
 
     private fun deleteMessagesFrom(start: Int) {
         if (start < 0) return
-        for (i in start until chatMessages.size) {
-            deleteAttachmentFiles(listOf(chatMessages[i]))
-        }
         while (chatMessages.size > start) {
             chatMessages.removeAt(chatMessages.lastIndex)
-        }
-    }
-
-    private fun deleteAttachmentFiles(messages: List<ChatMessage>) {
-        messages.forEach { message ->
-            message.attachments
-                .filter { it.kind == ChatAttachmentKind.IMAGE }
-                .forEach { attachment -> runCatching { File(attachment.path).delete() } }
         }
     }
 
