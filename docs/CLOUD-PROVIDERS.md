@@ -30,20 +30,26 @@ The manifest enables cleartext traffic so those explicitly configured custom
 endpoints work; built-in providers are rejected by the form if changed to
 HTTP.
 
+For either custom OpenAI protocol, a bare base URL is probed at
+`{base}/models` and then `{base}/v1/models` for model discovery. If the
+versioned candidate succeeds, the form updates the base URL to `{base}/v1`
+so chat and responses requests use the same working prefix.
+
 ## Request protocols
 
 - **OpenAI-compatible**: `POST {base}/chat/completions` with
   `Authorization: Bearer <key>`. Images use `image_url` data URLs; text files
-  are embedded as text. Model check: `GET {base}/models`.
+  are embedded as text. Model fetch/check: `GET {base}/models`.
 - **OpenAI Responses**: `POST {base}/responses` with `Authorization: Bearer`;
-  input items use `input_text` and `input_image`. Model check: `GET {base}/models`.
+  input items use `input_text` and `input_image`. Model fetch/check:
+  `GET {base}/models`.
 - **Anthropic**: `POST {base}/v1/messages` with `x-api-key` and
   `anthropic-version: 2023-06-01`; images use base64 `image` content blocks.
-  Model check: `GET {base}/v1/models`. A base that already ends in `/v1`
+  Model fetch/check: `GET {base}/v1/models`. A base that already ends in `/v1`
   or `/v1/messages` is handled without doubling the path.
 - **Gemini**: `POST {base}/v1beta/models/{model}:generateContent?key=...` with
   `system_instruction`, `contents` and base64 `inline_data` parts. Model
-  check: `GET {base}/v1beta/models?key=...`.
+  fetch/check: `GET {base}/v1beta/models?key=...`.
 
 The chat composer sends the whole current conversation, excluding pending
 or error assistant messages. Adjacent messages from the same role are merged
@@ -57,6 +63,31 @@ and Gemini `usageMetadata.candidatesTokenCount`. The conversation action row
 shows elapsed time and an average `tok/s` when a count is present; otherwise
 only elapsed time is shown. No first-token latency is available because
 requests are currently non-streaming.
+
+## Model discovery and selection
+
+Endpoint forms have no free-text model-name field. Once an API Key and a valid
+base URL are present, the form requests the provider's model list (after a
+short debounce) and fills a searchable dropdown; **刷新** requests it again.
+Changing the API Key or base URL clears the previous choices. A single
+returned model is selected automatically; otherwise the user picks a model
+before connecting or saving. An existing endpoint initially shows its saved
+model as the current choice while the automatic refresh runs.
+
+Model IDs are parsed from a top-level JSON array or from `data`, `models` or
+`result`, accepting string items or objects with `id`, `name` or `model`
+(Gemini prefers `name` and strips a `models/` prefix). JSON error envelopes
+returned with HTTP 200 are treated as failures. Only the returned collection
+is read; pagination is not followed.
+
+For custom OpenAI Chat and OpenAI Responses endpoints, a bare base URL tries
+`{base}/models` first and `{base}/v1/models` second. If the second candidate
+succeeds, the form writes `{base}/v1` back to the base URL so subsequent chat
+requests use the same prefix. Built-in presets and already versioned or
+endpoint-specific custom paths use one format-appropriate candidate. HTTP
+401/403 ends discovery immediately; other failures or an empty model list
+allow the next candidate. HTTP 2xx JSON error envelopes reported by gateways
+are treated as failures in both discovery and chat.
 
 ## Attachments
 
@@ -91,22 +122,28 @@ Local models use separate sources and the LiteRT-LM runtime; see
 
 ## Connection check and saving
 
-**连接** validates required fields, then requests the provider's model-list
-endpoint. HTTP 2xx with a JSON object/array marks the endpoint connected. The
-model name is still user-entered; the connection check does not consume chat
-tokens and does not prove that a particular model name is enabled.
+**连接** validates required fields, then re-fetches the provider's model list
+and requires the selected model ID to appear in that fresh list. When that
+passes, HTTP 2xx with a parseable JSON model list marks the endpoint connected
+and saves it. The connection check does not consume chat tokens. It confirms
+that the model is advertised by the endpoint, not that every request
+parameter or vision capability is supported.
 
 Two provider-specific details are handled: OpenRouter's built-in preset checks
-the authenticated `GET /key` endpoint because its `/models` list is public,
-and JSON error envelopes returned with HTTP 200 (for example a GLM
-`{"code":401,"msg":"...","success":false}` response) are treated as failures
-in both connection checks and chat parsing. Error messages are redacted
-before display.
+the authenticated `GET /key` endpoint after its model-list check because its
+`/models` list is public, and JSON error envelopes returned with HTTP 200
+(for example a GLM `{"code":401,"msg":"...","success":false}` response) are
+treated as failures in discovery, connection checks and chat parsing. Error
+messages are redacted before display.
 
 If the check fails, the error is shown and **仅保存，不测试连接** becomes
 available. That stores the endpoint with status **已保存** rather than
-**已连接**; this is useful for custom gateways without a models endpoint.
-Built-in provider defaults use HTTPS.
+**已连接**. The free-text model field has been removed: a new endpoint cannot
+be saved until the form has fetched a model list and the user has chosen a
+model, including through the save-without-test path. Gateways without a
+usable model-list endpoint are therefore not supported in this preview.
+Built-in provider defaults use HTTPS; custom endpoints may use HTTP with the
+cleartext warning described above.
 
 ## Verification record
 
@@ -130,3 +167,15 @@ On 2026-12-30 the following were checked:
   the default to the installed local model.
 - No live third-party provider account was used for the device check and the
   built-in services were not each exercised with real credentials.
+- A later Samsung check exercised automatic model discovery with a disposable
+  local mock OpenAI Responses provider. Entering a fake Bearer key and base
+  `http://127.0.0.1:8765` requested authenticated `GET /models` and showed
+  “已获取 3 个模型”; the searchable dropdown listed `demo-responses`,
+  `demo-responses-mini` and `demo-responses-vision`. Selecting
+  `demo-responses` and pressing **连接** requested `/models` again and saved
+  the endpoint as **已连接**. The key used was a disposable test value, not a
+  real provider credential.
+- JVM tests cover custom `/models` → `/v1/models` discovery and the resolved
+  base URL, format-specific model-list paths, model-list parsing including
+  array-shaped responses, and HTTP 200 error envelopes. No live third-party
+  provider key was used for these checks.

@@ -32,6 +32,10 @@ class CloudApiException(message: String, val statusCode: Int? = null) : Exceptio
 
 data class CloudChatResult(val text: String, val outputTokens: Int? = null)
 
+data class CloudModelList(val models: List<String>, val resolvedBaseUrl: String? = null)
+
+internal data class ModelListCandidate(val url: String, val resolvedBaseUrl: String? = null)
+
 internal data class CloudRequest(
     val url: String,
     val method: String,
@@ -130,6 +134,134 @@ object CloudApi {
             CloudProtocol.GEMINI -> geminiModelsUrl(endpoint.baseUrl, endpoint.apiKey)
         }
         return CloudRequest(url, "GET", authHeaders(endpoint) + commonHeaders())
+    }
+
+    /**
+     * Candidate model-list URLs. Built-in presets already have a versioned
+     * base. Custom OpenAI-compatible roots are probed at /models first and
+     * /v1/models second; the successful prefix is returned so the UI can
+     * correct the configured base URL for later chat requests.
+     */
+    internal fun modelListCandidates(endpoint: CloudEndpoint): List<ModelListCandidate> {
+        val base = normalizeCloudBaseUrl(endpoint.baseUrl)
+        return when (endpoint.provider.protocol) {
+            CloudProtocol.OPENAI_CHAT, CloudProtocol.OPENAI_RESPONSES -> {
+                val responses = endpoint.provider.protocol == CloudProtocol.OPENAI_RESPONSES
+                if (!endpoint.provider.isCustom) {
+                    listOf(ModelListCandidate(openAiModelsUrl(base, responses)))
+                } else {
+                    val endpointSuffix = if (responses) "/responses" else "/chat/completions"
+                    when {
+                        base.endsWith(endpointSuffix) ->
+                            listOf(ModelListCandidate(openAiModelsUrl(base, responses)))
+                        base.endsWith("/models") -> listOf(ModelListCandidate(base))
+                        base.endsWith("/v1") || base.endsWith("/v1beta") ->
+                            listOf(ModelListCandidate("$base/models"))
+                        else -> listOf(
+                            ModelListCandidate("$base/models"),
+                            ModelListCandidate("$base/v1/models", "$base/v1"),
+                        )
+                    }
+                }
+            }
+            CloudProtocol.ANTHROPIC_MESSAGES ->
+                listOf(ModelListCandidate(anthropicModelsUrl(base)))
+            CloudProtocol.GEMINI ->
+                listOf(ModelListCandidate(geminiModelsUrl(base, endpoint.apiKey)))
+        }.distinctBy { it.url }
+    }
+
+    /**
+     * Fetches the provider's model list. No chat tokens are consumed. For
+     * custom OpenAI-compatible roots this may try /models and /v1/models.
+     */
+    suspend fun fetchModels(endpoint: CloudEndpoint): Result<CloudModelList> {
+        val base = normalizeCloudBaseUrl(endpoint.baseUrl)
+        if (base.isEmpty()) return Result.failure(CloudApiException("请填写接口地址。"))
+        if (endpoint.apiKey.isBlank()) return Result.failure(CloudApiException("请填写 API Key。"))
+        if (!(base.startsWith("https://") || (endpoint.provider.isCustom && base.startsWith("http://")))) {
+            return Result.failure(
+                CloudApiException(
+                    if (endpoint.provider.isCustom) "接口地址需要以 http:// 或 https:// 开头。" else "接口地址需要以 https:// 开头。",
+                ),
+            )
+        }
+        var lastError: CloudApiException? = null
+        for (candidate in modelListCandidates(endpoint)) {
+            val request = CloudRequest(
+                url = candidate.url,
+                method = "GET",
+                headers = authHeaders(endpoint) + commonHeaders(),
+            )
+            try {
+                val body = execute(request, endpoint, 30_000)
+                val ids = parseModelIds(endpoint.provider.protocol, body, endpoint.apiKey)
+                if (ids.isNotEmpty()) {
+                    return Result.success(CloudModelList(ids, candidate.resolvedBaseUrl))
+                }
+                lastError = CloudApiException("该接口没有返回可用模型。")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: CloudApiException) {
+                lastError = e
+                if (e.statusCode == 401 || e.statusCode == 403) return Result.failure(e)
+            } catch (e: Exception) {
+                lastError = CloudApiException(friendlyNetworkError(e))
+            }
+        }
+        return Result.failure(lastError ?: CloudApiException("无法获取模型列表。"))
+    }
+
+    internal fun parseModelIds(protocol: CloudProtocol, json: String, apiKey: String = ""): List<String> {
+        val trimmed = json.trim()
+        val root: Any = try {
+            when {
+                trimmed.startsWith("{") -> JSONObject(trimmed)
+                trimmed.startsWith("[") -> JSONArray(trimmed)
+                else -> throw CloudApiException("接口返回的内容不是 JSON，无法获取模型列表。")
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: CloudApiException) {
+            throw e
+        } catch (_: JSONException) {
+            throw CloudApiException("接口返回的内容不是 JSON，无法获取模型列表。")
+        }
+        if (root is JSONObject) {
+            formatEnvelopeError(root, apiKey)?.let { throw CloudApiException("服务返回错误：$it") }
+        }
+        val arrays = ArrayList<JSONArray>()
+        when (root) {
+            is JSONArray -> arrays += root
+            is JSONObject -> {
+                val data = root.optJSONArray("data")
+                val models = root.optJSONArray("models")
+                val result = root.optJSONArray("result")
+                when {
+                    data != null -> arrays += data
+                    models != null -> arrays += models
+                    result != null -> arrays += result
+                }
+            }
+        }
+        val ids = LinkedHashSet<String>()
+        for (array in arrays) {
+            for (i in 0 until array.length()) {
+                val raw = when (val item = array.opt(i)) {
+                    is String -> item
+                    is JSONObject -> when (protocol) {
+                        CloudProtocol.GEMINI ->
+                            item.optString("name").ifBlank { item.optString("id") }
+                        else ->
+                            item.optString("id").ifBlank { item.optString("name") }.ifBlank { item.optString("model") }
+                    }
+                    else -> ""
+                }
+                val id = raw.trim().removePrefix("models/")
+                if (id.isNotBlank()) ids += id
+            }
+        }
+        return ids.toList()
     }
 
     internal fun buildChatRequest(
@@ -364,39 +496,45 @@ object CloudApi {
         return mergeAdjacent(prepared)
     }
 
-    /** Validates reachability and the credential via the provider's model list endpoint. */
+    /**
+     * Validates reachability, the credential and that the selected model is
+     * still present in the endpoint's freshly fetched model list.
+     */
     suspend fun validate(endpoint: CloudEndpoint): Result<Unit> {
         if (!endpoint.isValid()) {
             return Result.failure(CloudApiException("请检查接口地址、API Key 和模型名。"))
         }
-        return try {
-            val body = execute(buildValidationRequest(endpoint), endpoint, 30_000)
-            val trimmed = body.trim()
-            when {
-                trimmed.startsWith("{") -> {
-                    val parsed = JSONObject(trimmed)
-                    val envelope = formatEnvelopeError(parsed, endpoint.apiKey)
-                    if (envelope != null) {
-                        Result.failure(CloudApiException("服务返回错误：$envelope"))
-                    } else {
-                        Result.success(Unit)
-                    }
-                }
-                trimmed.startsWith("[") -> {
-                    JSONArray(trimmed)
+        val listResult = fetchModels(endpoint)
+        val models = listResult.getOrNull()?.models
+            ?: return Result.failure(listResult.exceptionOrNull() ?: CloudApiException("无法获取模型列表。"))
+        if (endpoint.modelId !in models) {
+            return Result.failure(CloudApiException("该端点返回的模型列表中没有所选模型：${endpoint.modelId}。请重新获取并选择。"))
+        }
+        // OpenRouter's model list is public; an authenticated /key request is
+        // still needed to prove the supplied key is valid.
+        if (endpoint.provider == CloudProvider.OPENROUTER &&
+            normalizeCloudBaseUrl(endpoint.baseUrl).startsWith("https://openrouter.ai")
+        ) {
+            return try {
+                val body = execute(buildValidationRequest(endpoint), endpoint, 30_000)
+                val parsed = JSONObject(body.trim())
+                val envelope = formatEnvelopeError(parsed, endpoint.apiKey)
+                if (envelope != null) {
+                    Result.failure(CloudApiException("服务返回错误：$envelope"))
+                } else {
                     Result.success(Unit)
                 }
-                else -> Result.failure(CloudApiException("接口返回的内容不是 JSON，请检查接口地址或协议类型。"))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: JSONException) {
+                Result.failure(CloudApiException("接口返回的内容不是有效 JSON，请检查接口地址或协议类型。"))
+            } catch (e: CloudApiException) {
+                Result.failure(e)
+            } catch (e: Exception) {
+                Result.failure(CloudApiException(friendlyNetworkError(e)))
             }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: JSONException) {
-            Result.failure(CloudApiException("接口返回的内容不是有效 JSON，请检查接口地址或协议类型。"))
-        } catch (e: CloudApiException) {
-            Result.failure(e)
-        } catch (e: Exception) {
-            Result.failure(CloudApiException(friendlyNetworkError(e)))
         }
+        return Result.success(Unit)
     }
 
     /** Sends the conversation and returns the assistant's text. */

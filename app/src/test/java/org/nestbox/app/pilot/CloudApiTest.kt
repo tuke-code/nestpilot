@@ -13,6 +13,7 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
@@ -286,6 +287,73 @@ class CloudApiTest {
     }
 
     @Test
+    fun customModelListDiscoveryTriesRootThenV1() {
+        val root = CloudApi.modelListCandidates(endpoint(CloudProvider.CUSTOM_OPENAI, "https://gateway.example"))
+        assertEquals(
+            listOf("https://gateway.example/models", "https://gateway.example/v1/models"),
+            root.map { it.url },
+        )
+        assertNull(root[0].resolvedBaseUrl)
+        assertEquals("https://gateway.example/v1", root[1].resolvedBaseUrl)
+
+        val versioned = CloudApi.modelListCandidates(endpoint(CloudProvider.CUSTOM_OPENAI, "https://gateway.example/v1"))
+        assertEquals(listOf("https://gateway.example/v1/models"), versioned.map { it.url })
+
+        val full = CloudApi.modelListCandidates(
+            endpoint(CloudProvider.CUSTOM_OPENAI_RESPONSES, "https://gateway.example/v1/responses"),
+        )
+        assertEquals(listOf("https://gateway.example/v1/models"), full.map { it.url })
+
+        val anthropic = CloudApi.modelListCandidates(
+            endpoint(CloudProvider.CUSTOM_ANTHROPIC, "https://gateway.example/anthropic"),
+        )
+        assertEquals(listOf("https://gateway.example/anthropic/v1/models"), anthropic.map { it.url })
+    }
+
+    @Test
+    fun parsesModelListsForOpenAiAnthropicAndGemini() {
+        assertEquals(
+            listOf("gpt-a", "gpt-b"),
+            CloudApi.parseModelIds(
+                CloudProtocol.OPENAI_CHAT,
+                """{"data":[{"id":"gpt-a"},{"id":"gpt-b"},{"id":"gpt-a"}]}""",
+            ),
+        )
+        assertEquals(
+            listOf("claude-a"),
+            CloudApi.parseModelIds(CloudProtocol.ANTHROPIC_MESSAGES, """{"data":[{"id":"claude-a"}]}"""),
+        )
+        assertEquals(
+            listOf("gemini-a", "gemini-b"),
+            CloudApi.parseModelIds(
+                CloudProtocol.GEMINI,
+                """{"models":[{"name":"models/gemini-a"},{"name":"models/gemini-b"}]}""",
+            ),
+        )
+        assertEquals(listOf("a", "b"), CloudApi.parseModelIds(CloudProtocol.OPENAI_CHAT, """["a","b"]"""))
+        assertEquals(emptyList<String>(), CloudApi.parseModelIds(CloudProtocol.OPENAI_CHAT, """{"data":[]}"""))
+    }
+
+    @Test
+    fun fetchModelsFallsBackToV1AndReportsResolvedBase() = runBlocking {
+        val requestLines = CopyOnWriteArrayList<String>()
+        sequentialServer(
+            responses = listOf(404 to "", 200 to """{"data":[{"id":"model-a"},{"id":"model-b"}]}"""),
+            requestLines = requestLines,
+        ) { baseUrl ->
+            val result = CloudApi.fetchModels(endpoint(CloudProvider.CUSTOM_OPENAI, baseUrl))
+            assertTrue(result.isSuccess)
+            val list = result.getOrThrow()
+            assertEquals(listOf("model-a", "model-b"), list.models)
+            assertEquals("$baseUrl/v1", list.resolvedBaseUrl)
+        }
+        assertEquals(2, requestLines.size)
+        assertTrue(requestLines[0].startsWith("GET /models HTTP/1.1"))
+        assertTrue(requestLines[1].startsWith("GET /v1/models HTTP/1.1"))
+        assertTrue(requestLines[1].contains("Authorization: Bearer sk-test"))
+    }
+
+    @Test
     fun validateAndChatUseTheConfiguredHttpEndpoint() = runBlocking {
         val captured = AtomicReference("")
         oneShotServer(
@@ -384,6 +452,55 @@ class CloudApiTest {
                     out.flush()
                 }
             } catch (_: Exception) {
+            }
+        }
+        try {
+            block("http://127.0.0.1:${server.localPort}")
+        } finally {
+            runCatching { server.close() }
+            responder.join(3_000)
+        }
+    }
+
+    private suspend fun sequentialServer(
+        responses: List<Pair<Int, String>>,
+        requestLines: MutableList<String>,
+        block: suspend (baseUrl: String) -> Unit,
+    ) {
+        val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val responder = thread(start = true, isDaemon = true, name = "test-model-list-endpoint") {
+            for ((index, response) in responses.withIndex()) {
+                try {
+                    server.accept().use { socket ->
+                        val reader = socket.getInputStream().bufferedReader(Charsets.UTF_8)
+                        val requestLine = reader.readLine().orEmpty()
+                        val request = StringBuilder(requestLine)
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                            request.append('\n').append(line)
+                        }
+                        requestLines.add(request.toString())
+                        val (status, body) = response
+                        val reason = when (status) {
+                            200 -> "OK"
+                            404 -> "Not Found"
+                            else -> "Error"
+                        }
+                        val payload = body.toByteArray(Charsets.UTF_8)
+                        val out = socket.getOutputStream()
+                        out.write(
+                            ("HTTP/1.1 $status $reason\r\n" +
+                                "Content-Type: application/json\r\n" +
+                                "Content-Length: ${payload.size}\r\n" +
+                                "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8),
+                        )
+                        out.write(payload)
+                        out.flush()
+                    }
+                } catch (_: Exception) {
+                    break
+                }
             }
         }
         try {

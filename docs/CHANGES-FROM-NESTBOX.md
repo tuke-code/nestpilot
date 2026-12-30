@@ -60,8 +60,8 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `ChatAttachments.kt` | Camera-bitmap and picked-URI import; image orientation/scaling to JPEG and UTF-8 text-file reading; attachment cleanup. |
 | `CloudProviders.kt` | Eleven built-in provider presets plus three custom protocols, default API bases, key-page links, protocols and endpoint validity helpers. |
 | `CloudStore.kt` | Android Keystore AES-256-GCM secret cipher, endpoint JSON codec and encrypted SharedPreferences store. |
-| `CloudApi.kt` | Direct HTTP clients for OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Gemini generateContent; model-list connection checks, image/text attachments, response parsing, error redaction. |
-| `PilotCloudScreens.kt` | Cloud model list with visible delete, provider picker, per-provider configuration form and confirm dialogs. |
+| `CloudApi.kt` | Direct HTTP clients for OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Gemini generateContent; provider model-list fetching/discovery, connection checks that confirm the selected model, image/text attachments, response parsing, error redaction. |
+| `PilotCloudScreens.kt` | Cloud model list with visible delete, provider picker, per-provider configuration form with auto-fetched searchable model selector and confirm dialogs. |
 | `PilotChatHome.kt` | Real chat home: welcome/thread states, model picker sheet, attachment picker sheet (camera/album/file), composer model chip, draft previews and message rendering. |
 | `PilotComponents.kt` | Shared cards, pills, inputs, switches, progress bars and brand mark. |
 | `PilotChatScreens.kt` | Shared home illustration/VM row helpers and the retained seeded task-preview screen (no longer launched by chat home). |
@@ -71,7 +71,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PilotVmScreens.kt` | Real virtual-phone management (list/create/start/stop/open/delete) and ROM management (list/import/download/delete), plus the chat VM picker. |
 | `app/src/test/java/org/nestbox/app/pilot/OpenAiModelListTest.kt` | JVM tests for URL normalisation, JSON parsing and a one-shot local HTTP server verifying the Bearer header and error reporting. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalModelCatalogTest.kt` | JVM tests for catalogue uniqueness, HTTPS pinned revisions, digest/size invariants and real-byte progress. |
-| `app/src/test/java/org/nestbox/app/pilot/CloudApiTest.kt` | Tests for provider presets/URL builders, all four protocol request bodies, image parts, response parsing, key redaction, and one-shot mock-HTTP connection/chat calls. |
+| `app/src/test/java/org/nestbox/app/pilot/CloudApiTest.kt` | Tests for provider presets/URL builders, model-list discovery/fallback and parsing, all four protocol request bodies, image parts, response parsing, key redaction, and one-shot mock-HTTP connection/chat calls. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudEndpointCodecTest.kt` | Tests for encrypted endpoint JSON round-trip, skipping undecryptable records, and HTTPS/HTTP validity rules. |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
 | `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
@@ -194,15 +194,35 @@ the drawer replays the onboarding.
 - Cloud endpoint configuration is real. The cloud list is stored encrypted in
   `pilot_cloud_endpoints`; its “+” opens a provider picker (DeepSeek, Qwen,
   Kimi, GLM, Doubao, SiliconFlow, OpenAI, Anthropic, Gemini, OpenRouter, xAI
-  and three custom protocol types). Each provider form has API Key, model
-  name, optional display name, advanced base URL and a “连接” action; the key
-  page link opens the provider's site.
-- **连接** calls the format-appropriate model-list endpoint (`GET /models`,
-  `/v1/models` for Anthropic, `/v1beta/models?key=` for Gemini). A JSON 2xx
-  response marks the endpoint connected and saves it. On failure the error is
-  shown and “仅保存，不测试连接” saves it as **已保存** instead. Built-in
+  and three custom protocol types). Each provider form has API Key, optional
+  display name, advanced base URL, a searchable model selector populated from
+  the provider's fetched model list, and a “连接” action; there is no
+  free-text model-name field. The key page link opens the provider's site.
+- The form fetches models automatically once an API Key and valid base URL are
+  present (debounced), with a **刷新** action to retry. Requests use the
+  format-appropriate endpoint: `GET {base}/models` for OpenAI Chat and OpenAI
+  Responses, `/v1/models` for Anthropic, and `/v1beta/models?key=` for Gemini.
+  For custom OpenAI Chat/Responses roots, `{base}/models` is tried first and
+  `{base}/v1/models` second; when the versioned candidate succeeds the form
+  rewrites the base URL to `{base}/v1` so later chat requests use the same
+  prefix. HTTP 401/403 stops discovery; other failures or an empty list allow
+  the next candidate. Model IDs are read from a top-level array or `data`,
+  `models` or `result`, and JSON error envelopes returned with HTTP 200 are
+  treated as failures. Only the returned collection is read; pagination is
+  not followed.
+- The selector filters the fetched models as the user types. Changing the API
+  Key or base URL clears the fetched choices. A single returned model is
+  selected automatically; with several models the user must choose one before
+  connecting or saving. An existing endpoint initially shows its saved model
+  as the current choice while the refresh is in flight.
+- **连接** re-fetches the model list and requires the selected model ID to be
+  present in that fresh list. A successful JSON 2xx response then marks the
+  endpoint connected and saves it. On failure the error is shown and “仅保存，
+  不测试连接” saves it as **已保存** instead; a new endpoint can only use that
+  action after a model list was obtained and a model selected. Built-in
   providers require HTTPS; custom providers may use HTTP with a cleartext
-  warning.
+  warning. OpenRouter is also checked through its authenticated `GET /key`
+  endpoint because its `/models` list is public.
 - Endpoint cards and the edit form expose delete with confirmation. Deleting
   a default endpoint falls back to an installed local model if possible,
   otherwise to another cloud endpoint or no default.
@@ -233,10 +253,13 @@ the drawer replays the onboarding.
   mock-HTTP endpoint on-device; no live third-party account was used during
   development. Users should test a real key with each provider. Tool-calling
   and vision capability detection is not implemented; a provider's model may
-  reject image parts.
+  reject image parts. Model lists come directly from the provider; only the
+  first returned collection is read and pagination is not followed.
 - Custom endpoints may use HTTP only with an explicit warning in the form;
-  “仅保存” endpoints are not verified until used. Keys are in memory while
-  the app process runs.
+  “仅保存” endpoints are not verified until used. Model names cannot be typed
+  manually: a new endpoint requires a usable provider model-list route, and a
+  gateway without one cannot be configured in the current preview. Keys are
+  in memory while the app process runs.
 - Signed official ROM downloads/imports and installed-ROM deletion are
   supported in the new UI; the unsigned-ROM confirmation flow exists only in
   the inherited manager.

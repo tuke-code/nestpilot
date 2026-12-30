@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.net.URI
 
@@ -486,7 +489,15 @@ fun PilotCloudConfigScreen(
 ) {
     val existing = remember(editId) { state.endpoint(editId) }
     var apiKey by remember(editId) { mutableStateOf(existing?.apiKey ?: "") }
-    var modelName by remember(editId) { mutableStateOf(existing?.modelId ?: "") }
+    var selectedModel by remember(editId) { mutableStateOf(existing?.modelId ?: "") }
+    var models by remember(editId) {
+        mutableStateOf(existing?.modelId?.takeIf { it.isNotBlank() }?.let { listOf(it) } ?: emptyList())
+    }
+    var modelsMenuOpen by remember(editId) { mutableStateOf(false) }
+    var modelSearch by remember(editId) { mutableStateOf("") }
+    var fetchingModels by remember(editId) { mutableStateOf(false) }
+    var fetchError by remember(editId) { mutableStateOf<String?>(null) }
+    var refreshModelsKey by remember(editId) { mutableStateOf(0) }
     var name by remember(editId) { mutableStateOf(existing?.name ?: "") }
     var baseUrl by remember(editId) { mutableStateOf(existing?.baseUrl ?: provider.defaultBaseUrl) }
     var advancedOpen by remember(editId) { mutableStateOf(true) }
@@ -510,6 +521,69 @@ fun PilotCloudConfigScreen(
         }
     }
 
+    fun resetModelChoices() {
+        selectedModel = ""
+        models = emptyList()
+        modelsMenuOpen = false
+        modelSearch = ""
+        fetchError = null
+    }
+
+    fun fetchEndpoint(url: String, key: String): CloudEndpoint = CloudEndpoint(
+        id = existing?.id ?: "model-list-preview",
+        provider = provider,
+        name = name.trim().ifBlank { provider.label },
+        baseUrl = url,
+        apiKey = key,
+        modelId = selectedModel.ifBlank { "pending-model" },
+        status = EndpointStatus.SAVED,
+    )
+
+    LaunchedEffect(baseUrl, apiKey, refreshModelsKey) {
+        fetchingModels = false
+        val key = apiKey.trim()
+        val url = normalizeCloudBaseUrl(baseUrl)
+        if (key.isEmpty() || url.isEmpty()) {
+            fetchError = null
+            return@LaunchedEffect
+        }
+        if (!(url.startsWith("https://") || (provider.isCustom && url.startsWith("http://")))) {
+            fetchError = if (provider.isCustom) "接口地址需要以 http:// 或 https:// 开头" else "接口地址需要以 https:// 开头"
+            return@LaunchedEffect
+        }
+        val host = try {
+            URI(url).host
+        } catch (_: Exception) {
+            null
+        }
+        if (host.isNullOrBlank()) {
+            fetchError = "接口地址格式不正确"
+            return@LaunchedEffect
+        }
+        delay(550)
+        fetchingModels = true
+        fetchError = null
+        val result = CloudApi.fetchModels(fetchEndpoint(url, key))
+        fetchingModels = false
+        val fetched = result.getOrNull()
+        if (fetched == null) {
+            fetchError = result.exceptionOrNull()?.message ?: "获取模型列表失败"
+            return@LaunchedEffect
+        }
+        val list = fetched.models
+        models = list
+        if (selectedModel !in list) {
+            selectedModel = if (list.size == 1) list.first() else ""
+        }
+        fetchError = if (list.isEmpty()) "接口没有返回可用模型。" else null
+        val resolved = fetched.resolvedBaseUrl
+        if (resolved != null && resolved != url) {
+            // Persist the discovered prefix in the field so chat requests use
+            // the same API root as the successful model-list request.
+            baseUrl = resolved
+        }
+    }
+
     fun saveEndpoint(endpoint: CloudEndpoint) {
         val saved = state.saveEndpoint(endpoint)
         connecting = false
@@ -526,7 +600,7 @@ fun PilotCloudConfigScreen(
         error = null
         canSaveOnly = false
         val key = apiKey.trim()
-        val model = modelName.trim()
+        val model = selectedModel.trim()
         val url = normalizeCloudBaseUrl(baseUrl)
         val givenName = name.trim()
         val uriHost = try {
@@ -535,9 +609,10 @@ fun PilotCloudConfigScreen(
             null
         }
         val validation = when {
+            fetchingModels -> "模型列表仍在获取，请稍候"
             key.isEmpty() -> "请填写 API Key"
-            model.isEmpty() -> "请填写模型名"
-            model.length > 160 -> "模型名最多 160 个字符"
+            model.isEmpty() -> "请先获取模型并从列表中选择一个"
+            models.none { it == model } -> "所选模型不在最新获取的列表中，请重新选择"
             url.isEmpty() -> "请填写接口地址"
             !(url.startsWith("https://") || (provider.isCustom && url.startsWith("http://"))) ->
                 if (provider.isCustom) "接口地址需要以 http:// 或 https:// 开头" else "接口地址需要以 https:// 开头"
@@ -612,7 +687,14 @@ fun PilotCloudConfigScreen(
             }
             PilotInputField(
                 value = apiKey,
-                onValueChange = { if (it.length <= 512 && !connecting) { apiKey = it; error = null; canSaveOnly = false } },
+                onValueChange = {
+                    if (it.length <= 512 && !connecting) {
+                        apiKey = it
+                        resetModelChoices()
+                        error = null
+                        canSaveOnly = false
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = "粘贴你的 API Key",
                 leading = PilotIcons.Lock,
@@ -639,17 +721,189 @@ fun PilotCloudConfigScreen(
             CloudHelper("API Key 加密后只保存在这台手机上，并直接发送给 ${provider.label}。")
 
             Spacer(Modifier.height(11.dp))
-            CloudFieldLabel("模型名")
-            PilotInputField(
-                value = modelName,
-                onValueChange = { if (it.length <= 160 && !connecting) { modelName = it; error = null; canSaveOnly = false } },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = provider.modelPlaceholder,
-                leading = PilotIcons.Layers,
-                enabled = !connecting,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                CloudFieldLabel("模型名", modifier = Modifier.weight(1f))
+                when {
+                    fetchingModels -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(11.dp),
+                            color = PilotColors.Primary,
+                            strokeWidth = 1.7.dp,
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            "正在获取模型…",
+                            fontSize = 9.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF647F72),
+                        )
+                    }
+                    fetchError != null -> Text(
+                        "获取失败",
+                        fontSize = 9.5.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PilotColors.Coral,
+                    )
+                    models.isNotEmpty() -> Text(
+                        "已获取 ${models.size} 个模型",
+                        fontSize = 9.5.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF647F72),
+                    )
+                    else -> Text(
+                        if (apiKey.isBlank() || baseUrl.isBlank()) "等待填写接口信息" else "等待获取模型",
+                        fontSize = 9.5.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PilotColors.Faint,
+                    )
+                }
+                if (!fetchingModels && apiKey.isNotBlank() && baseUrl.isNotBlank()) {
+                    Spacer(Modifier.width(7.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(enabled = !connecting) {
+                                refreshModelsKey += 1
+                                error = null
+                                canSaveOnly = false
+                            }
+                            .padding(horizontal = 3.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PIcon(PilotIcons.Refresh, 12.dp, PilotColors.PrimaryDeep)
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            "刷新",
+                            fontSize = 9.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PilotColors.PrimaryDeep,
+                        )
+                    }
+                }
+            }
+            CloudModelSelector(
+                text = selectedModel,
+                placeholder = when {
+                    fetchingModels -> "正在获取模型…"
+                    models.isEmpty() -> when {
+                        fetchError != null -> "获取模型列表失败"
+                        apiKey.isBlank() || baseUrl.isBlank() -> "填写 API Key 和接口地址后自动获取"
+                        else -> "等待自动获取模型"
+                    }
+                    else -> "选择模型（共 ${models.size} 个）"
+                },
+                enabled = models.isNotEmpty() && !fetchingModels && !connecting,
+                open = modelsMenuOpen,
+                onClick = {
+                    modelSearch = ""
+                    modelsMenuOpen = !modelsMenuOpen
+                },
             )
-            CloudHelper("填写服务商控制台中的模型 ID。不同服务商的模型名不同。")
+            if (modelsMenuOpen && models.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                val filteredModels = models.filter { it.contains(modelSearch.trim(), ignoreCase = true) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pilotCard(RoundedCornerShape(18.dp), borderColor = Color(0xFFD7E8DF), elevation = 5.dp)
+                        .padding(8.dp),
+                ) {
+                    PilotInputField(
+                        value = modelSearch,
+                        onValueChange = { modelSearch = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "搜索 ${models.size} 个模型…",
+                        leading = PilotIcons.Search,
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        if (filteredModels.isEmpty()) {
+                            Text(
+                                "没有匹配的模型",
+                                fontSize = 11.sp,
+                                color = PilotColors.Muted,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            )
+                        } else {
+                            filteredModels.forEach { modelId ->
+                                val selected = modelId == selectedModel
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(if (selected) PilotColors.MintSoft else Color.Transparent)
+                                        .clickable {
+                                            selectedModel = modelId
+                                            modelsMenuOpen = false
+                                            modelSearch = ""
+                                            error = null
+                                            canSaveOnly = false
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        modelId,
+                                        modifier = Modifier.weight(1f),
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF1C3A2E),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (selected) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(PilotColors.Primary),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            PIcon(PilotIcons.Check, 13.dp, PilotColors.White)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    PilotDivider(color = Color(0xFFEEF4F1))
+                    Text(
+                        "只列出该接口返回的模型；保存时会再次验证连接和所选模型。",
+                        modifier = Modifier.padding(start = 3.dp, end = 3.dp, top = 6.dp),
+                        fontSize = 9.sp,
+                        lineHeight = 13.sp,
+                        color = Color(0xFF91A39A),
+                        maxLines = 2,
+                    )
+                }
+            }
+            when {
+                fetchError != null -> Text(
+                    "${fetchError}。可点「刷新」重试，或检查接口地址与 API Key。",
+                    modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 4.dp),
+                    fontSize = 10.sp,
+                    lineHeight = 15.sp,
+                    color = PilotColors.Coral,
+                )
+                models.isEmpty() && !fetchingModels && (apiKey.isBlank() || baseUrl.isBlank()) ->
+                    CloudHelper("填写 API Key 和接口地址后会自动获取模型列表，无需手动填写模型名。")
+                models.isNotEmpty() && fetchError == null ->
+                    CloudHelper("从接口返回的模型里搜索并选择。")
+                else -> CloudHelper("正在等待模型列表。")
+            }
 
             Spacer(Modifier.height(11.dp))
             CloudFieldLabel("名称（选填）")
@@ -691,7 +945,14 @@ fun PilotCloudConfigScreen(
                 CloudFieldLabel("接口地址")
                 PilotInputField(
                     value = baseUrl,
-                    onValueChange = { if (!connecting) { baseUrl = it; error = null; canSaveOnly = false } },
+                    onValueChange = {
+                        if (!connecting) {
+                            baseUrl = it
+                            resetModelChoices()
+                            error = null
+                            canSaveOnly = false
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = cloudBasePlaceholder(provider),
                     leading = PilotIcons.Link,
@@ -739,7 +1000,8 @@ fun PilotCloudConfigScreen(
             }
             Spacer(Modifier.height(13.dp))
 
-            val formFilled = apiKey.isNotBlank() && modelName.isNotBlank() &&
+            val formFilled = apiKey.isNotBlank() && selectedModel.isNotBlank() &&
+                models.any { it == selectedModel } && !fetchingModels &&
                 (baseUrl.isNotBlank() || provider.defaultBaseUrl.isNotBlank())
             val buttonShape = RoundedCornerShape(17.dp)
             Row(
@@ -839,6 +1101,51 @@ fun PilotCloudConfigScreen(
                 }
             },
             containerColor = PilotColors.Surface,
+        )
+    }
+}
+
+@Composable
+private fun CloudModelSelector(
+    text: String,
+    placeholder: String,
+    enabled: Boolean,
+    open: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(15.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(shape)
+            .background(PilotColors.White)
+            .border(1.dp, if (open) Color(0xFF8FCDB9) else PilotColors.Line, shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PIcon(PilotIcons.Layers, 15.dp, if (enabled) PilotColors.Muted else PilotColors.Faint)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text.ifEmpty { placeholder },
+            modifier = Modifier.weight(1f),
+            style = PilotType.Input.copy(
+                fontWeight = if (text.isEmpty()) FontWeight.Normal else FontWeight.SemiBold,
+                color = when {
+                    text.isNotEmpty() -> PilotColors.Ink
+                    enabled -> PilotColors.Faint
+                    else -> Color(0xFF9FAFA6)
+                },
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(6.dp))
+        PIcon(
+            if (open) PilotIcons.ChevronUp else PilotIcons.ChevronDown,
+            16.dp,
+            if (enabled) Color(0xFF5D7B6D) else PilotColors.Faint,
         )
     }
 }
