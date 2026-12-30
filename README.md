@@ -34,16 +34,22 @@ See [docs/CHANGES-FROM-NESTBOX.md](docs/CHANGES-FROM-NESTBOX.md) for the exact l
 
 ## Build
 
-Requirements are the same as Nestbox: JDK 17, Android SDK 36, and the Android Gradle plugin toolchain. The quickest check on a developer machine:
+Requirements are the same as Nestbox (see [README.nestbox.md](README.nestbox.md)): JDK 17, Android SDK 36, NDK 29, Rust with the Android targets, `cargo-ndk`, Python 3, and the Android Gradle toolchain. The full build first compiles the Nestbox native runtime (`libnb_run.so`, `libnb_loader.so`, the 32-bit translator, renderer libraries, etc.), packages them into `app/src/main/jniLibs/arm64-v8a`, and then builds the APK:
 
 ```powershell
-./gradlew :app:assembleDebug
+python tools/nb.py build
 # APK: app/build/outputs/apk/debug/app-debug.apk
+```
 
+A plain `./gradlew :app:assembleDebug` is only a quick UI build: without the native runtime programs packaged by `tools/nb.py build`, virtual phones cannot start. Both commands assume the Android SDK/NDK and Rust toolchain are installed; on this machine the SDK is under `%LOCALAPPDATA%\Android\Sdk`.
+
+To run the unit tests for the cloud model-list client:
+
+```powershell
 ./gradlew :app:testDebugUnitTest --tests "org.nestbox.app.pilot.OpenAiModelListTest"
 ```
 
-The new application id is `org.nestpilot.app`, so a debug build can be installed alongside Nestbox (`org.nestbox.app`). Install on a connected test phone with:
+The new application id is `org.nestpilot.app`, so a debug build can be installed alongside Nestbox (`org.nestbox.app`). Install the full APK on a connected test phone with:
 
 ```powershell
 adb install -r app/build/outputs/apk/debug/app-debug.apk

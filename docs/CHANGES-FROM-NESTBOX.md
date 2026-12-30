@@ -32,6 +32,7 @@ activities/services in `app` (`VmService*`, `DisplayActivity`,
 | `app/src/main/res/values/strings.xml`, `values-zh/strings.xml` | `app_name` is `NestPilot`. |
 | `app/src/main/res/drawable/ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml` | Replaced the Nestbox launcher icon with the NestPilot mark (two overlapping virtual-phone windows). |
 | `app/src/main/java/org/nestbox/app/Updates.kt` | `REPO` now points at `tuke-code/nestpilot` so the inherited update check does not offer upstream Nestbox APKs as NestPilot updates. |
+| `app/src/main/java/org/nestbox/app/DisplayActivity.kt` | `showHome()` returns to `PilotActivity` instead of the legacy `MainActivity`, so “back to home” from a virtual phone's display lands in the NestPilot UI. The legacy manager remains reachable from the drawer. |
 | `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Removed the upstream release/CI workflows for this first preview. The upstream release pipeline is specific to Nestbox's signing and release process; NestPilot will add its own CI. |
 | `README.md` | Replaced with the NestPilot README; the upstream README was renamed to `README.nestbox.md`. |
 

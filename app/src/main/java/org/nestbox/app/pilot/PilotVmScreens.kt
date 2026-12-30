@@ -151,6 +151,23 @@ private fun jobLabel(kind: Int): String = when (kind) {
     else -> "正在处理…"
 }
 
+/** Turns raw job failures (which can come from a native program or the OS) into readable text. */
+private fun friendlyJobError(message: String?): String {
+    val raw = message?.trim().orEmpty()
+    return when {
+        raw.isEmpty() -> "操作没有完成，请稍后再试。"
+        raw.contains("timeout", ignoreCase = true) ->
+            "下载超时了：请检查网络后重试，或在有 Wi-Fi 时从文件导入 ROM。"
+        raw.contains("libnb_", ignoreCase = true) ||
+            (raw.contains("No such file or directory", ignoreCase = true) && raw.contains("/lib/", ignoreCase = true)) ->
+            "Nestbox 原生运行时库没有打包进 APK。请用 `python tools/nb.py build` 重新构建完整版本。"
+        raw.contains("Permission denied", ignoreCase = true) -> "没有权限执行这个操作。"
+        raw.contains("No such file or directory", ignoreCase = true) ->
+            "找不到需要的数据，可能已被删除或尚未准备完成。"
+        else -> raw
+    }
+}
+
 /** A compact progress / result banner for a Nestbox long job. */
 @Composable
 private fun PilotJobBanner(job: VmClient.Job) {
@@ -184,7 +201,7 @@ private fun PilotJobBanner(job: VmClient.Job) {
 
         VmJobs.FAILED -> {
             Text(
-                job.message?.takeIf { it.isNotBlank() } ?: "操作没有完成，请稍后再试。",
+                friendlyJobError(job.message),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 10.dp)

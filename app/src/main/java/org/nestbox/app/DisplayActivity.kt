@@ -239,7 +239,9 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun showHome() {
         startActivity(
-            Intent(this, MainActivity::class.java).addFlags(
+            // NestPilot's home is the assistant UI; the legacy manager stays
+            // reachable from its drawer. Return to the project's launcher.
+            Intent(this, org.nestbox.app.pilot.PilotActivity::class.java).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
             ),
         )
