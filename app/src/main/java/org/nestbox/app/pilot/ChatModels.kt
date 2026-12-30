@@ -23,6 +23,19 @@ data class ChatAttachment(
     val text: String? = null,
 )
 
+/**
+ * Timing for one assistant reply. [elapsedMs] is measured around the whole
+ * request (local model loading is included). [firstTokenMs] stays null while
+ * replies are non-streaming. [outputTokens] comes from provider usage fields
+ * or LiteRT-LM executor metrics when available.
+ */
+data class ChatMetrics(
+    val elapsedMs: Long,
+    val firstTokenMs: Long? = null,
+    val outputTokens: Int? = null,
+    val modelLabel: String? = null,
+)
+
 data class ChatMessage(
     val id: Long,
     val role: ChatRole,
@@ -30,4 +43,5 @@ data class ChatMessage(
     val attachments: List<ChatAttachment> = emptyList(),
     val pending: Boolean = false,
     val error: Boolean = false,
+    val metrics: ChatMetrics? = null,
 )

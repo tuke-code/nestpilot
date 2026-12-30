@@ -12,6 +12,7 @@ package org.nestbox.app.pilot
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import android.os.StatFs
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -663,42 +664,166 @@ class PilotAppState(context: Context) {
         )
         chatSending = true
         val history = chatMessages.filter { it.id != assistantId && !it.pending }.toList()
-        chatScope.launch {
-            try {
-                val reply = when {
-                    local != null -> LocalChat.complete(appContext, local, history)
-                    cloud != null -> CloudApi.chat(cloud, history)
-                    else -> throw CloudApiException("请先选择或配置一个模型。")
-                }
-                updateChatMessage(assistantId) {
-                    it.copy(text = reply, pending = false, error = false)
-                }
-            } catch (ce: CancellationException) {
-                updateChatMessage(assistantId) {
-                    it.copy(text = "已停止生成。", pending = false, error = true)
-                }
-                chatSending = false
-                throw ce
-            } catch (t: Throwable) {
-                updateChatMessage(assistantId) {
-                    it.copy(text = chatErrorMessage(t), pending = false, error = true)
-                }
-            } finally {
-                chatSending = false
+        startReply(assistantId, history, local, cloud, responseModelLabel(local, cloud))
+        return null
+    }
+
+    /**
+     * Removes the reply and its matching user turn. Messages after the round
+     * are kept; this works for any assistant bubble because every turn is
+     * stored as a user message followed by one assistant message.
+     */
+    fun deleteAssistantRound(assistantId: Long): String? {
+        if (chatSending) return "正在回复中，请稍候。"
+        val index = chatMessages.indexOfFirst { it.id == assistantId }
+        if (index < 0 || chatMessages[index].role != ChatRole.ASSISTANT) return "找不到这条回复。"
+        var userIndex = -1
+        for (i in index - 1 downTo 0) {
+            if (chatMessages[i].role == ChatRole.USER) {
+                userIndex = i
+                break
             }
         }
+        if (userIndex < 0) return "找不到对应的用户消息。"
+        deleteAttachmentFiles(listOf(chatMessages[userIndex], chatMessages[index]))
+        chatMessages.removeAt(index)
+        chatMessages.removeAt(userIndex)
+        return null
+    }
+
+    /**
+     * Re-asks the model from the user turn that produced [assistantId]. Any
+     * messages after that turn are discarded (a branch from this point).
+     */
+    fun regenerateAssistantMessage(assistantId: Long): String? {
+        if (chatSending) return "正在回复中，请稍候。"
+        val local = defaultLocalModel()
+        val cloud = defaultCloudEndpoint()
+        if (local == null && cloud == null) return "请先选择或配置一个模型。"
+        val index = chatMessages.indexOfFirst { it.id == assistantId }
+        if (index < 0 || chatMessages[index].role != ChatRole.ASSISTANT) return "找不到这条回复。"
+        var userIndex = -1
+        for (i in index - 1 downTo 0) {
+            if (chatMessages[i].role == ChatRole.USER) {
+                userIndex = i
+                break
+            }
+        }
+        if (userIndex < 0) return "找不到对应的用户消息。"
+        val history = chatMessages.take(userIndex + 1).toList()
+        if (local != null) {
+            val hasImages = history.any { message ->
+                message.role == ChatRole.USER && message.attachments.any { it.kind == ChatAttachmentKind.IMAGE }
+            }
+            if (hasImages) {
+                return "当前本地模型只支持文本对话。请切换到云端视觉模型，或开始新对话。"
+            }
+        }
+        deleteMessagesFrom(userIndex + 1)
+        val newAssistantId = nextChatMessageId++
+        chatMessages += ChatMessage(
+            id = newAssistantId,
+            role = ChatRole.ASSISTANT,
+            text = "",
+            pending = true,
+        )
+        chatSending = true
+        startReply(newAssistantId, history, local, cloud, responseModelLabel(local, cloud))
         return null
     }
 
     fun clearChat(): Boolean {
         if (chatSending) return false
-        chatMessages.forEach { message ->
+        deleteMessagesFrom(0)
+        return true
+    }
+
+    private fun startReply(
+        assistantId: Long,
+        history: List<ChatMessage>,
+        local: LocalModel?,
+        cloud: CloudEndpoint?,
+        modelLabel: String,
+    ) {
+        chatScope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
+            var outputTokens: Int? = null
+            try {
+                val replyText = when {
+                    local != null -> {
+                        val reply = LocalChat.complete(appContext, local, history)
+                        outputTokens = reply.outputTokens
+                        reply.text
+                    }
+                    cloud != null -> {
+                        val reply = CloudApi.chatWithStats(cloud, history)
+                        outputTokens = reply.outputTokens
+                        reply.text
+                    }
+                    else -> throw CloudApiException("请先选择或配置一个模型。")
+                }
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                updateChatMessage(assistantId) {
+                    it.copy(
+                        text = replyText,
+                        pending = false,
+                        error = false,
+                        metrics = ChatMetrics(
+                            elapsedMs = elapsed,
+                            outputTokens = outputTokens,
+                            modelLabel = modelLabel,
+                        ),
+                    )
+                }
+            } catch (ce: CancellationException) {
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                updateChatMessage(assistantId) {
+                    it.copy(
+                        text = "已停止生成。",
+                        pending = false,
+                        error = true,
+                        metrics = ChatMetrics(elapsedMs = elapsed, modelLabel = modelLabel),
+                    )
+                }
+                throw ce
+            } catch (t: Throwable) {
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                updateChatMessage(assistantId) {
+                    it.copy(
+                        text = chatErrorMessage(t),
+                        pending = false,
+                        error = true,
+                        metrics = ChatMetrics(elapsedMs = elapsed, modelLabel = modelLabel),
+                    )
+                }
+            } finally {
+                chatSending = false
+            }
+        }
+    }
+
+    private fun responseModelLabel(local: LocalModel?, cloud: CloudEndpoint?): String = when {
+        local != null -> local.name
+        cloud != null -> "${cloud.name} · ${cloud.modelId}"
+        else -> "未选择模型"
+    }
+
+    private fun deleteMessagesFrom(start: Int) {
+        if (start < 0) return
+        for (i in start until chatMessages.size) {
+            deleteAttachmentFiles(listOf(chatMessages[i]))
+        }
+        while (chatMessages.size > start) {
+            chatMessages.removeAt(chatMessages.lastIndex)
+        }
+    }
+
+    private fun deleteAttachmentFiles(messages: List<ChatMessage>) {
+        messages.forEach { message ->
             message.attachments
                 .filter { it.kind == ChatAttachmentKind.IMAGE }
                 .forEach { attachment -> runCatching { File(attachment.path).delete() } }
         }
-        chatMessages.clear()
-        return true
     }
 
     private fun updateChatMessage(id: Long, transform: (ChatMessage) -> ChatMessage) {

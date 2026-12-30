@@ -62,5 +62,9 @@ object PilotIcons {
     val Camera = line("Camera", "M4 8.5h3l1.5-2h7L17 8.5h3v11H4v-11Z M9.2,14.0 a2.8,2.8 0 1 0 5.6,0 a2.8,2.8 0 1 0 -5.6,0 Z")
     val File = line("File", "M7 3.5h7l4 4V20.5H7V3.5Z M14 3.5V7.5h4")
     val Delete = line("Delete", "M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13M10 11v6M14 11v6")
+    val Copy = line("Copy", "M9 9h10v10H9V9Z M5 15V5h10")
+    val Volume = line("Volume", "M4 9.5h3.5L12 5.5v13l-4.5-4H4v-5Z M15 9a4 4 0 0 1 0 6 M17.5 6.5a7.5 7.5 0 0 1 0 11")
+    val Share = line("Share", "M8 10.5 16 6.5M8 13.5 16 17.5 M6.0,14.0 a2.0,2.0 0 1 0 4.0,0 a2.0,2.0 0 1 0 -4.0,0 Z M16.0,8.5 a2.0,2.0 0 1 0 4.0,0 a2.0,2.0 0 1 0 -4.0,0 Z M16.0,16.0 a2.0,2.0 0 1 0 4.0,0 a2.0,2.0 0 1 0 -4.0,0 Z")
+    val Chart = line("Chart", "M4 19.5h16M5.5 15.5l4-4.5 3.5 3 5-7")
     val Close = line("Close", "M6 6l12 12M18 6 6 18")
 }

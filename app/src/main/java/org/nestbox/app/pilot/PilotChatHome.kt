@@ -9,8 +9,12 @@
 // LiteRT-LM model on-device. Attachments are copied into private app storage.
 package org.nestbox.app.pilot
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.speech.tts.TextToSpeech
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,10 +43,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -60,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,9 +94,56 @@ fun PilotChatHomeScreen(
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var statsMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    val ttsReady = remember { mutableStateOf(false) }
+    val tts = remember {
+        TextToSpeech(context.applicationContext) { status ->
+            ttsReady.value = status == TextToSpeech.SUCCESS
+        }
+    }
+    DisposableEffect(tts) {
+        onDispose {
+            tts.stop()
+            tts.shutdown()
+        }
+    }
+    val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    fun copyText(text: String) {
+        clipboard?.setPrimaryClip(ClipData.newPlainText("回复", text))
+        toast("已复制到剪贴板")
+    }
+
+    fun shareText(text: String) {
+        try {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            context.startActivity(Intent.createChooser(send, "分享回复"))
+        } catch (_: Exception) {
+            toast("没有可用的分享应用")
+        }
+    }
+
+    fun speakText(text: String) {
+        if (!ttsReady.value) {
+            toast("语音引擎还没准备好，请稍后再试")
+            return
+        }
+        val language = tts.setLanguage(Locale.getDefault())
+        if (language == TextToSpeech.LANG_MISSING_DATA || language == TextToSpeech.LANG_NOT_SUPPORTED) {
+            toast("系统语音引擎不支持当前语言")
+            return
+        }
+        tts.stop()
+        if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nestpilot-reply") != TextToSpeech.SUCCESS) {
+            toast("无法朗读这条回复")
+        }
     }
 
     fun addAttachment(uri: Uri) {
@@ -267,8 +323,36 @@ fun PilotChatHomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
-                    state.chatMessages.forEach { message ->
+                    state.chatMessages.forEachIndexed { index, message ->
                         ChatMessageItem(message)
+                        if (message.role == ChatRole.ASSISTANT && !message.pending) {
+                            Spacer(Modifier.height(2.dp))
+                            AssistantActionRow(
+                                message = message,
+                                isLast = index == state.chatMessages.lastIndex,
+                                enabled = !state.chatSending,
+                                onCopy = { copyText(message.text) },
+                                onSpeak = if (message.text.isNotBlank() && !message.error) {
+                                    { speakText(message.text) }
+                                } else {
+                                    null
+                                },
+                                onRegenerate = {
+                                    val error = state.regenerateAssistantMessage(message.id)
+                                    if (error != null) toast(error)
+                                },
+                                onDelete = {
+                                    val error = state.deleteAssistantRound(message.id)
+                                    if (error != null) toast(error)
+                                },
+                                onShare = { shareText(message.text) },
+                                onStats = if (message.metrics != null) {
+                                    { statsMessage = message }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
                         Spacer(Modifier.height(15.dp))
                     }
                 }
@@ -351,6 +435,16 @@ fun PilotChatHomeScreen(
             )
         }
     }
+
+    statsMessage?.let { message ->
+        ModalBottomSheet(
+            onDismissRequest = { statsMessage = null },
+            containerColor = PilotColors.Surface,
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        ) {
+            ChatStatsSheet(state = state, message = message)
+        }
+    }
 }
 
 @Composable
@@ -381,46 +475,233 @@ private fun ChatMessageItem(message: ChatMessage) {
         }
         return
     }
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Box(modifier = Modifier.size(24.dp)) {
-            PilotBrandMark(24.dp)
-        }
-        Spacer(Modifier.width(9.dp))
-        Column(modifier = Modifier.weight(1f)) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (message.pending) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("NestPilot", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = PilotColors.InkSoft)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    when {
-                        message.pending -> "正在回复"
-                        message.error -> "请求未完成"
-                        else -> "刚刚"
-                    },
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp,
-                    color = if (message.error) PilotColors.Coral else PilotColors.Faint,
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = PilotColors.Primary,
+                    strokeWidth = 2.dp,
                 )
+                Spacer(Modifier.width(8.dp))
+                Text("正在思考…", fontSize = 13.sp, color = PilotColors.Muted)
             }
-            Spacer(Modifier.height(4.dp))
-            if (message.pending) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        color = PilotColors.Primary,
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("正在思考…", fontSize = 13.sp, color = PilotColors.Muted)
-                }
-            } else {
-                Text(
-                    message.text,
-                    fontSize = 14.5.sp,
-                    lineHeight = 23.5.sp,
-                    color = if (message.error) PilotColors.Coral else Color(0xFF1B3329),
-                )
-            }
+        } else {
+            Text(
+                message.text,
+                fontSize = 14.5.sp,
+                lineHeight = 23.5.sp,
+                color = if (message.error) PilotColors.Coral else Color(0xFF1B3329),
+            )
         }
+    }
+}
+
+@Composable
+private fun AssistantActionRow(
+    message: ChatMessage,
+    isLast: Boolean,
+    enabled: Boolean,
+    onCopy: () -> Unit,
+    onSpeak: (() -> Unit)?,
+    onRegenerate: () -> Unit,
+    onDelete: () -> Unit,
+    onShare: () -> Unit,
+    onStats: (() -> Unit)?,
+) {
+    var confirmRegenerate by remember(message.id) { mutableStateOf(false) }
+    var confirmDelete by remember(message.id) { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MessageActionButton(PilotIcons.Copy, "复制", enabled, onCopy)
+        if (onSpeak != null) MessageActionButton(PilotIcons.Volume, "朗读", enabled, onSpeak)
+        MessageActionButton(PilotIcons.Refresh, "重新生成", enabled) {
+            if (isLast) onRegenerate() else confirmRegenerate = true
+        }
+        MessageActionButton(PilotIcons.Delete, "删除本轮", enabled) { confirmDelete = true }
+        MessageActionButton(PilotIcons.Share, "分享", enabled, onShare)
+        if (onStats != null) MessageActionButton(PilotIcons.Chart, "查看统计", enabled, onStats)
+        val metricsText = formatChatMetrics(message.metrics)
+        if (metricsText.isNotEmpty()) {
+            Spacer(Modifier.width(4.dp))
+            Text(
+                metricsText,
+                modifier = Modifier.weight(1f),
+                fontSize = 9.5.sp,
+                lineHeight = 13.sp,
+                color = PilotColors.Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+            )
+        }
+    }
+    if (confirmRegenerate) {
+        AlertDialog(
+            onDismissRequest = { confirmRegenerate = false },
+            title = { Text("重新生成这条回复？") },
+            text = { Text("这条回复之后的对话也会被移除，然后重新请求模型。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmRegenerate = false
+                        onRegenerate()
+                    },
+                ) {
+                    Text("重新生成", color = PilotColors.PrimaryDeep, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRegenerate = false }) {
+                    Text("取消", color = PilotColors.Muted)
+                }
+            },
+            containerColor = PilotColors.Surface,
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("删除这一轮对话？") },
+            text = { Text("将删除这条模型回复和对应的用户消息。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete()
+                    },
+                ) {
+                    Text("删除", color = PilotColors.Coral, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text("取消", color = PilotColors.PrimaryDeep)
+                }
+            },
+            containerColor = PilotColors.Surface,
+        )
+    }
+}
+
+@Composable
+private fun MessageActionButton(
+    icon: ImageVector,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        PIcon(icon, 16.dp, if (enabled) Color(0xFF74867C) else PilotColors.Faint, description)
+    }
+}
+
+@Composable
+private fun ChatStatsSheet(state: PilotAppState, message: ChatMessage) {
+    val metrics = message.metrics
+    val elapsed = metrics?.elapsedMs ?: 0L
+    val tokens = metrics?.outputTokens
+    val rounds = state.chatMessages.count { it.role == ChatRole.USER }
+    val replies = state.chatMessages.filter { it.role == ChatRole.ASSISTANT && !it.pending }
+    val totalElapsed = replies.sumOf { it.metrics?.elapsedMs ?: 0L }
+    val speed = if (tokens != null && tokens > 0 && elapsed > 0L) {
+        tokens * 1000.0 / elapsed
+    } else {
+        null
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+    ) {
+        Text(
+            "会话统计",
+            style = PilotType.PageTitle,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "当前会话与这条回复的性能信息",
+            fontSize = 10.5.sp,
+            lineHeight = 15.sp,
+            color = PilotColors.Muted,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PIcon(PilotIcons.Chart, 18.dp, PilotColors.Primary)
+            Spacer(Modifier.width(8.dp))
+            Text("性能统计", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PilotColors.Ink)
+            Spacer(Modifier.weight(1f))
+            Text("$rounds 轮 · ${replies.size} 条回复", fontSize = 11.sp, color = PilotColors.Muted)
+        }
+        Spacer(Modifier.height(9.dp))
+        PilotDivider(color = PilotColors.Line)
+        Spacer(Modifier.height(3.dp))
+        ChatStatRow("模型", metrics?.modelLabel ?: "未记录")
+        ChatStatRow("本回复用时", formatChatDuration(elapsed))
+        ChatStatRow("本回复输出", tokens?.let { "$it tokens" } ?: "未记录")
+        ChatStatRow("输出速度", speed?.let { String.format(Locale.US, "%.1f tok/s", it) } ?: "未记录")
+        ChatStatRow("首字延迟", "未记录（非流式）")
+        ChatStatRow("会话累计用时", formatChatDuration(totalElapsed))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "当前为一次性完整响应，未启用流式传输，因此不记录首字延迟；输出速度按本次调用总耗时估算。本地模型的耗时会包含每次回复的模型加载时间。",
+            fontSize = 9.5.sp,
+            lineHeight = 14.sp,
+            color = PilotColors.Muted,
+        )
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun ChatStatRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 12.sp, lineHeight = 17.sp, color = PilotColors.Muted, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            value,
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PilotColors.Ink,
+            textAlign = TextAlign.End,
+        )
+    }
+}
+
+private fun formatChatMetrics(metrics: ChatMetrics?): String {
+    if (metrics == null) return ""
+    val elapsed = formatChatDuration(metrics.elapsedMs)
+    val tokens = metrics.outputTokens
+    if (tokens != null && tokens > 0 && metrics.elapsedMs > 0L) {
+        val speed = tokens * 1000.0 / metrics.elapsedMs
+        return "用时 $elapsed · ${String.format(Locale.US, "%.1f", speed)} tok/s"
+    }
+    return "用时 $elapsed"
+}
+
+private fun formatChatDuration(ms: Long): String {
+    val seconds = ms.coerceAtLeast(0L) / 1000.0
+    return if (seconds < 60.0) {
+        String.format(Locale.US, "%.1f 秒", seconds)
+    } else {
+        val whole = seconds.toInt()
+        "${whole / 60} 分 ${whole % 60} 秒"
     }
 }
 
@@ -668,6 +949,7 @@ private fun AttachmentPickerSheet(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .padding(start = 18.dp, end = 18.dp, bottom = 26.dp),
     ) {
         Text(
@@ -731,6 +1013,7 @@ private fun ModelPickerSheet(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(start = 18.dp, end = 18.dp, bottom = 26.dp),
     ) {
         Text("选择模型", style = PilotType.PageTitle)

@@ -30,6 +30,8 @@ import javax.net.ssl.SSLException
 
 class CloudApiException(message: String, val statusCode: Int? = null) : Exception(message)
 
+data class CloudChatResult(val text: String, val outputTokens: Int? = null)
+
 internal data class CloudRequest(
     val url: String,
     val method: String,
@@ -402,7 +404,14 @@ object CloudApi {
         endpoint: CloudEndpoint,
         history: List<ChatMessage>,
         systemInstruction: String = DEFAULT_SYSTEM_INSTRUCTION,
-    ): String {
+    ): String = chatWithStats(endpoint, history, systemInstruction).text
+
+    /** Same as [chat] but also exposes provider-reported output token usage. */
+    suspend fun chatWithStats(
+        endpoint: CloudEndpoint,
+        history: List<ChatMessage>,
+        systemInstruction: String = DEFAULT_SYSTEM_INSTRUCTION,
+    ): CloudChatResult {
         if (!endpoint.isValid()) throw CloudApiException("云端模型配置不完整，请重新配置。")
         val request = withContext(Dispatchers.IO) {
             val prepared = prepareHistory(history)
@@ -411,7 +420,8 @@ object CloudApi {
             buildChatRequest(endpoint, prepared, systemInstruction)
         }
         val response = execute(request, endpoint, 120_000)
-        return parseChatResponse(endpoint.provider.protocol, response, endpoint.apiKey)
+        val text = parseChatResponse(endpoint.provider.protocol, response, endpoint.apiKey)
+        return CloudChatResult(text, parseOutputTokens(endpoint.provider.protocol, response))
     }
 
     private suspend fun execute(
@@ -549,6 +559,32 @@ object CloudApi {
             text.append(part.optString("text"))
         }
         return text.toString()
+    }
+
+    /**
+     * Reads provider-reported output token counts. These are optional; a
+     * provider may omit them or use a different usage shape. Missing counts
+     * stay null so the UI can say "not recorded" instead of inventing a rate.
+     */
+    internal fun parseOutputTokens(protocol: CloudProtocol, json: String): Int? {
+        val root = try {
+            JSONObject(json)
+        } catch (_: Exception) {
+            return null
+        }
+        val count = when (protocol) {
+            CloudProtocol.OPENAI_CHAT -> {
+                val usage = root.optJSONObject("usage")
+                usage?.optInt("completion_tokens", 0)?.takeIf { it > 0 }
+                    ?: usage?.optInt("output_tokens", 0)
+                    ?: 0
+            }
+            CloudProtocol.OPENAI_RESPONSES -> root.optJSONObject("usage")?.optInt("output_tokens", 0) ?: 0
+            CloudProtocol.ANTHROPIC_MESSAGES -> root.optJSONObject("usage")?.optInt("output_tokens", 0) ?: 0
+            CloudProtocol.GEMINI ->
+                root.optJSONObject("usageMetadata")?.optInt("candidatesTokenCount", 0) ?: 0
+        }
+        return count.takeIf { it > 0 }
     }
 
     internal fun httpErrorMessage(status: Int, body: String, apiKey: String): String {

@@ -118,6 +118,24 @@ the drawer replays the onboarding.
   lines (then scroll inside the field), while the **+**, loading indicator,
   model chip and send button stay on a separate bottom row. Enter inserts a
   newline; the send arrow button sends.
+- Assistant replies are rendered as direct text without a per-message avatar,
+  name or relative-time header. Below each completed reply is an action row:
+  copy to clipboard, read aloud through Android TextToSpeech, regenerate,
+  delete round (with confirmation), share through the system chooser and open
+  the statistics sheet. The row also shows elapsed time and a token rate when
+  output token counts are available.
+- `ChatMetrics` stores per-reply elapsed time, optional output-token count and
+  optional first-token time on each message. Cloud token counts come from
+  provider usage fields; local counts come from LiteRT-LM executor stats
+  (`plain_steps` plus `mtp_emitted_tokens`). The sheet titled **会话统计**
+  shows reply/session timing, round/reply counts and marks first-token latency
+  as unmeasured because replies are non-streaming. Speed is computed over the
+  whole call (including local model loading) and is hidden when tokens are
+  unavailable.
+- Regenerating the last reply replaces it in place; regenerating an earlier
+  reply asks for confirmation and discards later turns. Deleting a round
+  removes its user message and model reply together. Copy/share use the reply
+  text; read-aloud hides for failed replies.
 - The model picker sheet lists installed local models and configured cloud
   endpoints. Choosing one updates the persisted default model; cloud items are
   disabled while “只用本地模型” is on. The target-VM chip and “自己操作” remain
@@ -196,6 +214,10 @@ the drawer replays the onboarding.
   disappear on process death; copied attachment images are cleared on the
   next start. Cloud endpoints/keys, default model, local model files,
   Wi-Fi-only and local-only settings persist.
+- Replies are non-streaming. First-token latency and true per-token arrival
+  speed are therefore not measured; the visible `tok/s` is an average over
+  total call time and is omitted when the model/provider reports no output
+  token count. Local speed includes model loading time.
 - Built-in cloud providers were validated by protocol/unit tests and a
   mock-HTTP endpoint on-device; no live third-party account was used during
   development. Users should test a real key with each provider. Tool-calling

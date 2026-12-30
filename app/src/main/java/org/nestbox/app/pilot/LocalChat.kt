@@ -25,6 +25,8 @@ import java.io.File
 
 class LocalChatException(message: String) : Exception(message)
 
+data class LocalChatReply(val text: String, val outputTokens: Int?)
+
 object LocalChat {
     private const val MAX_OUTPUT_TOKENS = 512
     private const val MAX_ATTACHMENT_CHARS = 12_000
@@ -36,7 +38,7 @@ object LocalChat {
         context: Context,
         model: LocalModel,
         history: List<ChatMessage>,
-    ): String {
+    ): LocalChatReply {
         val file = File(File(context.filesDir, "models"), model.source.fileName)
         if (!file.isFile || file.length() != model.source.sizeBytes) {
             throw LocalChatException("本地模型文件不完整，请回到模型页重新下载并等待校验完成。")
@@ -62,11 +64,18 @@ object LocalChat {
                 )
                 conversation = active
                 val message = active.sendMessage(prompt)
-                message.contents.contents
+                val text = message.contents.contents
                     .filterIsInstance<Content.Text>()
                     .joinToString("") { it.text }
                     .trim()
                     .ifEmpty { throw LocalChatException("本地模型没有返回文本。") }
+                // LiteRT-LM reports decode steps through executor stats. On the
+                // CPU backend without MTP each plain step is one emitted token;
+                // include MTP emitted tokens if a future backend enables it.
+                val stats = message.executorStats?.metrics
+                val plain = stats?.get("plain_steps")?.toInt() ?: 0
+                val mtp = stats?.get("mtp_emitted_tokens")?.toInt() ?: 0
+                LocalChatReply(text, (plain + mtp).takeIf { it > 0 })
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: LocalChatException) {

@@ -50,6 +50,14 @@ or error assistant messages. Adjacent messages from the same role are merged
 so providers that require alternating roles do not reject a turn after a
 failed request.
 
+When a response contains usage data, NestPilot reads output token counts for
+the chat statistics: OpenAI Chat `usage.completion_tokens` (or
+`usage.output_tokens`), OpenAI Responses and Anthropic `usage.output_tokens`,
+and Gemini `usageMetadata.candidatesTokenCount`. The conversation action row
+shows elapsed time and an average `tok/s` when a count is present; otherwise
+only elapsed time is shown. No first-token latency is available because
+requests are currently non-streaming.
+
 ## Attachments
 
 - At most four attachments per user message.

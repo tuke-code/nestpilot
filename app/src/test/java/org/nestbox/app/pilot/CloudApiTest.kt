@@ -207,6 +207,40 @@ class CloudApiTest {
     }
 
     @Test
+    fun parsesProviderReportedOutputTokens() {
+        assertEquals(
+            42,
+            CloudApi.parseOutputTokens(
+                CloudProtocol.OPENAI_CHAT,
+                """{"choices":[{"message":{"content":"ok"}}],"usage":{"completion_tokens":42}}""",
+            ),
+        )
+        assertEquals(
+            7,
+            CloudApi.parseOutputTokens(
+                CloudProtocol.OPENAI_RESPONSES,
+                """{"output":[],"usage":{"output_tokens":7}}""",
+            ),
+        )
+        assertEquals(
+            11,
+            CloudApi.parseOutputTokens(
+                CloudProtocol.ANTHROPIC_MESSAGES,
+                """{"content":[],"usage":{"input_tokens":20,"output_tokens":11}}""",
+            ),
+        )
+        assertEquals(
+            5,
+            CloudApi.parseOutputTokens(
+                CloudProtocol.GEMINI,
+                """{"candidates":[],"usageMetadata":{"candidatesTokenCount":5,"thoughtsTokenCount":3}}""",
+            ),
+        )
+        assertNull(CloudApi.parseOutputTokens(CloudProtocol.OPENAI_CHAT, """{"choices":[]}"""))
+        assertNull(CloudApi.parseOutputTokens(CloudProtocol.ANTHROPIC_MESSAGES, """{"usage":{"output_tokens":0}}"""))
+    }
+
+    @Test
     fun httpErrorsHideApiKeys() {
         val message = CloudApi.httpErrorMessage(
             401,

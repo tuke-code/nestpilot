@@ -101,6 +101,12 @@ after each reply, so the next message reloads the model. Images are rejected
 for local chat with a message asking for a cloud vision model; text
 attachments and ordinary messages work.
 
+Each assistant reply records total elapsed time (including the model load for
+that turn). When LiteRT-LM reports `plain_steps` / `mtp_emitted_tokens` in its
+executor stats, those counts are also shown as an estimated average `tok/s`
+over the call. The chat statistics sheet explains this; true streaming
+first-token latency is not yet available.
+
 The installed-model row has a trash button with a confirmation dialog.
 Deleting removes the app-private model file and returns ~GB of storage; the
 model reappears under **可下载到手机**. If the deleted model was the default,
