@@ -91,14 +91,23 @@ private fun DefaultModelCard(state: PilotAppState) {
     val local = state.defaultLocalModel()
     val cloud = state.defaultCloudEndpoint()
     val isLocal = local != null
+    val isCloud = !isLocal && cloud != null
     val title = local?.name ?: cloud?.name ?: "尚未选择模型"
     val subtitle = when {
-        local != null -> "已下载 · ${local.capability} · ${formatGb(local.sizeGb)} GB"
+        local != null -> "已下载 · ${local.licenseId} · ${local.capability} · ${formatModelSize(local.sizeBytes)}"
         cloud != null -> "${cloud.modelId} · ${cloud.type.title}"
         else -> "请到下方选择本地模型或配置云端端点"
     }
-    val badge = if (isLocal) "本地 · 离线" else "云端 · 需联网"
-    val icon = if (isLocal) PilotIcons.Phone else PilotIcons.Cloud
+    val badge = when {
+        isLocal -> "本地 · 离线"
+        isCloud -> "云端 · 需联网"
+        else -> "未配置"
+    }
+    val icon = when {
+        isLocal -> PilotIcons.Phone
+        isCloud -> PilotIcons.Cloud
+        else -> PilotIcons.Sparkle
+    }
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = Modifier
@@ -139,8 +148,16 @@ private fun DefaultModelCard(state: PilotAppState) {
             Spacer(Modifier.width(8.dp))
             PilotTag(
                 badge,
-                if (isLocal) PilotColors.Mint else Color(0xFFE9F1F4),
-                if (isLocal) Color(0xFF0A6452) else Color(0xFF40575B),
+                when {
+                    isLocal -> PilotColors.Mint
+                    isCloud -> Color(0xFFE9F1F4)
+                    else -> Color(0xFFF1F4F2)
+                },
+                when {
+                    isLocal -> Color(0xFF0A6452)
+                    isCloud -> Color(0xFF40575B)
+                    else -> PilotColors.Muted
+                },
                 fontSize = 9.5.sp,
             )
         }
@@ -213,6 +230,7 @@ fun PilotModelsLocalScreen(
     state: PilotAppState,
     onBack: () -> Unit,
     onOpenCloud: () -> Unit,
+    onRunLocal: (String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         ModelTopBar(title = "模型", onBack = onBack)
@@ -229,8 +247,17 @@ fun PilotModelsLocalScreen(
             Spacer(Modifier.height(14.dp))
             PilotSectionHeader("本机模型", "${state.installedModels.size} 个已下载")
             Spacer(Modifier.height(8.dp))
+            if (state.installedModels.isEmpty()) {
+                Text(
+                    "还没有已下载的本地模型。下载并校验完成后会出现在这里。",
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp,
+                    color = PilotColors.Muted,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
             state.installedModels.forEach { model ->
-                InstalledLocalModelRow(model, state)
+                InstalledLocalModelRow(model, state, onRunLocal = { onRunLocal(model.id) })
                 Spacer(Modifier.height(7.dp))
             }
             Spacer(Modifier.height(8.dp))
@@ -247,7 +274,7 @@ fun PilotModelsLocalScreen(
                     Spacer(Modifier.width(6.dp))
                     PilotSwitch(
                         checked = state.wifiOnly,
-                        onCheckedChange = { state.wifiOnly = it },
+                        onCheckedChange = { state.updateWifiOnly(it) },
                         width = 30.dp,
                         height = 18.dp,
                     )
@@ -271,7 +298,9 @@ fun PilotModelsLocalScreen(
             StorageCard(state)
             Spacer(Modifier.height(10.dp))
             Text(
-                "本地模型下载为界面演示：列表、体积与进度均为示例数据，尚未接入真实下载和本地推理。",
+                "模型来自 Hugging Face 的 litert-community 公开仓库，使用固定版本并校验 SHA-256。" +
+                    "许可证：Gemma 4、Qwen2.5 为 Apache-2.0，DeepSeek-R1 蒸馏版为 MIT。" +
+                    "卡片显示模型自身的输入能力；当前试运行只发送文本。详见 docs/LOCAL-MODELS.md。",
                 fontSize = 9.5.sp,
                 lineHeight = 14.sp,
                 color = Color(0xFF91A39A),
@@ -283,7 +312,7 @@ fun PilotModelsLocalScreen(
 }
 
 @Composable
-private fun InstalledLocalModelRow(model: LocalModel, state: PilotAppState) {
+private fun InstalledLocalModelRow(model: LocalModel, state: PilotAppState, onRunLocal: () -> Unit) {
     val isDefault = state.isDefault(model.id)
     Row(
         modifier = Modifier
@@ -313,7 +342,7 @@ private fun InstalledLocalModelRow(model: LocalModel, state: PilotAppState) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "${formatGb(model.sizeGb)} GB · ${model.capability}",
+                "${formatModelSize(model.sizeBytes)} · ${model.licenseId} · ${model.capability}",
                 fontSize = 10.sp,
                 lineHeight = 14.sp,
                 color = Color(0xFF80938A),
@@ -322,6 +351,17 @@ private fun InstalledLocalModelRow(model: LocalModel, state: PilotAppState) {
             )
         }
         Spacer(Modifier.width(6.dp))
+        RoundIconButton(
+            icon = PilotIcons.Play,
+            contentDescription = "试运行 ${model.name}",
+            onClick = onRunLocal,
+            size = 28.dp,
+            iconSize = 12.dp,
+            background = PilotColors.MintSoft,
+            borderColor = Color(0xFFCDE8DD),
+            tint = PilotColors.PrimaryDeep,
+        )
+        Spacer(Modifier.width(4.dp))
         if (isDefault) {
             PilotTag("当前默认", PilotColors.Mint, Color(0xFF0B6453), fontSize = 9.5.sp, verticalPadding = 4.dp)
         } else {
@@ -344,56 +384,73 @@ private fun DownloadableLocalModelRow(model: LocalModel, state: PilotAppState) {
     val status = model.status
     val downloading = status == LocalModelStatus.DOWNLOADING || status == LocalModelStatus.PAUSED
     if (!downloading) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .pilotCard(RoundedCornerShape(16.dp), borderColor = Color(0xFFE1ECE5), elevation = 1.dp)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(Color(0xFFF2F8F5))
-                    .border(1.dp, Color(0xFFE5F0EA), RoundedCornerShape(11.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                PIcon(localModelIcon(model.kind), 17.dp, Color(0xFF4B7F6D))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(Color(0xFFF2F8F5))
+                        .border(1.dp, Color(0xFFE5F0EA), RoundedCornerShape(11.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PIcon(localModelIcon(model.kind), 17.dp, Color(0xFF4B7F6D))
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        model.name,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PilotColors.Ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "约 ${formatModelSize(model.sizeBytes)} · ${model.licenseId} · ${model.capability}",
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        color = Color(0xFF80938A),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(PilotColors.MintSoft)
+                        .border(1.dp, Color(0xFFCDE9DE), RoundedCornerShape(50))
+                        .clickable { state.startOrResumeDownload(model.id) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PIcon(if (model.error != null) PilotIcons.Refresh else PilotIcons.Download, 12.dp, PilotColors.PrimaryDeep)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        if (model.error != null) "重试" else "下载",
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PilotColors.PrimaryDeep,
+                    )
+                }
             }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            if (!model.error.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    model.name,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = PilotColors.Ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "约 ${formatGb(model.sizeGb)} GB · ${model.capability}",
+                    model.error,
                     fontSize = 10.sp,
-                    lineHeight = 14.sp,
-                    color = Color(0xFF80938A),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PilotColors.Coral,
                 )
-            }
-            Spacer(Modifier.width(6.dp))
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(PilotColors.MintSoft)
-                    .border(1.dp, Color(0xFFCDE9DE), RoundedCornerShape(50))
-                    .clickable { state.startOrResumeDownload(model.id) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PIcon(PilotIcons.Download, 12.dp, PilotColors.PrimaryDeep)
-                Spacer(Modifier.width(4.dp))
-                Text("下载", fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = PilotColors.PrimaryDeep)
             }
         }
         return
@@ -433,7 +490,11 @@ private fun DownloadableLocalModelRow(model: LocalModel, state: PilotAppState) {
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        if (isPaused) "已暂停 $percent%" else "下载中 $percent%",
+                        when {
+                            model.verifying -> "校验中"
+                            isPaused -> "已暂停 $percent%"
+                            else -> "下载中 $percent%"
+                        },
                         fontSize = 10.sp,
                         lineHeight = 14.sp,
                         fontWeight = FontWeight.Bold,
@@ -442,8 +503,16 @@ private fun DownloadableLocalModelRow(model: LocalModel, state: PilotAppState) {
                     )
                 }
                 Text(
-                    if (isPaused) "约 ${formatGb(model.sizeGb)} GB · ${model.capability}"
-                    else "约 ${formatGb(model.sizeGb)} GB · 剩余${formatDuration(state.remainingSeconds(model))}",
+                    when {
+                        model.verifying -> "${formatModelSize(model.sizeBytes)} · ${model.licenseId} · 正在校验 SHA-256"
+                        isPaused -> "${formatModelSize(model.sizeBytes)} · ${model.licenseId} · ${model.capability}"
+                        model.bytesPerSecond > 0L -> {
+                            "${formatGb(model.bytesDownloaded / 1_000_000_000.0)} GB / " +
+                                "${formatModelSize(model.sizeBytes)} · " +
+                                "剩余${formatDuration(state.remainingSeconds(model))}"
+                        }
+                        else -> "正在连接模型站点… · ${model.licenseId}"
+                    },
                     fontSize = 10.sp,
                     lineHeight = 14.sp,
                     color = Color(0xFF80938A),
@@ -471,6 +540,16 @@ private fun DownloadableLocalModelRow(model: LocalModel, state: PilotAppState) {
                 background = PilotColors.White,
                 borderColor = Color(0xFFDCE9E2),
                 tint = Color(0xFF496558),
+            )
+        }
+        if (!model.error.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                model.error,
+                fontSize = 10.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PilotColors.Coral,
             )
         }
     }
@@ -505,7 +584,7 @@ private fun StorageCard(state: PilotAppState) {
         }
         Spacer(Modifier.height(8.dp))
         PilotProgressBar(
-            progress = (state.installedGb / state.totalStorageGb).toFloat().coerceIn(0f, 1f),
+            progress = (state.installedGb / state.totalStorageGb.coerceAtLeast(0.001)).toFloat().coerceIn(0f, 1f),
             modifier = Modifier.fillMaxWidth(),
             height = 4.dp,
             track = Color(0xFFDDEAE3),
@@ -516,7 +595,7 @@ private fun StorageCard(state: PilotAppState) {
             PIcon(PilotIcons.Shield, 12.dp, Color(0xFF5B8B79))
             Spacer(Modifier.width(5.dp))
             Text(
-                "下载完成并通过校验后才会出现在「本机模型」；删除模型不会删除对话记录。",
+                "下载完成并通过 SHA-256 校验后才会出现在「本机模型」；下载期间请保持 NestPilot 在前台。",
                 fontSize = 9.8.sp,
                 lineHeight = 15.sp,
                 color = Color(0xFF7D9086),
@@ -794,6 +873,7 @@ private fun ProviderTemplateRow(type: CloudProviderType) {
 
 @Composable
 private fun LocalOnlyCard(state: PilotAppState) {
+    val context = LocalContext.current
     val shape = RoundedCornerShape(18.dp)
     Column(
         modifier = Modifier
@@ -826,7 +906,11 @@ private fun LocalOnlyCard(state: PilotAppState) {
             }
             PilotSwitch(
                 checked = state.localOnly,
-                onCheckedChange = { state.updateLocalOnly(it) },
+                onCheckedChange = { enabled ->
+                    if (!state.updateLocalOnly(enabled)) {
+                        Toast.makeText(context, "请先下载并校验一个本地模型", Toast.LENGTH_SHORT).show()
+                    }
+                },
             )
         }
         Spacer(Modifier.height(9.dp))

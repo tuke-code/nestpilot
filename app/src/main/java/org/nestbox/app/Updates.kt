@@ -19,9 +19,12 @@ object Updates {
     // NestPilot releases live in this project's repository. The legacy
     // manager's update check must not pull Nestbox releases into this app.
     const val REPO = "tuke-code/nestpilot"
+    // Official ROM downloads still come from the upstream release page until
+    // NestPilot publishes its own ROM builds/releases.
+    const val ROM_REPO = "BrainCluster/nestbox"
     /** The ROM every release carries, under a name without a version. */
     const val ROM_ID = "nbox-7-1-arm64"
-    const val ROM_URL = "https://github.com/$REPO/releases/latest/download/$ROM_ID.nbrom"
+    const val ROM_URL = "https://github.com/$ROM_REPO/releases/latest/download/$ROM_ID.nbrom"
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
     private const val PREFS = "updates"
     private const val PREF_TIME = "checked"

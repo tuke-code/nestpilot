@@ -49,10 +49,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         aidl = true
@@ -90,6 +86,12 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 // The guest system's network and display apps (guest-net/, guest-display/),
 // packaged as assets and copied into the container by GuestFiles.kt.
 val guestAssets = layout.buildDirectory.dir("generated/guestAssets")
@@ -120,6 +122,9 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
+    // Official on-device inference runtime for the LiteRT-LM models offered
+    // in the local-model screen. Apache-2.0; see CREDITS.md.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     // Wireless debugging pairing (phone check): libadb from the pinned source

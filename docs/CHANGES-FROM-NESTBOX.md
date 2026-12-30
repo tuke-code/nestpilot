@@ -27,11 +27,14 @@ activities/services in `app` (`VmService*`, `DisplayActivity`,
 
 | File | Change |
 | --- | --- |
-| `app/build.gradle.kts` | `applicationId` is `org.nestpilot.app` (namespace stays `org.nestbox.app`); `versionCode` 1000, `versionName` `0.1.0-alpha.1`. |
+| `app/build.gradle.kts` | `applicationId` is `org.nestpilot.app` (namespace stays `org.nestbox.app`); `versionCode` 1000, `versionName` `0.1.0-alpha.1`. The legacy `kotlinOptions` block was migrated to `compilerOptions` for Kotlin 2.4.0, and the official `com.google.ai.edge.litertlm:litertlm-android:0.21.0` runtime was added for local models. |
+| `gradle/libs.versions.toml` | Kotlin plugin version raised from 2.2.20 to 2.4.0, required by the LiteRT-LM Kotlin metadata. |
 | `app/src/main/AndroidManifest.xml` | Added `.pilot.PilotActivity` as the MAIN/LAUNCHER activity with `adjustResize`; `MainActivity` no longer has a launcher filter and is not exported. It remains an in-app compatibility screen. |
 | `app/src/main/res/values/strings.xml`, `values-zh/strings.xml` | `app_name` is `NestPilot`. |
 | `app/src/main/res/drawable/ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml` | Replaced the Nestbox launcher icon with the NestPilot mark (two overlapping virtual-phone windows). |
-| `app/src/main/java/org/nestbox/app/Updates.kt` | `REPO` now points at `tuke-code/nestpilot` so the inherited update check does not offer upstream Nestbox APKs as NestPilot updates. |
+| `app/src/main/java/org/nestbox/app/Updates.kt` | `REPO` now points at `tuke-code/nestpilot` so the inherited update check does not offer upstream Nestbox APKs as NestPilot updates. `ROM_REPO`/`ROM_URL` stay on `BrainCluster/nestbox`, so official ROM downloads keep working until NestPilot publishes its own releases. |
+| `app/src/main/java/org/nestbox/app/RomCatalog.kt` | ROM download URLs use `Updates.ROM_REPO` (the upstream release page), keeping them separate from the project's own app-update repository. |
+| `app/src/test/java/org/nestbox/app/UpdatesTest.kt` | The update-check test now expects the NestPilot repository URL used by `Updates.REPO`; ROM URL tests continue to expect the upstream BrainCluster/nestbox release page. |
 | `app/src/main/java/org/nestbox/app/DisplayActivity.kt` | `showHome()` returns to `PilotActivity` instead of the legacy `MainActivity`, so “back to home” from a virtual phone's display lands in the NestPilot UI. The legacy manager remains reachable from the drawer. |
 | `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Removed the upstream release/CI workflows for this first preview. The upstream release pipeline is specific to Nestbox's signing and release process; NestPilot will add its own CI. |
 | `README.md` | Replaced with the NestPilot README; the upstream README was renamed to `README.nestbox.md`. |
@@ -44,17 +47,23 @@ say they are part of the separate NestPilot project based on Nestbox.
 | File | Purpose |
 | --- | --- |
 | `app/src/main/java/org/nestbox/app/pilot/PilotActivity.kt` | New launcher activity; edge-to-edge light system bars; binds the inherited `VmClient`. |
-| `PilotRoot.kt` | In-memory navigation, runtime state bridge (`VmClient`, `Library`), model state, drawer, first-run flag, VM picker. |
+| `PilotRoot.kt` | In-memory navigation, runtime state bridge (`VmClient`, `Library`), model state, drawer, first-run flag, VM picker, and the local-model trial route. |
 | `PilotTheme.kt` | NestPilot light palette and typography. |
 | `PilotIcons.kt` | Line icon set used by the new screens (generated from the design's SVG paths). |
-| `PilotData.kt` | Preview data models: local models, cloud endpoints, defaults, simulated download state, demo messages. |
+| `PilotData.kt` | App state: real local-model download manager (mirror fallback, Range resume, SHA-256 verification, persistent files/default), cloud endpoints, defaults and demo messages. |
+| `LocalModelCatalog.kt` | Public Hugging Face LiteRT-LM model catalogue with pinned revisions, file sizes, SHA-256 digests and licences. |
+| `LocalLiteRtRunner.kt` | Official LiteRT-LM CPU trial runner for installed `.litertlm` files; single short text prompt, native engine released afterwards. |
+| `PilotLocalModelRun.kt` | New on-device trial screen reachable from an installed model's play button. |
 | `PilotComponents.kt` | Shared cards, pills, inputs, switches, progress bars and brand mark. |
 | `PilotChatScreens.kt` | Chat home and the task-running preview, including mid-task instructions and the stop overlay. |
 | `PilotOnboarding.kt` | Skippable three-page onboarding and the preparation checklist. |
-| `PilotModelScreens.kt` | Local model page, cloud endpoint list and add/edit cloud endpoint screen. |
+| `PilotModelScreens.kt` | Local model page with real download/verify/error states and a trial entry, cloud endpoint list and add/edit cloud endpoint screen. |
 | `OpenAiModelList.kt` | Real `GET {baseUrl}/models` client for OpenAI-compatible endpoints, JSON parsing and friendly error mapping. |
 | `PilotVmScreens.kt` | Real virtual-phone management (list/create/start/stop/open/delete) and ROM management (list/import/download/delete), plus the chat VM picker. |
 | `app/src/test/java/org/nestbox/app/pilot/OpenAiModelListTest.kt` | JVM tests for URL normalisation, JSON parsing and a one-shot local HTTP server verifying the Bearer header and error reporting. |
+| `app/src/test/java/org/nestbox/app/pilot/LocalModelCatalogTest.kt` | JVM tests for catalogue uniqueness, HTTPS pinned revisions, digest/size invariants and real-byte progress. |
+| `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
+| `licenses/Apache-2.0.txt` | Apache-2.0 licence text for the bundled LiteRT-LM runtime and public Gemma 4/Qwen2.5 models. |
 
 ## Behaviour of the new UI
 
@@ -97,8 +106,21 @@ the drawer replays the onboarding.
 
 ### Models
 
-- Local model rows, download percentages, sizes and storage numbers are
-  demo data. The download ticker only updates in-memory state.
+- Local models are downloaded as single `.litertlm` files from the public
+  Hugging Face repositories listed in `docs/LOCAL-MODELS.md`. Each entry is
+  pinned to a revision, byte size and SHA-256 digest. Directories are the
+  app-private `files/models`. A `.part` file is kept on pause or process death
+  and resumed with an HTTP Range request.
+- A file becomes an installed model only after its size and SHA-256 digest
+  match the catalogue. Installed files, the selected local default, the
+  Wi-Fi-only setting and the local-only setting persist across restarts.
+- The local-only switch cannot be enabled before at least one local model is
+  installed. The UI explains why if the user tries.
+- The **试运行** button opens `PilotLocalModelRun` and uses the unmodified
+  official LiteRT-LM 0.21.0 Android runtime on the CPU backend to send one
+  short text prompt and show the returned text. The trial screen is separate
+  from chat/task execution, reloads the model per run, and closes the engine
+  after generation or cancellation.
 - Cloud endpoints added through the “+” screen are real:
   `OpenAiModelList.fetch` calls the user's base URL + `/models` with its API
   key, and the returned IDs populate an inline searchable selector. Saving
@@ -107,14 +129,22 @@ the drawer replays the onboarding.
 - API keys are held in memory only. They are not written to disk or logs.
 - Capability probing for tool calling / image understanding is not
   implemented; the UI says so on the configuration screen.
-- Anthropic and Gemini template rows are placeholders ("即将支持").
+- Anthropic and Gemini template rows remain placeholders ("即将支持").
 
 ## Known limitations of the preview
 
-- No real assistant task execution, no model call for acting on the virtual
-  phone, no real local model download/inference yet.
-- In-memory state only for models, endpoints, tasks and onboarding checklist
-  state; the onboarding-seen flag and upstream settings use preferences.
+- No real assistant task execution, and no model call for acting on the
+  virtual phone yet. The local-model trial is a separate text smoke test, not
+  the chat/task executor.
+- Local downloads are in-process (no WorkManager/foreground service), so a
+  download pauses if the app process is killed and resumes from its `.part`
+  file when restarted. The trial uses only the CPU backend and text input;
+  image/audio input, tool calling and tool/vision capability probing are not
+  exposed yet.
+- Local model files/default/Wi-Fi/local-only settings persist; cloud
+  endpoints, cloud API keys, tasks and onboarding checklist state remain in
+  memory only (the onboarding-seen flag and upstream settings use
+  preferences).
 - No encrypted API-key persistence yet.
 - Signed official ROM downloads/imports are supported in the new UI; the
   unsigned-ROM confirmation flow exists only in the inherited manager.

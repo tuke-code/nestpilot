@@ -30,7 +30,7 @@ object RomCatalog {
                 else -> listOf(Library.ARM64, "armeabi-v7a", "armeabi")
             }
 
-        val url: String get() = "https://github.com/${Updates.REPO}/releases/latest/download/$id.nbrom"
+        val url: String get() = "https://github.com/${Updates.ROM_REPO}/releases/latest/download/$id.nbrom"
 
         val title: String
             get() = "Android " + (Library.androidVersion(androidApi) ?: "API $androidApi") +

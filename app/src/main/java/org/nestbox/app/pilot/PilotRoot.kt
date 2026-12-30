@@ -74,6 +74,7 @@ private sealed interface PilotScreen {
     data class TaskRunning(val goal: String, val vmLabel: String, val vmId: String) : PilotScreen
     data object ModelsLocal : PilotScreen
     data object ModelsCloud : PilotScreen
+    data class LocalModelRun(val modelId: String) : PilotScreen
     data class ModelConfig(val editId: String? = null) : PilotScreen
     data object Phones : PilotScreen
     data object Roms : PilotScreen
@@ -89,7 +90,7 @@ private sealed interface PilotScreen {
 @Composable
 fun PilotRoot() {
     val context = LocalContext.current
-    val state = remember { PilotAppState() }
+    val state = remember { PilotAppState(context.applicationContext) }
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     var backStack by remember {
@@ -117,14 +118,6 @@ fun PilotRoot() {
         }
         containers = loadedContainers
         roms = loadedRoms
-    }
-
-    // Simulated local-model downloads advance while the preview is open.
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(250)
-            state.tickDownloads()
-        }
     }
 
     // Open the display of a virtual phone as soon as a requested start finishes.
@@ -311,6 +304,13 @@ fun PilotRoot() {
                     state = state,
                     onBack = { backStack = backStack.dropLast(1) },
                     onOpenCloud = { backStack = backStack.dropLast(1) + PilotScreen.ModelsCloud },
+                    onRunLocal = { id -> backStack = backStack + PilotScreen.LocalModelRun(id) },
+                )
+
+                is PilotScreen.LocalModelRun -> PilotLocalModelRunScreen(
+                    modelId = screen.modelId,
+                    state = state,
+                    onBack = { backStack = backStack.dropLast(1) },
                 )
 
                 PilotScreen.ModelsCloud -> PilotModelsCloudScreen(
@@ -460,7 +460,7 @@ fun PilotRoot() {
                 Text("原型说明", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5C7367))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。对话中的任务进度、消息与本地模型下载仍是演示数据；云端端点可以用真实地址获取模型列表。",
+                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。本地模型可真实下载、校验并在本机试运行；对话中的任务进度、消息与云端示例端点仍是演示数据，云端端点可以用真实地址获取模型列表。",
                     fontSize = 10.5.sp,
                     lineHeight = 16.sp,
                     color = Color(0xFF7C9085),

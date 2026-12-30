@@ -1,0 +1,116 @@
+# Local model sources and licences
+
+NestPilot downloads the model weights directly from public LiteRT-LM
+repositories on Hugging Face. The weights are **not** bundled in this
+repository or the APK. The catalogue metadata below was checked against the
+public Hugging Face API on 2026-12-30 and is hard-coded in
+`LocalModelCatalog.kt`, pinned to an immutable repository revision, file size
+and SHA-256 digest.
+
+No code, assets, model files or branding from another assistant app are
+included. The runtime is Google's official LiteRT-LM package and the models
+come from the public `litert-community` organisation.
+
+## Catalogue
+
+### Gemma 4 E2B it
+
+- Source: [litert-community/gemma-4-E2B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm)
+- Pinned revision: `c6a1202a829ddd234650c1adaebfa7215c935c8b`
+- File: `gemma-4-E2B-it.litertlm`
+- Size: 2,481,831,936 bytes (shown as approximately 2.4 GB)
+- SHA-256: `3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415`
+- Licence: **Apache-2.0** (repository metadata)
+- Inputs described by the model card: text, image and audio. The NestPilot
+  trial screen currently sends text input only.
+
+### Gemma 4 E4B it
+
+- Source: [litert-community/gemma-4-E4B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm)
+- Pinned revision: `b36a48015f01c40eb6f973fc4dd3b7e67d1f734e`
+- File: `gemma-4-E4B-it.litertlm`
+- Size: 3,486,040,064 bytes (shown as approximately 3.4 GB)
+- SHA-256: `5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d`
+- Licence: **Apache-2.0** (repository metadata)
+- Inputs described by the model card: text, image and audio. The NestPilot
+  trial screen currently sends text input only.
+
+### Qwen2.5 1.5B Instruct
+
+- Source: [litert-community/Qwen2.5-1.5B-Instruct](https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct)
+- Pinned revision: `60257f9f1d00ca1f24cc5ce3b829b4139be1ca2b`
+- File: `Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm`
+- Size: 1,597,922,856 bytes (shown as approximately 1.5 GB)
+- SHA-256: `c4a9b7289365ab80fe599b844b77ad253eb3c53fb0e5d963d699146a6f01255e`
+- Licence: **Apache-2.0** (repository metadata)
+- Text-only instruction model.
+
+### DeepSeek-R1 Distill Qwen 1.5B
+
+- Source: [litert-community/DeepSeek-R1-Distill-Qwen-1.5B](https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B)
+- Pinned revision: `1e4af2ff557cbb7b7ff12ff4b0a7a1fac1f126a5`
+- File: `DeepSeek-R1-Distill-Qwen-1.5B_multi-prefill-seq_q8_ekv4096.litertlm`
+- Size: 1,833,451,520 bytes (shown as approximately 1.8 GB)
+- SHA-256: `69b35f01759eed765641ab4af589bbe98131fd2825662a086d9037409b8c1295`
+- Licence: **MIT** (repository metadata)
+- Text-only reasoning-distilled model.
+
+Gemma 3n repositories are gated and carry separate Gemma licence terms, so
+they are deliberately not part of the first automatic catalogue. They can be
+revisited later with an explicit licence-acceptance flow.
+
+## Download and verification behaviour
+
+- The model list is `app/src/main/java/org/nestbox/app/pilot/LocalModelCatalog.kt`.
+- A download requests the pinned file from `hf-mirror.com` first, then retries
+  from `huggingface.co` if the mirror fails. The SHA-256 digest is the trust
+  anchor; the revision, byte size and digest do not change under a moving
+  branch.
+- The file is stored under the app's private data directory:
+  `files/models/<filename>`. The download runs while NestPilot's process is
+  alive; it is not a background WorkManager/foreground-service download.
+- Pause and app restart keep the `.part` file. Resume sends an HTTP `Range`
+  request from the current byte offset.
+- A model appears under **本机模型** only after the download size matches and
+  the SHA-256 digest matches the pinned value. A mismatch deletes the
+  temporary file.
+- The Wi-Fi-only switch, local-only switch, installed model files and selected
+  local default survive an app restart. The clearing of app data removes them.
+
+## On-device trial
+
+`LocalLiteRtRunner.kt` uses the official LiteRT-LM Android runtime
+(`com.google.ai.edge.litertlm:litertlm-android:0.21.0`, Google, Apache-2.0)
+with the CPU backend. The **试运行** button loads the selected installed file,
+sends one short text prompt with a 160-token output cap, and closes the native
+engine afterwards. The prompt and output stay on the device.
+
+Only the text path is exposed so far. Image/audio input, tool calling, GPU/NPU
+backends and connection to the chat/task executor are not implemented. The
+first load can take tens of seconds and needs several GB of free RAM. If the
+process is killed or the screen is left during generation, the trial is
+cancelled and the engine is released.
+
+The model weights remain governed by their own upstream licences. NestPilot's
+GPL-3.0-or-later licence applies to NestPilot's source, not to the downloaded
+model files.
+
+## Verification record
+
+Checked on the Samsung SM-F926N test device on 2026-12-30:
+
+- Gemma 4 E2B it was downloaded by the NestPilot UI from the real model
+  source. The download was paused at about 1.2 GB, resumed from the `.part`
+  file, and completed. The final file was 2,481,831,936 bytes and the
+  device-side `sha256sum` matched the pinned digest in the catalogue.
+- The model was selected as the local default automatically and that
+  selection plus the installed file survived reinstalling and restarting the
+  app.
+- The **试运行** screen loaded the installed model with LiteRT-LM Android
+  0.21.0 on the CPU backend, answered `请用一句中文介绍你自己。`, and showed
+  `我是一个大型语言模型，由 Google DeepMind 开发。` in about 12 seconds
+  (load plus generation). The app process RSS dropped from about 772 MB
+  during loading to about 197 MB after the engine was released.
+- Only Gemma 4 E2B, the CPU backend and text input were exercised on the
+  device in this check. The other catalogue entries and the GPU/NPU backends
+  have not yet been run on this device.

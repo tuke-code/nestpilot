@@ -23,5 +23,28 @@
   `SPDX-License-Identifier: GPL-3.0-or-later` and are copyright
   `tuke-code and NestPilot contributors`.
 
+## Third-party components added by NestPilot
+
+- **LiteRT-LM** — Google, licensed under **Apache-2.0**.
+  [Project](https://github.com/google-ai-edge/LiteRT-LM) ·
+  [licence text](licenses/Apache-2.0.txt). NestPilot uses the unmodified
+  Android runtime artifact `com.google.ai.edge.litertlm:litertlm-android:0.21.0`
+  from Google Maven for the local-model trial screen, together with its
+  transitive LiteRT dependencies.
+- **Local model weights** are downloaded by the user at runtime, never
+  bundled in this repository or the APK. The first catalogue pins these public
+  Hugging Face LiteRT-LM repositories:
+  [Gemma 4 E2B](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm)
+  and [Gemma 4 E4B](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm)
+  (Apache-2.0),
+  [Qwen2.5 1.5B Instruct](https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct)
+  (Apache-2.0), and
+  [DeepSeek-R1 Distill Qwen 1.5B](https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B)
+  (MIT). Exact files, revisions, sizes and SHA-256 digests are recorded in
+  [docs/LOCAL-MODELS.md](docs/LOCAL-MODELS.md).
+- No code, UI assets or model files from other third-party Android assistant
+  apps are included in NestPilot. The local-model catalogue was assembled from
+  public Hugging Face metadata and verified against the published files.
+
 The project names, logos and third-party components mentioned in the
 upstream README remain the property of their respective authors.

@@ -58,7 +58,7 @@ class UpdatesTest {
         return r to asked
     }
 
-    private val latest = "https://api.github.com/repos/BrainCluster/nestbox/releases/latest"
+    private val latest = "https://api.github.com/repos/tuke-code/nestpilot/releases/latest"
 
     @Test
     fun aCheck() {
