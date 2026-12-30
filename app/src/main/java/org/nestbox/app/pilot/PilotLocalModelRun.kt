@@ -4,6 +4,7 @@
 // NestPilot is based on Nestbox by BrainCluster and contributors.
 package org.nestbox.app.pilot
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +54,7 @@ fun PilotLocalModelRunScreen(
     val model = state.localModel(modelId)
     val runner = remember(modelId) { LocalLiteRtRunner(context.applicationContext) }
     var prompt by remember(modelId) { mutableStateOf("请用一句中文介绍你自己。") }
+    var showPerformance by remember(modelId) { mutableStateOf(false) }
     DisposableEffect(runner) {
         onDispose { runner.dispose() }
     }
@@ -66,7 +68,18 @@ fun PilotLocalModelRunScreen(
             Text(
                 "本地模型试运行",
                 style = PilotType.PageTitle,
-                modifier = Modifier.padding(start = 4.dp),
+                modifier = Modifier.padding(start = 4.dp).weight(1f),
+            )
+            RoundIconButton(
+                icon = PilotIcons.Sliders,
+                contentDescription = "性能调节",
+                onClick = {
+                    if (runner.busy) {
+                        Toast.makeText(context, "本次试运行结束后再调节性能设置", Toast.LENGTH_SHORT).show()
+                    } else {
+                        showPerformance = true
+                    }
+                },
             )
         }
         if (model == null || model.status != LocalModelStatus.INSTALLED) {
@@ -114,7 +127,8 @@ fun PilotLocalModelRunScreen(
                             style = PilotType.Micro,
                         )
                     }
-                    PilotTag("LiteRT-LM · CPU", PilotColors.Mint, PilotColors.PrimaryDeep, fontSize = 9.sp)
+                    val shownBackend = runner.backendUsed ?: state.localInference.backend
+                    PilotTag("LiteRT-LM · ${shownBackend.label}", PilotColors.Mint, PilotColors.PrimaryDeep, fontSize = 9.sp)
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -137,7 +151,7 @@ fun PilotLocalModelRunScreen(
             )
             Spacer(Modifier.height(5.dp))
             Text(
-                "这一页只验证文本推理，使用官方 LiteRT-LM 的 CPU 后端；模型和提示词不离开手机。每次试运行都会重新加载模型，第一次可能需要几十秒。",
+                "这一页只验证文本推理，使用官方 LiteRT-LM，可在右上角选择 GPU 或 CPU（GPU 初始化失败会自动回退 CPU）。模型和提示词不离开手机；每次试运行都会重新加载模型，第一次可能需要几十秒。",
                 fontSize = 10.sp,
                 lineHeight = 15.sp,
                 color = Color(0xFF7C9085),
@@ -165,7 +179,7 @@ fun PilotLocalModelRunScreen(
                     background = PilotColors.Primary,
                     foreground = PilotColors.White,
                     borderColor = PilotColors.Primary,
-                    onClick = { runner.start(model, prompt) },
+                    onClick = { runner.start(model, prompt, state.localInference) },
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -243,6 +257,15 @@ fun PilotLocalModelRunScreen(
                         )
                     }
                 }
+                runner.runtimeNotice?.let { notice ->
+                    Spacer(Modifier.height(7.dp))
+                    Text(
+                        notice,
+                        fontSize = 10.sp,
+                        lineHeight = 15.sp,
+                        color = Color(0xFF98623A),
+                    )
+                }
             }
             Spacer(Modifier.height(12.dp))
             Text(
@@ -253,6 +276,13 @@ fun PilotLocalModelRunScreen(
             )
             Spacer(Modifier.height(18.dp))
         }
+    }
+    if (showPerformance) {
+        LocalPerformanceSheet(
+            model = model,
+            state = state,
+            onDismiss = { showPerformance = false },
+        )
     }
 }
 

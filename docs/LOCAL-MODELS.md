@@ -77,29 +77,77 @@ revisited later with an explicit licence-acceptance flow.
 - The Wi-Fi-only switch, local-only switch, installed model files and selected
   local default survive an app restart. The clearing of app data removes them.
 
+## Backends and performance settings
+
+Both local chat and the trial screen use the same runtime helpers in
+`LocalRuntime.kt`. LiteRT-LM 0.21.0 brings in the GPU accelerator libraries and
+the required native-library declarations. NestPilot requests `Backend.GPU()`
+or `Backend.CPU()` according to the persisted setting, which defaults to GPU.
+If GPU initialization fails, the engine retries on CPU and reports the fallback
+to the UI; it never silently switches to a cloud model. A failed speculative
+drafter initialization likewise retries plain decoding.
+
+The **性能调节** card on the local model page and the slider button on the
+trial screen open the same sheet. These settings are global for local models
+and persist in `pilot_model_prefs`:
+
+- **运行方式** — GPU or CPU.
+- **思考预算** — passed as `ThinkingConfig` only when the model supports
+  thinking; 0 disables it. The budget counts within the reply's output limit
+  and is capped by the usable context.
+- **记忆长度** — passed as `EngineConfig.maxNumTokens` only for a
+  dynamic-context model, clamped to its advertised maximum. Fixed-context
+  models show their fixed limit instead of applying the slider.
+- **候选词数量** — top-k.
+- **候选词范围** — top-p.
+- **随机性** — temperature.
+- **推测解码加速** — requests speculative decoding with the model's MTP
+  drafter when supported; otherwise the option is disabled and plain decoding
+  is used.
+
+Caps come from each `.litertlm` file through `ModelInfo.from()` at runtime. The
+three model files installed on the test device reported:
+
+| Installed file | Text backends | Context | Thinking | Speculative (MTP) |
+| --- | --- | --- | --- | --- |
+| Gemma 4 E4B it | CPU, GPU | dynamic, maximum 4096 tokens | yes | yes |
+| Qwen2.5 1.5B Instruct | CPU, GPU | fixed 4096 tokens | no | no |
+| DeepSeek-R1 Distill Qwen 1.5B | CPU, GPU | fixed 4096 tokens | no | no |
+
+Gemma 4 E2B was not installed during that check and was not probed. Other
+catalogue entries may report other capabilities; the sheet and runtime always
+follow the installed file's metadata rather than the filename. DeepSeek-R1 can
+still emit reasoning as ordinary text even though its metadata exposes no
+thinking mode.
+
 ## On-device trial
 
 `LocalLiteRtRunner.kt` uses the official LiteRT-LM Android runtime
 (`com.google.ai.edge.litertlm:litertlm-android:0.21.0`, Google, Apache-2.0)
-with the CPU backend. The **试运行** button loads the selected installed file,
-sends one short text prompt with a 160-token output cap, and closes the native
-engine afterwards. The prompt and output stay on the device.
+with the selected GPU or CPU backend and performance settings. The **试运行**
+button loads the selected installed file, sends one short text prompt with a
+160-token base output cap (plus an enabled thinking budget), and closes the
+native engine afterwards. The badge shows the backend actually used after the
+run, and a fallback notice appears in the result card. The prompt and output
+stay on the device.
 
-Only the text path is exposed so far. Image/audio input, tool calling, GPU/NPU
-backends and connection to the automatic phone-task executor are not implemented. The
-first load can take tens of seconds and needs several GB of free RAM. If the
-process is killed or the screen is left during generation, the trial is
-cancelled and the engine is released.
+Only the text path is exposed so far. Image/audio input, tool calling, the NPU
+backend and connection to the automatic phone-task executor are not
+implemented. The first load can take tens of seconds and needs several GB of
+free RAM. If the process is killed or the screen is left during generation, the
+trial is cancelled and the engine is released.
 
 ## Local chat and deletion
 
 Installed local models can be selected in the chat composer. `LocalChat.kt`
-loads the `.litertlm` file with the same official CPU runtime, sends a compact
-text transcript (up to 48,000 characters, with each text attachment clipped to
-12,000 characters) and limits the reply to 512 tokens. The engine is released
-after each reply, so the next message reloads the model. Images are rejected
-for local chat with a message asking for a cloud vision model; text
-attachments and ordinary messages work.
+loads the `.litertlm` file with the same official runtime, GPU/CPU backend and
+performance settings, sends a compact text transcript (up to 48,000 characters,
+with each text attachment clipped to 12,000 characters) and uses a 512-token
+base reply cap plus any enabled thinking budget. The engine is released after
+each reply, so the next message reloads the model. Images are rejected for
+local chat with a message asking for a cloud vision model; text attachments and
+ordinary messages work. The chat statistics sheet records the backend actually
+used and any fallback notice for local replies.
 
 Each assistant reply records total elapsed time (including the model load for
 that turn). When LiteRT-LM reports `plain_steps` / `mtp_emitted_tokens` in its
@@ -143,3 +191,29 @@ Checked on the Samsung SM-F926N test device on 2026-12-30:
 - Only Gemma 4 E2B, the CPU backend and text input were exercised on the
   device in this check. The other catalogue entries and the GPU/NPU backends
   have not yet been run on this device.
+
+Additional check on the Samsung SM-F926N test device on 2026-12-31:
+
+- `ModelInfo` reported CPU and GPU for all three installed files, with the
+  capabilities in the table above. Gemma 4 E4B reported a dynamic context
+  maximum of 4096, thinking support and an MTP drafter; Qwen2.5 and
+  DeepSeek-R1 reported a fixed 4096-token context and neither of the two.
+- Real generation through `LocalChat.complete` succeeded with the GPU backend
+  and no fallback notice for all three: Qwen2.5 1.5B (13.7 seconds, 2 output
+  tokens), Gemma 4 E4B with a 1024-token thinking budget and speculative
+  decoding on (36.1 seconds, 190 output tokens; answer `OK`), and DeepSeek-R1
+  Distill 1.5B (17.2 seconds, 35 output tokens). These timings include the
+  per-reply model load and are approximate.
+- A separate run of `LocalLiteRtRunner` on Gemma 4 E4B with the same GPU,
+  thinking and speculative settings completed with status `DONE`, backend `GPU`
+  and output `OK` (about 16.9 seconds in that run). The trial badge had shown
+  `LiteRT-LM · GPU` before the run.
+- The performance sheet displayed all seven control groups, enabled
+  thinking/speculative choices for Gemma 4 E4B and showed them as unsupported
+  for DeepSeek-R1. Saving persisted `local_inference_backend=gpu`,
+  `local_inference_temperature=1.0`, `local_inference_top_k=64`,
+  `local_inference_top_p=0.95`, `local_inference_context_tokens=4096`,
+  `local_inference_thinking_budget=1024` and
+  `local_inference_speculative_decoding=true` in `pilot_model_prefs`.
+- The GPU-initialization fallback path, Gemma 4 E2B, NPU backends and
+  non-text local input were not exercised by this check.

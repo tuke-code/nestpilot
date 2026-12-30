@@ -99,6 +99,8 @@ class PilotAppState(context: Context) {
 
     var localOnly by mutableStateOf(modelPrefs.getBoolean(KEY_LOCAL_ONLY, false))
     var wifiOnly by mutableStateOf(modelPrefs.getBoolean(KEY_WIFI_ONLY, true))
+    var localInference by mutableStateOf(loadLocalInference())
+        private set
     val cloudEndpoints = mutableStateListOf<CloudEndpoint>().apply { addAll(cloudStore.load()) }
     var defaultModel by mutableStateOf<DefaultModel>(restoredDefault())
     var totalStorageGb by mutableStateOf(0.0)
@@ -191,6 +193,37 @@ class PilotAppState(context: Context) {
     fun updateWifiOnly(enabled: Boolean) {
         wifiOnly = enabled
         modelPrefs.edit().putBoolean(KEY_WIFI_ONLY, enabled).apply()
+    }
+
+    private fun loadLocalInference(): LocalInferenceSettings = LocalInferenceSettings(
+        backend = if (modelPrefs.getString(KEY_LOCAL_BACKEND, "gpu") == "cpu") {
+            LocalComputeBackend.CPU
+        } else {
+            LocalComputeBackend.GPU
+        },
+        temperature = modelPrefs.getFloat(KEY_LOCAL_TEMPERATURE, 1.0f).toDouble(),
+        topK = modelPrefs.getInt(KEY_LOCAL_TOP_K, 64),
+        topP = modelPrefs.getFloat(KEY_LOCAL_TOP_P, 0.95f).toDouble(),
+        contextTokens = modelPrefs.getInt(KEY_LOCAL_CONTEXT_TOKENS, 4096),
+        thinkingBudget = modelPrefs.getInt(KEY_LOCAL_THINKING_BUDGET, 1024),
+        speculativeDecoding = modelPrefs.getBoolean(KEY_LOCAL_SPECULATIVE_DECODING, true),
+    ).normalized()
+
+    fun updateLocalInference(settings: LocalInferenceSettings) {
+        val next = settings.normalized()
+        localInference = next
+        modelPrefs.edit()
+            .putString(
+                KEY_LOCAL_BACKEND,
+                if (next.backend == LocalComputeBackend.GPU) "gpu" else "cpu",
+            )
+            .putFloat(KEY_LOCAL_TEMPERATURE, next.temperature.toFloat())
+            .putInt(KEY_LOCAL_TOP_K, next.topK)
+            .putFloat(KEY_LOCAL_TOP_P, next.topP.toFloat())
+            .putInt(KEY_LOCAL_CONTEXT_TOKENS, next.contextTokens)
+            .putInt(KEY_LOCAL_THINKING_BUDGET, next.thinkingBudget)
+            .putBoolean(KEY_LOCAL_SPECULATIVE_DECODING, next.speculativeDecoding)
+            .apply()
     }
 
     /**
@@ -839,11 +872,15 @@ class PilotAppState(context: Context) {
         chatScope.launch {
             val startedAt = SystemClock.elapsedRealtime()
             var outputTokens: Int? = null
+            var backendLabel: String? = null
+            var runtimeNotice: String? = null
             try {
                 val replyText = when {
                     local != null -> {
-                        val reply = LocalChat.complete(appContext, local, history)
+                        val reply = LocalChat.complete(appContext, local, history, localInference)
                         outputTokens = reply.outputTokens
+                        backendLabel = reply.backend?.label
+                        runtimeNotice = reply.runtimeNotice
                         reply.text
                     }
                     cloud != null -> {
@@ -863,6 +900,8 @@ class PilotAppState(context: Context) {
                             elapsedMs = elapsed,
                             outputTokens = outputTokens,
                             modelLabel = modelLabel,
+                            backendLabel = backendLabel,
+                            runtimeNotice = runtimeNotice,
                         ),
                     )
                 }
@@ -973,6 +1012,13 @@ class PilotAppState(context: Context) {
         const val KEY_DEFAULT_ID = "default_model_id"
         const val KEY_LOCAL_ONLY = "local_only"
         const val KEY_WIFI_ONLY = "wifi_only"
+        const val KEY_LOCAL_BACKEND = "local_inference_backend"
+        const val KEY_LOCAL_TEMPERATURE = "local_inference_temperature"
+        const val KEY_LOCAL_TOP_K = "local_inference_top_k"
+        const val KEY_LOCAL_TOP_P = "local_inference_top_p"
+        const val KEY_LOCAL_CONTEXT_TOKENS = "local_inference_context_tokens"
+        const val KEY_LOCAL_THINKING_BUDGET = "local_inference_thinking_budget"
+        const val KEY_LOCAL_SPECULATIVE_DECODING = "local_inference_speculative_decoding"
         const val DEFAULT_KIND_LOCAL = "local"
         const val DEFAULT_KIND_CLOUD = "cloud"
     }

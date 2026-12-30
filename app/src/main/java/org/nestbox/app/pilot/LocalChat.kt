@@ -3,21 +3,15 @@
 //
 // NestPilot is based on Nestbox by BrainCluster and contributors.
 //
-// Text chat for an installed local model through the official LiteRT-LM CPU
+// Text chat for an installed local model through the official LiteRT-LM
 // runtime. Each call is self-contained: the model is loaded, given a compact
 // transcript of the session, and released. Image input is rejected here; the
 // UI tells the user to pick a vision-capable cloud model for that.
 package org.nestbox.app.pilot
 
 import android.content.Context
-import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
-import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
-import com.google.ai.edge.litertlm.ConversationConfig
-import com.google.ai.edge.litertlm.Engine
-import com.google.ai.edge.litertlm.EngineConfig
-import com.google.ai.edge.litertlm.LogSeverity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,7 +19,12 @@ import java.io.File
 
 class LocalChatException(message: String) : Exception(message)
 
-data class LocalChatReply(val text: String, val outputTokens: Int?)
+data class LocalChatReply(
+    val text: String,
+    val outputTokens: Int?,
+    val backend: LocalComputeBackend? = null,
+    val runtimeNotice: String? = null,
+)
 
 object LocalChat {
     private const val MAX_OUTPUT_TOKENS = 512
@@ -38,6 +37,7 @@ object LocalChat {
         context: Context,
         model: LocalModel,
         history: List<ChatMessage>,
+        settings: LocalInferenceSettings = LocalInferenceSettings(),
     ): LocalChatReply {
         val file = File(File(context.filesDir, "models"), model.source.fileName)
         if (!file.isFile || file.length() != model.source.sizeBytes) {
@@ -45,21 +45,30 @@ object LocalChat {
         }
         val prompt = buildPrompt(history)
         return withContext(Dispatchers.IO) {
-            Engine.setNativeMinLogSeverity(LogSeverity.ERROR)
-            val cacheDir = File(context.cacheDir, "litertlm").apply { mkdirs() }
-            val config = EngineConfig(
-                modelPath = file.absolutePath,
-                backend = Backend.CPU(),
-                cacheDir = cacheDir.absolutePath,
-            )
-            val engine = Engine(config)
+            val capabilities = LocalRuntime.inspect(file)
+            val opened = try {
+                LocalRuntime.openEngine(
+                    file = file,
+                    cacheDir = File(context.cacheDir, "litertlm").apply { mkdirs() },
+                    settings = settings,
+                    capabilities = capabilities,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: LocalChatException) {
+                throw e
+            } catch (t: Throwable) {
+                throw LocalChatException(friendlyError(t))
+            }
+            val engine = opened.engine
             var conversation: Conversation? = null
             try {
-                engine.initialize()
                 val active = engine.createConversation(
-                    ConversationConfig(
-                        systemInstruction = Contents.of(SYSTEM_INSTRUCTION),
-                        maxOutputToken = MAX_OUTPUT_TOKENS,
+                    LocalRuntime.conversationConfig(
+                        systemInstruction = SYSTEM_INSTRUCTION,
+                        baseMaxOutputTokens = MAX_OUTPUT_TOKENS,
+                        settings = settings,
+                        capabilities = capabilities,
                     ),
                 )
                 conversation = active
@@ -69,13 +78,17 @@ object LocalChat {
                     .joinToString("") { it.text }
                     .trim()
                     .ifEmpty { throw LocalChatException("本地模型没有返回文本。") }
-                // LiteRT-LM reports decode steps through executor stats. On the
-                // CPU backend without MTP each plain step is one emitted token;
-                // include MTP emitted tokens if a future backend enables it.
+                // LiteRT-LM reports decode steps through executor stats. When
+                // MTP is active its emitted tokens are counted as well.
                 val stats = message.executorStats?.metrics
                 val plain = stats?.get("plain_steps")?.toInt() ?: 0
                 val mtp = stats?.get("mtp_emitted_tokens")?.toInt() ?: 0
-                LocalChatReply(text, (plain + mtp).takeIf { it > 0 })
+                LocalChatReply(
+                    text = text,
+                    outputTokens = (plain + mtp).takeIf { it > 0 },
+                    backend = opened.backend,
+                    runtimeNotice = opened.warning,
+                )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: LocalChatException) {

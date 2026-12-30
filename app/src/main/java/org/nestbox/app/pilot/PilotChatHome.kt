@@ -766,11 +766,21 @@ private fun ChatStatsSheet(state: PilotAppState, message: ChatMessage) {
         PilotDivider(color = PilotColors.Line)
         Spacer(Modifier.height(3.dp))
         ChatStatRow("模型", metrics?.modelLabel ?: "未记录")
+        metrics?.backendLabel?.let { ChatStatRow("本地推理后端", it) }
         ChatStatRow("本回复用时", formatChatDuration(elapsed))
         ChatStatRow("本回复输出", tokens?.let { "$it tokens" } ?: "未记录")
         ChatStatRow("输出速度", speed?.let { String.format(Locale.US, "%.1f tok/s", it) } ?: "未记录")
         ChatStatRow("首字延迟", "未记录（非流式）")
         ChatStatRow("会话累计用时", formatChatDuration(totalElapsed))
+        metrics?.runtimeNotice?.let { notice ->
+            Spacer(Modifier.height(4.dp))
+            Text(
+                notice,
+                fontSize = 10.sp,
+                lineHeight = 15.sp,
+                color = Color(0xFF98623A),
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             "当前为一次性完整响应，未启用流式传输，因此不记录首字延迟；输出速度按本次调用总耗时估算。本地模型的耗时会包含每次回复的模型加载时间。",

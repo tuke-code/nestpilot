@@ -4,8 +4,8 @@
 // NestPilot is based on Nestbox by BrainCluster and contributors.
 //
 // Text-only on-device smoke test for downloaded .litertlm files. It uses the
-// official LiteRT-LM Android runtime (Apache-2.0) on the CPU backend. No
-// prompt, text or model file leaves the device during this test.
+// official LiteRT-LM Android runtime (Apache-2.0) with the user's chosen
+// GPU/CPU backend. No prompt, text or model file leaves the device.
 package org.nestbox.app.pilot
 
 import android.content.Context
@@ -14,14 +14,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
-import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
-import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
-import com.google.ai.edge.litertlm.EngineConfig
-import com.google.ai.edge.litertlm.LogSeverity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,8 +57,16 @@ class LocalLiteRtRunner(context: Context) {
         private set
     var output by mutableStateOf("")
         private set
+    var backendUsed by mutableStateOf<LocalComputeBackend?>(null)
+        private set
+    var runtimeNotice by mutableStateOf<String?>(null)
+        private set
 
-    fun start(model: LocalModel, prompt: String): Boolean {
+    fun start(
+        model: LocalModel,
+        prompt: String,
+        settings: LocalInferenceSettings = LocalInferenceSettings(),
+    ): Boolean {
         if (busy) return false
         val input = prompt.trim()
         if (input.isEmpty()) {
@@ -79,6 +82,8 @@ class LocalLiteRtRunner(context: Context) {
         }
         output = ""
         error = null
+        backendUsed = null
+        runtimeNotice = null
         elapsedMs = 0L
         busy = true
         status = LocalRunStatus.LOADING
@@ -88,36 +93,28 @@ class LocalLiteRtRunner(context: Context) {
             var chat: Conversation? = null
             try {
                 val cacheDir = File(appContext.cacheDir, "litertlm").apply { mkdirs() }
-                val config = EngineConfig(
-                    modelPath = file.absolutePath,
-                    backend = Backend.CPU(),
-                    cacheDir = cacheDir.absolutePath,
-                )
-                withContext(Dispatchers.IO) {
-                    Engine.setNativeMinLogSeverity(LogSeverity.ERROR)
-                    val candidate = Engine(config)
-                    engine = candidate
-                    try {
-                        candidate.initialize()
-                    } catch (t: Throwable) {
-                        try {
-                            candidate.close()
-                        } catch (_: Throwable) {
-                        }
-                        engine = null
-                        throw t
-                    }
-                    loaded = candidate
+                val capabilities = LocalRuntime.inspect(file)
+                val opened = withContext(Dispatchers.IO) {
+                    LocalRuntime.openEngine(
+                        file = file,
+                        cacheDir = cacheDir,
+                        settings = settings,
+                        capabilities = capabilities,
+                    )
                 }
+                engine = opened.engine
+                loaded = opened.engine
+                backendUsed = opened.backend
+                runtimeNotice = opened.warning
                 status = LocalRunStatus.GENERATING
                 withContext(Dispatchers.IO) {
                     val active = loaded ?: error("LiteRT-LM 引擎没有初始化")
                     val created = active.createConversation(
-                        ConversationConfig(
-                            systemInstruction = Contents.of(
-                                "你正在 NestPilot 的本地试运行中。请直接、简洁地回答，不要调用工具。",
-                            ),
-                            maxOutputToken = 160,
+                        LocalRuntime.conversationConfig(
+                            systemInstruction = "你正在 NestPilot 的本地试运行中。请直接、简洁地回答，不要调用工具。",
+                            baseMaxOutputTokens = 160,
+                            settings = settings,
+                            capabilities = capabilities,
                         ),
                     )
                     conversation = created

@@ -233,6 +233,7 @@ fun PilotModelsLocalScreen(
     onOpenCloud: () -> Unit,
     onRunLocal: (String) -> Unit,
 ) {
+    var showPerformance by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize()) {
         ModelTopBar(title = "模型", onBack = onBack)
         Column(
@@ -245,6 +246,44 @@ fun PilotModelsLocalScreen(
             DefaultModelCard(state)
             Spacer(Modifier.height(12.dp))
             ModelTabs(selected = 0, onLocal = {}, onCloud = onOpenCloud)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pilotCard(RoundedCornerShape(16.dp), borderColor = Color(0xFFE0EBE4), elevation = 1.dp)
+                    .clickable { showPerformance = true }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(PilotColors.MintSoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PIcon(PilotIcons.Sliders, 17.dp, PilotColors.Primary)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "性能调节",
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PilotColors.Ink,
+                    )
+                    Text(
+                        "GPU / CPU、思考预算、上下文、采样与推测解码",
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        color = Color(0xFF80938A),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                PIcon(PilotIcons.ChevronRight, 16.dp, PilotColors.Muted)
+            }
             Spacer(Modifier.height(14.dp))
             PilotSectionHeader("本机模型", "${state.installedModels.size} 个已下载")
             Spacer(Modifier.height(8.dp))
@@ -309,6 +348,13 @@ fun PilotModelsLocalScreen(
             )
             Spacer(Modifier.height(18.dp))
         }
+    }
+    if (showPerformance) {
+        LocalPerformanceSheet(
+            model = state.defaultLocalModel() ?: state.installedModels.firstOrNull(),
+            state = state,
+            onDismiss = { showPerformance = false },
+        )
     }
 }
 

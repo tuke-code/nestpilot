@@ -34,6 +34,8 @@ data class ChatMetrics(
     val firstTokenMs: Long? = null,
     val outputTokens: Int? = null,
     val modelLabel: String? = null,
+    val backendLabel: String? = null,
+    val runtimeNotice: String? = null,
 )
 
 data class ChatMessage(

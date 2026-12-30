@@ -51,12 +51,15 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PilotRoot.kt` | In-memory navigation, runtime state bridge (`VmClient`, `Library`), model state, drawer, first-run flag, VM picker, provider picker/config routes and local-model trial route. The legacy manager drawer entry was removed. |
 | `PilotTheme.kt` | NestPilot light palette and typography. |
 | `PilotIcons.kt` | Line icon set used by the new screens (generated from the design's SVG paths). |
-| `PilotData.kt` | App state: real local-model download manager (mirror fallback, Range resume, SHA-256 verification, persistent files/default/deletion), encrypted persistent cloud endpoints, real chat send/clear flow, local/cloud default selection. |
+| `PilotData.kt` | App state: real local-model download manager (mirror fallback, Range resume, SHA-256 verification, persistent files/default/deletion), encrypted persistent cloud endpoints, real chat and in-memory conversation branches, persisted local-inference performance settings, local/cloud default selection. |
 | `LocalModelCatalog.kt` | Public Hugging Face LiteRT-LM model catalogue with pinned revisions, file sizes, SHA-256 digests and licences. |
-| `LocalLiteRtRunner.kt` | Official LiteRT-LM CPU trial runner for installed `.litertlm` files; single short text prompt, native engine released afterwards. |
-| `LocalChat.kt` | Multi-turn text chat for an installed local model through LiteRT-LM CPU; compact transcript, 512-token output cap, engine released after each reply. |
-| `PilotLocalModelRun.kt` | New on-device trial screen reachable from an installed model's play button. |
-| `ChatModels.kt` | In-memory chat message, attachment, per-reply metrics and conversation/branch records. |
+| `LocalLiteRtRunner.kt` | Official LiteRT-LM trial runner for installed `.litertlm` files using the selected GPU or CPU backend; capability-aware settings, single short text prompt, native engine released afterwards. |
+| `LocalChat.kt` | Multi-turn text chat for an installed local model through LiteRT-LM with GPU/CPU selection and capability-gated sampler, context, thinking and speculative-decoding settings; compact transcript, engine released after each reply. |
+| `LocalInferenceSettings.kt` | Local inference preferences (backend, sampling, context, thinking budget, speculative decoding) with defaults and range normalization. |
+| `LocalRuntime.kt` | Reads LiteRT-LM `ModelInfo` capabilities, constructs engine/conversation configs, gates unsupported options, and falls back from GPU to CPU or from speculative to plain decoding with a user-visible notice. |
+| `PilotLocalModelRun.kt` | New on-device trial screen reachable from an installed model's play button; shows the actual GPU/CPU backend, opens the performance sheet and displays runtime fallback notices. |
+| `PilotLocalPerformance.kt` | Modal **性能调节** sheet: GPU/CPU selector, capability-aware sliders and switch, fixed header with Close/Save actions. |
+| `ChatModels.kt` | In-memory chat message, attachment, per-reply metrics (including local backend and fallback notice) and conversation/branch records. |
 | `ChatAttachments.kt` | Camera-bitmap and picked-URI import; image orientation/scaling to JPEG and UTF-8 text-file reading; attachment cleanup. |
 | `CloudProviders.kt` | Eleven built-in provider presets plus three custom protocols, default API bases, key-page links, protocols and endpoint validity helpers. |
 | `CloudStore.kt` | Android Keystore AES-256-GCM secret cipher, endpoint JSON codec and encrypted SharedPreferences store. |
@@ -66,13 +69,14 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PilotComponents.kt` | Shared cards, pills, inputs, switches, progress bars and brand mark. |
 | `PilotChatScreens.kt` | Shared home illustration/VM row helpers and the retained seeded task-preview screen (no longer launched by chat home). |
 | `PilotOnboarding.kt` | Skippable three-page onboarding and the preparation checklist. |
-| `PilotModelScreens.kt` | Local model page with real download/verify/error states, installed-model delete confirmation and trial entry. Shared model cards/tabs/top bar are internal so the new cloud screens can use them. |
+| `PilotModelScreens.kt` | Local model page with real download/verify/error states, installed-model delete confirmation, trial entry and **性能调节** card. Shared model cards/tabs/top bar are internal so the new cloud screens can use them. |
 | `OpenAiModelList.kt` | Real `GET {baseUrl}/models` client for OpenAI-compatible endpoints, JSON parsing and friendly error mapping. |
 | `PilotVmScreens.kt` | Real virtual-phone management (list/create/start/stop/open/delete) and ROM management (list/import/download/delete), plus the chat VM picker. |
 | `app/src/test/java/org/nestbox/app/pilot/OpenAiModelListTest.kt` | JVM tests for URL normalisation, JSON parsing and a one-shot local HTTP server verifying the Bearer header and error reporting. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalModelCatalogTest.kt` | JVM tests for catalogue uniqueness, HTTPS pinned revisions, digest/size invariants and real-byte progress. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudApiTest.kt` | Tests for provider presets/URL builders, model-list discovery/fallback and parsing, all four protocol request bodies, image parts, response parsing, key redaction, and one-shot mock-HTTP connection/chat calls. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudEndpointCodecTest.kt` | Tests for encrypted endpoint JSON round-trip, skipping undecryptable records, and HTTPS/HTTP validity rules. |
+| `app/src/test/java/org/nestbox/app/pilot/LocalInferenceSettingsTest.kt` | Tests for local inference defaults and clamping of sampler, context and thinking ranges. |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
 | `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
 | `licenses/Apache-2.0.txt` | Apache-2.0 licence text for the bundled LiteRT-LM runtime and public Gemma 4/Qwen2.5 models. |
@@ -131,7 +135,8 @@ the drawer replays the onboarding.
   shows reply/session timing, round/reply counts and marks first-token latency
   as unmeasured because replies are non-streaming. Speed is computed over the
   whole call (including local model loading) and is hidden when tokens are
-  unavailable.
+  unavailable. Local replies also store the backend actually used and any
+  fallback notice, both shown in the statistics sheet.
 - Regenerating the last reply replaces it in place; regenerating an earlier
   reply asks for confirmation and discards later turns. Deleting a round
   removes its user message and model reply together. Copy uses the reply
@@ -182,15 +187,44 @@ the drawer replays the onboarding.
   last local model disables local-only mode.
 - The local-only switch cannot be enabled before at least one local model is
   installed. The UI explains why if the user tries.
-- The **试运行** button opens `PilotLocalModelRun` and uses the unmodified
-  official LiteRT-LM 0.21.0 Android runtime on the CPU backend to send one
-  short text prompt and show the returned text. The trial screen is separate
-  from chat, reloads the model per run, and closes the engine after generation
-  or cancellation.
+- The **试运行** button opens `PilotLocalModelRun` and uses the official
+  LiteRT-LM 0.21.0 Android runtime on the selected GPU or CPU backend to send
+  one short text prompt and show the returned text. The trial screen is
+  separate from chat, reloads the model per run, and closes the engine after
+  generation or cancellation. The model badge shows the backend actually used
+  after a run.
 - Local chat uses the same runtime in `LocalChat.complete`: it sends a compact
-  transcript of the session text, caps output at 512 tokens, rejects image
-  attachments, releases the engine after each reply, and clips text
-  attachments/transcripts (12k/48k characters).
+  transcript of the session text, uses the same GPU/CPU and performance
+  settings, rejects image attachments, releases the engine after each reply,
+  and clips text attachments/transcripts (12k/48k characters).
+- A **性能调节** card on the local model page (and the slider button on the
+  trial screen) opens a bottom sheet with 运行方式 (GPU/CPU), 思考预算,
+  记忆长度 (context tokens), 候选词数量 (top-k), 候选词范围 (top-p), 随机性
+  (temperature) and 推测解码加速 (speculative decoding). Defaults are GPU,
+  temperature 1.0, top-k 64, top-p 0.95, context 4096, thinking budget 1024 and
+  speculative decoding on. The choices are global for local models and persist
+  in `pilot_model_prefs`.
+- `LocalRuntime.inspect` reads each model file's `ModelInfo` before opening the
+  engine. `supportedBackends(TEXT)` gates GPU, while `supportsThinking`,
+  `hasSpeculativeDecodingSupport`, `isDynamicContext` and `maxContextTokens`
+  gate the remaining controls. Controls the current model does not advertise
+  are disabled in the sheet and ignored by the runtime. `maxNumTokens` is sent
+  only for dynamic-context models and clamped to their advertised maximum.
+  The enabled thinking budget is clamped to the context after reserving the
+  base output cap, passed through `ThinkingConfig`, and included in the output
+  limit. `SpeculativeDecodingConfig(ON)` is requested only for models
+  advertising an MTP drafter.
+- Model metadata reported on the test device: all three installed files
+  (Gemma 4 E4B, Qwen2.5 1.5B and DeepSeek-R1 Distill) support CPU and GPU.
+  Gemma 4 E4B reports dynamic context up to 4096 tokens, thinking and
+  speculative decoding; Qwen2.5 and DeepSeek-R1 report a fixed 4096-token
+  context and neither of those two options. DeepSeek-R1 may emit reasoning as
+  ordinary text even though its metadata does not expose a thinking mode.
+- Engine setup tries the requested backend, then CPU when a GPU attempt was
+  eligible but failed, and retries plain decoding if a speculative-drafter
+  initialization failed. The actual backend and any warning are returned to the
+  UI; chat records them in **会话统计**, and the trial screen shows the badge
+  and notice.
 - Cloud endpoint configuration is real. The cloud list is stored encrypted in
   `pilot_cloud_endpoints`; its “+” opens a provider picker (DeepSeek, Qwen,
   Kimi, GLM, Doubao, SiliconFlow, OpenAI, Anthropic, Gemini, OpenRouter, xAI
@@ -235,16 +269,23 @@ the drawer replays the onboarding.
 
 - No automatic phone-task execution: models answer text only, and the seeded
   `PilotTaskScreen` preview is no longer reachable from chat. No tool calls or
-  guest taps are performed.
+  guest taps are performed. Settings for agent memory, dangerous-action
+  confirmation, screen watching and task picture-in-picture are deferred with
+  that executor; inert switches are not exposed yet.
 - Local downloads are in-process (no WorkManager/foreground service), so a
   download pauses if the app process is killed and resumes from its `.part`
-  file when restarted. Local chat/trial use only the CPU backend and text
-  input; local image/audio input, tool calling and GPU/NPU backends are not
-  exposed.
+  file when restarted. Local chat/trial use text input and allow GPU or CPU
+  selection, with automatic CPU fallback; local image/audio input, tool calling
+  and NPU backends are not exposed. Thinking-budget and speculative-decoding
+  controls only take effect on models whose metadata supports them. The pinned
+  DeepSeek-R1 and Qwen2.5 files have a fixed 4096-token context, and Gemma 4
+  E4B's dynamic context tops out at 4096 with this file, so larger values
+  offered by other assistant UIs are not available here.
 - Chat history, pending requests and draft attachments are memory-only and
   disappear on process death; copied attachment images are cleared on the
   next start. Cloud endpoints/keys, default model, local model files,
-  Wi-Fi-only and local-only settings persist.
+  Wi-Fi-only and local-only settings and local-inference performance settings
+  persist.
 - Replies are non-streaming. First-token latency and true per-token arrival
   speed are therefore not measured; the visible `tok/s` is an average over
   total call time and is omitted when the model/provider reports no output
