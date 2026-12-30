@@ -74,8 +74,9 @@ private sealed interface PilotScreen {
     data class TaskRunning(val goal: String, val vmLabel: String, val vmId: String) : PilotScreen
     data object ModelsLocal : PilotScreen
     data object ModelsCloud : PilotScreen
+    data object CloudProviderPicker : PilotScreen
     data class LocalModelRun(val modelId: String) : PilotScreen
-    data class ModelConfig(val editId: String? = null) : PilotScreen
+    data class ModelConfig(val providerId: String, val editId: String? = null) : PilotScreen
     data object Phones : PilotScreen
     data object Roms : PilotScreen
 }
@@ -224,10 +225,6 @@ fun PilotRoot() {
         }
     }
 
-    fun openLegacyManager() {
-        context.startActivity(Intent(context, org.nestbox.app.MainActivity::class.java))
-    }
-
     val isHome = backStack.lastOrNull() == PilotScreen.ChatHome
     BackHandler(enabled = vmPickerOpen || menuOpen || !isHome) {
         when {
@@ -278,6 +275,7 @@ fun PilotRoot() {
                 )
 
                 PilotScreen.ChatHome -> PilotChatHomeScreen(
+                    state = state,
                     targetVmLabel = targetVm?.let { androidLabel(it.androidApi) },
                     onOpenMenu = { menuOpen = true },
                     onChooseVm = { vmPickerOpen = true },
@@ -290,7 +288,7 @@ fun PilotRoot() {
                             openDisplayOrStart(vm.id)
                         }
                     },
-                    onStartTask = { goal -> startTask(goal) },
+                    onOpenModelSettings = { backStack = backStack + PilotScreen.ModelsLocal },
                 )
 
                 is PilotScreen.TaskRunning -> PilotTaskScreen(
@@ -317,17 +315,36 @@ fun PilotRoot() {
                     state = state,
                     onBack = { backStack = backStack.dropLast(1) },
                     onOpenLocal = { backStack = backStack.dropLast(1) + PilotScreen.ModelsLocal },
-                    onAddEndpoint = { backStack = backStack + PilotScreen.ModelConfig() },
-                    onEditEndpoint = { id -> backStack = backStack + PilotScreen.ModelConfig(id) },
+                    onAddEndpoint = { backStack = backStack + PilotScreen.CloudProviderPicker },
+                    onEditEndpoint = { id ->
+                        state.endpoint(id)?.let { endpoint ->
+                            backStack = backStack + PilotScreen.ModelConfig(endpoint.provider.id, id)
+                        }
+                    },
                 )
 
-                is PilotScreen.ModelConfig -> PilotModelConfigScreen(
-                    state = state,
-                    editId = screen.editId,
+                PilotScreen.CloudProviderPicker -> PilotCloudProviderPickerScreen(
                     onBack = { backStack = backStack.dropLast(1) },
-                    onSaved = { backStack = backStack.dropLast(1) },
-                    onDeleted = { backStack = backStack.dropLast(1) },
+                    onPick = { provider ->
+                        backStack = backStack.dropLast(1) + PilotScreen.ModelConfig(provider.id)
+                    },
                 )
+
+                is PilotScreen.ModelConfig -> {
+                    val provider = CloudProvider.byId(screen.providerId)
+                    if (provider != null) {
+                        PilotCloudConfigScreen(
+                            state = state,
+                            provider = provider,
+                            editId = screen.editId,
+                            onBack = { backStack = backStack.dropLast(1) },
+                            onSaved = { backStack = backStack.dropLast(1) },
+                            onDeleted = { backStack = backStack.dropLast(1) },
+                        )
+                    } else {
+                        LaunchedEffect(screen.providerId) { backStack = backStack.dropLast(1) }
+                    }
+                }
 
                 PilotScreen.Phones -> PilotPhonesScreen(
                     containers = containers,
@@ -450,17 +467,13 @@ fun PilotRoot() {
                     backStack = listOf(PilotScreen.Onboarding)
                     menuOpen = false
                 }
-                DrawerItem(PilotIcons.Cloud, "Nestbox 兼容管理", "旧版虚拟手机 / ROM 管理界面") {
-                    menuOpen = false
-                    openLegacyManager()
-                }
                 Spacer(Modifier.height(16.dp))
                 PilotDivider()
                 Spacer(Modifier.height(12.dp))
                 Text("原型说明", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5C7367))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。本地模型可真实下载、校验并在本机试运行；对话中的任务进度、消息与云端示例端点仍是演示数据，云端端点可以用真实地址获取模型列表。",
+                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件；API Key 加密保存在本机。虚拟手机自动操作与任务演示仍是后续功能。",
                     fontSize = 10.5.sp,
                     lineHeight = 16.sp,
                     color = Color(0xFF7C9085),

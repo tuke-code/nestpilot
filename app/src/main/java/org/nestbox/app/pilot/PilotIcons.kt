@@ -59,5 +59,8 @@ object PilotIcons {
     val Search = line("Search", "M4.200000000000001,10.8 a6.6,6.6 0 1 0 13.2,0 a6.6,6.6 0 1 0 -13.2,0 Z m16 16 4.4 4.4")
     val Eye = line("Eye", "M2.6 12S6.1 5.9 12 5.9 21.4 12 21.4 12 17.9 18.1 12 18.1 2.6 12 2.6 12Z M9.3,12.0 a2.7,2.7 0 1 0 5.4,0 a2.7,2.7 0 1 0 -5.4,0 Z")
     val Wifi = line("Wifi", "M2.5 8.5a14 14 0 0 1 19 0M6 12a9 9 0 0 1 12 0M9.3 15.4a4 4 0 0 1 5.4 0 M10.9,18.7 a1.1,1.1 0 1 0 2.2,0 a1.1,1.1 0 1 0 -2.2,0 Z")
+    val Camera = line("Camera", "M4 8.5h3l1.5-2h7L17 8.5h3v11H4v-11Z M9.2,14.0 a2.8,2.8 0 1 0 5.6,0 a2.8,2.8 0 1 0 -5.6,0 Z")
+    val File = line("File", "M7 3.5h7l4 4V20.5H7V3.5Z M14 3.5V7.5h4")
+    val Delete = line("Delete", "M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13M10 11v6M14 11v6")
     val Close = line("Close", "M6 6l12 12M18 6 6 18")
 }

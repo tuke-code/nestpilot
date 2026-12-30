@@ -1,0 +1,362 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 tuke-code and NestPilot contributors
+package org.nestbox.app.pilot
+
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+
+class CloudApiTest {
+    private fun endpoint(
+        provider: CloudProvider = CloudProvider.CUSTOM_OPENAI,
+        baseUrl: String = "https://api.example.com/v1",
+        key: String = "sk-test",
+        model: String = "demo-model",
+    ) = CloudEndpoint(
+        id = "test-endpoint",
+        provider = provider,
+        name = "测试",
+        baseUrl = baseUrl,
+        apiKey = key,
+        modelId = model,
+        status = EndpointStatus.CONNECTED,
+    )
+
+    @Test
+    fun providerCatalogMatchesThePicker() {
+        assertEquals(
+            listOf("DeepSeek", "Qwen", "Kimi", "GLM", "Doubao", "SiliconFlow", "OpenAI", "Anthropic", "Gemini", "OpenRouter", "xAI"),
+            CloudProvider.pickerBuiltIns.map { it.label },
+        )
+        assertEquals(
+            listOf("自定义（OpenAI 兼容）", "自定义（OpenAI Responses）", "自定义（Anthropic 兼容）"),
+            CloudProvider.pickerCustom.map { it.label },
+        )
+        assertEquals("https://dashscope.aliyuncs.com/compatible-mode/v1", CloudProvider.QWEN.defaultBaseUrl)
+        assertEquals("https://api.anthropic.com", CloudProvider.ANTHROPIC.defaultBaseUrl)
+        assertEquals(CloudProtocol.ANTHROPIC_MESSAGES, CloudProvider.CUSTOM_ANTHROPIC.protocol)
+        assertEquals(CloudProtocol.OPENAI_RESPONSES, CloudProvider.CUSTOM_OPENAI_RESPONSES.protocol)
+    }
+
+    @Test
+    fun protocolUrlsAreBuiltCorrectly() {
+        assertEquals("https://api.example.com/v1/chat/completions", CloudApi.openAiChatUrl("https://api.example.com/v1/"))
+        assertEquals("https://api.example.com/v1/chat/completions", CloudApi.openAiChatUrl("https://api.example.com/v1/chat/completions"))
+        assertEquals("https://api.example.com/v1/models", CloudApi.openAiModelsUrl("https://api.example.com/v1/chat/completions"))
+        assertEquals("https://api.example.com/v1/responses", CloudApi.openAiResponsesUrl("https://api.example.com/v1"))
+        assertEquals("https://api.example.com/v1/models", CloudApi.openAiModelsUrl("https://api.example.com/v1/responses", true))
+        assertEquals("https://api.anthropic.com/v1/messages", CloudApi.anthropicMessagesUrl("https://api.anthropic.com"))
+        assertEquals("https://api.anthropic.com/v1/messages", CloudApi.anthropicMessagesUrl("https://api.anthropic.com/v1"))
+        assertEquals("https://api.anthropic.com/v1/messages", CloudApi.anthropicMessagesUrl("https://api.anthropic.com/v1/messages"))
+        assertEquals("https://api.anthropic.com/v1/models", CloudApi.anthropicModelsUrl("https://api.anthropic.com"))
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=testkey",
+            CloudApi.geminiChatUrl("https://generativelanguage.googleapis.com", "gemini-2.5-flash", "testkey"),
+        )
+    }
+
+    @Test
+    fun openAiChatRequestCarriesTextAndImageParts() {
+        val request = CloudApi.buildChatRequest(
+            endpoint(),
+            listOf(
+                PreparedMessage(
+                    ChatRole.USER,
+                    "看看这张图",
+                    listOf(PreparedImage("image/jpeg", "AAAA")),
+                ),
+            ),
+            "system prompt",
+        )
+        assertEquals("POST", request.method)
+        assertEquals("https://api.example.com/v1/chat/completions", request.url)
+        assertEquals("Bearer sk-test", request.headers["Authorization"])
+        val body = JSONObject(request.body!!)
+        assertEquals("demo-model", body.getString("model"))
+        val messages = body.getJSONArray("messages")
+        assertEquals("system", messages.getJSONObject(0).getString("role"))
+        val user = messages.getJSONObject(1)
+        val content = user.getJSONArray("content")
+        assertEquals("text", content.getJSONObject(0).getString("type"))
+        assertEquals("image_url", content.getJSONObject(1).getString("type"))
+        assertEquals(
+            "data:image/jpeg;base64,AAAA",
+            content.getJSONObject(1).getJSONObject("image_url").getString("url"),
+        )
+    }
+
+    @Test
+    fun responsesRequestUsesInputItems() {
+        val request = CloudApi.buildChatRequest(
+            endpoint(CloudProvider.CUSTOM_OPENAI_RESPONSES),
+            listOf(PreparedMessage(ChatRole.USER, "hello")),
+            "system prompt",
+        )
+        assertEquals("https://api.example.com/v1/responses", request.url)
+        assertEquals("Bearer sk-test", request.headers["Authorization"])
+        val body = JSONObject(request.body!!)
+        assertEquals("system prompt", body.getString("instructions"))
+        assertEquals("user", body.getJSONArray("input").getJSONObject(0).getString("role"))
+    }
+
+    @Test
+    fun anthropicRequestUsesAnthropicHeaders() {
+        val request = CloudApi.buildChatRequest(
+            endpoint(CloudProvider.ANTHROPIC, "https://api.anthropic.com", model = "claude-test"),
+            listOf(PreparedMessage(ChatRole.USER, "hello", listOf(PreparedImage("image/jpeg", "AAAA")))),
+            "system prompt",
+        )
+        assertEquals("https://api.anthropic.com/v1/messages", request.url)
+        assertEquals("sk-test", request.headers["x-api-key"])
+        assertEquals("2023-06-01", request.headers["anthropic-version"])
+        assertNull(request.headers["Authorization"])
+        val body = JSONObject(request.body!!)
+        assertEquals("claude-test", body.getString("model"))
+        assertEquals(1024, body.getInt("max_tokens"))
+        assertEquals("system prompt", body.getString("system"))
+        val block = body.getJSONArray("messages").getJSONObject(0).getJSONArray("content").getJSONObject(1)
+        assertEquals("image", block.getString("type"))
+        assertEquals("base64", block.getJSONObject("source").getString("type"))
+    }
+
+    @Test
+    fun geminiRequestUsesGenerateContentUrlAndInlineData() {
+        val request = CloudApi.buildChatRequest(
+            endpoint(CloudProvider.GEMINI, "https://generativelanguage.googleapis.com", key = "testkey", model = "gemini-2.5-flash"),
+            listOf(PreparedMessage(ChatRole.USER, "hello", listOf(PreparedImage("image/png", "AAAA")))),
+            "system prompt",
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=testkey",
+            request.url,
+        )
+        assertNull(request.headers["Authorization"])
+        val body = JSONObject(request.body!!)
+        assertEquals("system prompt", body.getJSONObject("system_instruction").getJSONArray("parts").getJSONObject(0).getString("text"))
+        val parts = body.getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
+        assertEquals("hello", parts.getJSONObject(0).getString("text"))
+        assertEquals("image/png", parts.getJSONObject(1).getJSONObject("inline_data").getString("mime_type"))
+    }
+
+    @Test
+    fun validationRequestsUseProtocolAppropriateAuth() {
+        val openAi = CloudApi.buildValidationRequest(endpoint())
+        assertEquals("GET", openAi.method)
+        assertEquals("https://api.example.com/v1/models", openAi.url)
+        assertEquals("Bearer sk-test", openAi.headers["Authorization"])
+
+        val responses = CloudApi.buildValidationRequest(endpoint(CloudProvider.CUSTOM_OPENAI_RESPONSES))
+        assertEquals("https://api.example.com/v1/models", responses.url)
+
+        val anthropic = CloudApi.buildValidationRequest(
+            endpoint(CloudProvider.ANTHROPIC, "https://api.anthropic.com"),
+        )
+        assertEquals("https://api.anthropic.com/v1/models", anthropic.url)
+        assertEquals("sk-test", anthropic.headers["x-api-key"])
+        assertEquals("2023-06-01", anthropic.headers["anthropic-version"])
+        assertNull(anthropic.headers["Authorization"])
+
+        val gemini = CloudApi.buildValidationRequest(
+            endpoint(CloudProvider.GEMINI, "https://generativelanguage.googleapis.com", key = "testkey"),
+        )
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/models?key=testkey", gemini.url)
+        assertNull(gemini.headers["Authorization"])
+        assertNull(gemini.headers["x-api-key"])
+    }
+
+    @Test
+    fun parsesAllFourResponseShapes() {
+        assertEquals(
+            "你好",
+            CloudApi.parseChatResponse(
+                CloudProtocol.OPENAI_CHAT,
+                """{"choices":[{"message":{"role":"assistant","content":"你好"}}]}""",
+            ),
+        )
+        assertEquals(
+            "来自 Responses",
+            CloudApi.parseChatResponse(
+                CloudProtocol.OPENAI_RESPONSES,
+                """{"output":[{"type":"message","content":[{"type":"output_text","text":"来自 Responses"}]}]}""",
+            ),
+        )
+        assertEquals(
+            "来自 Claude",
+            CloudApi.parseChatResponse(
+                CloudProtocol.ANTHROPIC_MESSAGES,
+                """{"content":[{"type":"text","text":"来自 Claude"}]}""",
+            ),
+        )
+        assertEquals(
+            "来自 Gemini",
+            CloudApi.parseChatResponse(
+                CloudProtocol.GEMINI,
+                """{"candidates":[{"content":{"parts":[{"text":"来自 Gemini"}]}}]}""",
+            ),
+        )
+    }
+
+    @Test
+    fun httpErrorsHideApiKeys() {
+        val message = CloudApi.httpErrorMessage(
+            401,
+            """{"error":{"message":"bad key sk-super-secret"}}""",
+            "sk-super-secret",
+        )
+        assertTrue(message.contains("API Key 无效"))
+        assertFalse(message, message.contains("sk-super-secret"))
+        assertTrue(message.contains("••••"))
+    }
+
+    @Test
+    fun http200ErrorEnvelopeIsTreatedAsFailure() = runBlocking {
+        val failure = runCatching {
+            CloudApi.parseChatResponse(
+                CloudProtocol.OPENAI_CHAT,
+                """{"code":401,"msg":"令牌已过期或验证不正确","success":false}""",
+                "sk-secret",
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is CloudApiException)
+        assertTrue(failure!!.message!!.contains("令牌已过期"))
+        assertFalse(failure.message!!.contains("sk-secret"))
+
+        oneShotServer(
+            status = 200,
+            body = """{"code":401,"msg":"令牌已过期或验证不正确","success":false}""",
+            captured = AtomicReference(""),
+        ) { baseUrl ->
+            val result = CloudApi.validate(endpoint(baseUrl = "$baseUrl/v1"))
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull()?.message!!.contains("令牌已过期"))
+        }
+    }
+
+    @Test
+    fun openRouterValidationUsesAuthenticatedKeyEndpoint() {
+        val request = CloudApi.buildValidationRequest(
+            endpoint(CloudProvider.OPENROUTER, "https://openrouter.ai/api/v1", key = "sk-or-test"),
+        )
+        assertEquals("https://openrouter.ai/api/v1/key", request.url)
+        assertEquals("Bearer sk-or-test", request.headers["Authorization"])
+    }
+
+    @Test
+    fun validateAndChatUseTheConfiguredHttpEndpoint() = runBlocking {
+        val captured = AtomicReference("")
+        oneShotServer(
+            status = 200,
+            body = """{"object":"list","data":[{"id":"demo-model"}]}""",
+            captured = captured,
+        ) { baseUrl ->
+            val result = CloudApi.validate(endpoint(baseUrl = "$baseUrl/v1"))
+            assertTrue(result.isSuccess)
+        }
+        val validateRequest = captured.get()
+        assertTrue(validateRequest.startsWith("GET /v1/models HTTP/1.1"))
+        assertTrue(validateRequest.contains("Authorization: Bearer sk-test"))
+
+        val chatCaptured = AtomicReference("")
+        oneShotServer(
+            status = 200,
+            body = """{"choices":[{"message":{"role":"assistant","content":"来自本机测试服务器的回答"}}]}""",
+            captured = chatCaptured,
+        ) { baseUrl ->
+            val reply = CloudApi.chat(
+                endpoint(baseUrl = "$baseUrl/v1"),
+                listOf(ChatMessage(1, ChatRole.USER, "你好")),
+            )
+            assertEquals("来自本机测试服务器的回答", reply)
+        }
+        val chatRequest = chatCaptured.get()
+        assertTrue(chatRequest.startsWith("POST /v1/chat/completions HTTP/1.1"))
+        assertTrue(chatRequest.contains("Authorization: Bearer sk-test"))
+        assertTrue(chatRequest.contains("\"model\":\"demo-model\""))
+        assertTrue(chatRequest.contains("\"role\":\"system\""))
+        assertTrue(chatRequest.contains("\"content\":\"你好\""))
+    }
+
+    @Test
+    fun chatErrorRedactsKeyFromServerMessage() = runBlocking {
+        val secret = "sk-super-secret"
+        oneShotServer(
+            status = 401,
+            body = """{"error":{"message":"bad key $secret"}}""",
+            captured = AtomicReference(""),
+        ) { baseUrl ->
+            val failure = runCatching {
+                CloudApi.chat(
+                    endpoint(baseUrl = "$baseUrl/v1", key = secret),
+                    listOf(ChatMessage(1, ChatRole.USER, "hello")),
+                )
+            }.exceptionOrNull()
+            assertNotNull(failure)
+            assertTrue(failure is CloudApiException)
+            assertTrue(failure!!.message!!.contains("API Key 无效"))
+            assertFalse(failure.message!!.contains(secret))
+        }
+    }
+
+    private suspend fun oneShotServer(
+        status: Int,
+        body: String,
+        captured: AtomicReference<String>,
+        block: suspend (baseUrl: String) -> Unit,
+    ) {
+        val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val responder = thread(start = true, isDaemon = true, name = "test-cloud-endpoint") {
+            try {
+                server.accept().use { socket ->
+                    val input = socket.getInputStream()
+                    val header = ByteArrayOutputStream()
+                    var matched = 0
+                    while (true) {
+                        val b = input.read()
+                        if (b < 0) break
+                        header.write(b)
+                        matched = when {
+                            b == '\r'.code && (matched == 0 || matched == 2) -> matched + 1
+                            b == '\n'.code && (matched == 1 || matched == 3) -> matched + 1
+                            b == '\r'.code -> 1
+                            else -> 0
+                        }
+                        if (matched == 4) break
+                    }
+                    val headerText = header.toString(Charsets.UTF_8.name())
+                    val length = Regex("(?i)\\bcontent-length:\\s*(\\d+)")
+                        .find(headerText)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    val requestBody = if (length > 0) input.readNBytes(length) else ByteArray(0)
+                    captured.set(headerText + "\r\n" + String(requestBody, Charsets.UTF_8))
+                    val reason = if (status == 200) "OK" else if (status == 401) "Unauthorized" else "Error"
+                    val payload = body.toByteArray(Charsets.UTF_8)
+                    val out = socket.getOutputStream()
+                    out.write(
+                        ("HTTP/1.1 $status $reason\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${payload.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8),
+                    )
+                    out.write(payload)
+                    out.flush()
+                }
+            } catch (_: Exception) {
+            }
+        }
+        try {
+            block("http://127.0.0.1:${server.localPort}")
+        } finally {
+            runCatching { server.close() }
+            responder.join(3_000)
+        }
+    }
+}

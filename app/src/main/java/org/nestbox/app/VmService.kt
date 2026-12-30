@@ -347,7 +347,7 @@ open class VmService : Service() {
             else -> jobTitle ?: getString(R.string.app_name)
         }
         val home = PendingIntent.getActivity(
-            this, 10 * slot + 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+            this, 10 * slot + 2, Intent(this, org.nestbox.app.pilot.PilotActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         val b = Notification.Builder(this, CHANNEL)
             .setContentTitle(title)

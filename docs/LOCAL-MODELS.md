@@ -86,10 +86,27 @@ sends one short text prompt with a 160-token output cap, and closes the native
 engine afterwards. The prompt and output stay on the device.
 
 Only the text path is exposed so far. Image/audio input, tool calling, GPU/NPU
-backends and connection to the chat/task executor are not implemented. The
+backends and connection to the automatic phone-task executor are not implemented. The
 first load can take tens of seconds and needs several GB of free RAM. If the
 process is killed or the screen is left during generation, the trial is
 cancelled and the engine is released.
+
+## Local chat and deletion
+
+Installed local models can be selected in the chat composer. `LocalChat.kt`
+loads the `.litertlm` file with the same official CPU runtime, sends a compact
+text transcript (up to 48,000 characters, with each text attachment clipped to
+12,000 characters) and limits the reply to 512 tokens. The engine is released
+after each reply, so the next message reloads the model. Images are rejected
+for local chat with a message asking for a cloud vision model; text
+attachments and ordinary messages work.
+
+The installed-model row has a trash button with a confirmation dialog.
+Deleting removes the app-private model file and returns ~GB of storage; the
+model reappears under **可下载到手机**. If the deleted model was the default,
+NestPilot falls back to another installed local model, then to a configured
+cloud endpoint. Deleting the last installed local model also turns off the
+local-only switch so the app does not remain stuck without a usable model.
 
 The model weights remain governed by their own upstream licences. NestPilot's
 GPL-3.0-or-later licence applies to NestPilot's source, not to the downloaded
@@ -111,6 +128,12 @@ Checked on the Samsung SM-F926N test device on 2026-12-30:
   `我是一个大型语言模型，由 Google DeepMind 开发。` in about 12 seconds
   (load plus generation). The app process RSS dropped from about 772 MB
   during loading to about 197 MB after the engine was released.
+- Local chat sent an English prompt to the same installed Gemma 4 E2B model
+  and showed the real Chinese reply `我是一个乐于助人的AI助手，致力于为您提供信息和帮助。`.
+- The temporary Qwen2.5 1.5B model was downloaded through the app for a
+  deletion test, then removed with the trash button; the file disappeared and
+  the installed count went from 3 back to 2. The pre-existing Gemma 4 E2B and
+  DeepSeek local models were kept.
 - Only Gemma 4 E2B, the CPU backend and text input were exercised on the
   device in this check. The other catalogue entries and the GPU/NPU backends
   have not yet been run on this device.

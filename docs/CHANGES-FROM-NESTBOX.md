@@ -29,13 +29,14 @@ activities/services in `app` (`VmService*`, `DisplayActivity`,
 | --- | --- |
 | `app/build.gradle.kts` | `applicationId` is `org.nestpilot.app` (namespace stays `org.nestbox.app`); `versionCode` 1000, `versionName` `0.1.0-alpha.1`. The legacy `kotlinOptions` block was migrated to `compilerOptions` for Kotlin 2.4.0, and the official `com.google.ai.edge.litertlm:litertlm-android:0.21.0` runtime was added for local models. |
 | `gradle/libs.versions.toml` | Kotlin plugin version raised from 2.2.20 to 2.4.0, required by the LiteRT-LM Kotlin metadata. |
-| `app/src/main/AndroidManifest.xml` | Added `.pilot.PilotActivity` as the MAIN/LAUNCHER activity with `adjustResize`; `MainActivity` no longer has a launcher filter and is not exported. It remains an in-app compatibility screen. |
+| `app/src/main/AndroidManifest.xml` | Added `.pilot.PilotActivity` as the MAIN/LAUNCHER activity with `adjustResize`; `MainActivity` no longer has a launcher filter and is not exported. It remains in the source for compatibility. `usesCleartextTraffic="true"` lets explicitly configured custom HTTP endpoints work; built-in providers and connection checks still require HTTPS. |
 | `app/src/main/res/values/strings.xml`, `values-zh/strings.xml` | `app_name` is `NestPilot`. |
 | `app/src/main/res/drawable/ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml` | Replaced the Nestbox launcher icon with the NestPilot mark (two overlapping virtual-phone windows). |
 | `app/src/main/java/org/nestbox/app/Updates.kt` | `REPO` now points at `tuke-code/nestpilot` so the inherited update check does not offer upstream Nestbox APKs as NestPilot updates. `ROM_REPO`/`ROM_URL` stay on `BrainCluster/nestbox`, so official ROM downloads keep working until NestPilot publishes its own releases. |
 | `app/src/main/java/org/nestbox/app/RomCatalog.kt` | ROM download URLs use `Updates.ROM_REPO` (the upstream release page), keeping them separate from the project's own app-update repository. |
 | `app/src/test/java/org/nestbox/app/UpdatesTest.kt` | The update-check test now expects the NestPilot repository URL used by `Updates.REPO`; ROM URL tests continue to expect the upstream BrainCluster/nestbox release page. |
-| `app/src/main/java/org/nestbox/app/DisplayActivity.kt` | `showHome()` returns to `PilotActivity` instead of the legacy `MainActivity`, so “back to home” from a virtual phone's display lands in the NestPilot UI. The legacy manager remains reachable from the drawer. |
+| `app/src/main/java/org/nestbox/app/DisplayActivity.kt` | `showHome()` returns to `PilotActivity` instead of the legacy `MainActivity`, so “back to home” from a virtual phone's display lands in the NestPilot UI. |
+| `app/src/main/java/org/nestbox/app/VmService.kt` | Notification fallback home intent points at `PilotActivity` rather than `MainActivity`. The legacy manager UI is no longer linked from the drawer. |
 | `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Removed the upstream release/CI workflows for this first preview. The upstream release pipeline is specific to Nestbox's signing and release process; NestPilot will add its own CI. |
 | `README.md` | Replaced with the NestPilot README; the upstream README was renamed to `README.nestbox.md`. |
 
@@ -47,22 +48,33 @@ say they are part of the separate NestPilot project based on Nestbox.
 | File | Purpose |
 | --- | --- |
 | `app/src/main/java/org/nestbox/app/pilot/PilotActivity.kt` | New launcher activity; edge-to-edge light system bars; binds the inherited `VmClient`. |
-| `PilotRoot.kt` | In-memory navigation, runtime state bridge (`VmClient`, `Library`), model state, drawer, first-run flag, VM picker, and the local-model trial route. |
+| `PilotRoot.kt` | In-memory navigation, runtime state bridge (`VmClient`, `Library`), model state, drawer, first-run flag, VM picker, provider picker/config routes and local-model trial route. The legacy manager drawer entry was removed. |
 | `PilotTheme.kt` | NestPilot light palette and typography. |
 | `PilotIcons.kt` | Line icon set used by the new screens (generated from the design's SVG paths). |
-| `PilotData.kt` | App state: real local-model download manager (mirror fallback, Range resume, SHA-256 verification, persistent files/default), cloud endpoints, defaults and demo messages. |
+| `PilotData.kt` | App state: real local-model download manager (mirror fallback, Range resume, SHA-256 verification, persistent files/default/deletion), encrypted persistent cloud endpoints, real chat send/clear flow, local/cloud default selection. |
 | `LocalModelCatalog.kt` | Public Hugging Face LiteRT-LM model catalogue with pinned revisions, file sizes, SHA-256 digests and licences. |
 | `LocalLiteRtRunner.kt` | Official LiteRT-LM CPU trial runner for installed `.litertlm` files; single short text prompt, native engine released afterwards. |
+| `LocalChat.kt` | Multi-turn text chat for an installed local model through LiteRT-LM CPU; compact transcript, 512-token output cap, engine released after each reply. |
 | `PilotLocalModelRun.kt` | New on-device trial screen reachable from an installed model's play button. |
+| `ChatModels.kt` | In-memory chat message and attachment records. |
+| `ChatAttachments.kt` | Camera-bitmap and picked-URI import; image orientation/scaling to JPEG and UTF-8 text-file reading; attachment cleanup. |
+| `CloudProviders.kt` | Eleven built-in provider presets plus three custom protocols, default API bases, key-page links, protocols and endpoint validity helpers. |
+| `CloudStore.kt` | Android Keystore AES-256-GCM secret cipher, endpoint JSON codec and encrypted SharedPreferences store. |
+| `CloudApi.kt` | Direct HTTP clients for OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Gemini generateContent; model-list connection checks, image/text attachments, response parsing, error redaction. |
+| `PilotCloudScreens.kt` | Cloud model list with visible delete, provider picker, per-provider configuration form and confirm dialogs. |
+| `PilotChatHome.kt` | Real chat home: welcome/thread states, model picker sheet, attachment picker sheet (camera/album/file), composer model chip, draft previews and message rendering. |
 | `PilotComponents.kt` | Shared cards, pills, inputs, switches, progress bars and brand mark. |
-| `PilotChatScreens.kt` | Chat home and the task-running preview, including mid-task instructions and the stop overlay. |
+| `PilotChatScreens.kt` | Shared home illustration/VM row helpers and the retained seeded task-preview screen (no longer launched by chat home). |
 | `PilotOnboarding.kt` | Skippable three-page onboarding and the preparation checklist. |
-| `PilotModelScreens.kt` | Local model page with real download/verify/error states and a trial entry, cloud endpoint list and add/edit cloud endpoint screen. |
+| `PilotModelScreens.kt` | Local model page with real download/verify/error states, installed-model delete confirmation and trial entry. Shared model cards/tabs/top bar are internal so the new cloud screens can use them. |
 | `OpenAiModelList.kt` | Real `GET {baseUrl}/models` client for OpenAI-compatible endpoints, JSON parsing and friendly error mapping. |
 | `PilotVmScreens.kt` | Real virtual-phone management (list/create/start/stop/open/delete) and ROM management (list/import/download/delete), plus the chat VM picker. |
 | `app/src/test/java/org/nestbox/app/pilot/OpenAiModelListTest.kt` | JVM tests for URL normalisation, JSON parsing and a one-shot local HTTP server verifying the Bearer header and error reporting. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalModelCatalogTest.kt` | JVM tests for catalogue uniqueness, HTTPS pinned revisions, digest/size invariants and real-byte progress. |
+| `app/src/test/java/org/nestbox/app/pilot/CloudApiTest.kt` | Tests for provider presets/URL builders, all four protocol request bodies, image parts, response parsing, key redaction, and one-shot mock-HTTP connection/chat calls. |
+| `app/src/test/java/org/nestbox/app/pilot/CloudEndpointCodecTest.kt` | Tests for encrypted endpoint JSON round-trip, skipping undecryptable records, and HTTPS/HTTP validity rules. |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
+| `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
 | `licenses/Apache-2.0.txt` | Apache-2.0 licence text for the bundled LiteRT-LM runtime and public Gemma 4/Qwen2.5 models. |
 
 ## Behaviour of the new UI
@@ -95,14 +107,31 @@ the drawer replays the onboarding.
   its own data directory and therefore starts empty; ROMs and virtual phones
   from an existing Nestbox installation are not copied.
 
-### Chat and task preview
+### Chat, models and attachments
 
-- The chat target chip lists real virtual phones. When the selected VM is
-  stopped, sending a task calls `VmClient.start` first. “自己操作” opens the
-  real display, starting the VM first when needed.
-- **The task thread itself is still demonstration data.** The progress card,
-  sentences, paused/stopped states and assistant replies are seeded in the
-  UI; no AI model is invoked and no taps are performed inside the guest yet.
+- The chat home is now a real conversation surface. Its composer shows the
+  current model chip and a **+** action. Sending text (or attachments) calls the
+  selected installed local model through `LocalChat` or the configured cloud
+  endpoint through `CloudApi`. User and assistant turns appear as thread
+  bubbles; failed turns show the provider's redacted error.
+- The model picker sheet lists installed local models and configured cloud
+  endpoints. Choosing one updates the persisted default model; cloud items are
+  disabled while “只用本地模型” is on. The target-VM chip and “自己操作” remain
+  available, but sending a chat message no longer starts a virtual phone or
+  opens the seeded task preview.
+- **+** opens 拍照 / 相册 / 文件. Images from the camera or picker are decoded
+  with EXIF orientation, reduced to at most 1280 px, JPEG-compressed and kept
+  in private `files/chat_attachments`; text files up to 256 KiB are read as
+  UTF-8. Up to four attachments can be added and removed before sending.
+- Cloud messages include image parts for OpenAI Chat, OpenAI Responses,
+  Anthropic Messages and Gemini; text-file content is appended as an
+  attachment block. Local chat rejects image attachments with an explanatory
+  toast and accepts text files/ordinary text.
+- Chat messages, draft state and attachments are in memory for the current
+  process only. Attachment files are cleared at the next app startup.
+- The seeded `PilotTaskScreen` demo remains in the source (progress card,
+  mini phone, pause/stop, mid-task instructions) but no longer has a route
+  from the chat home.
 
 ### Models
 
@@ -114,43 +143,70 @@ the drawer replays the onboarding.
 - A file becomes an installed model only after its size and SHA-256 digest
   match the catalogue. Installed files, the selected local default, the
   Wi-Fi-only setting and the local-only setting persist across restarts.
+- Installed local models have a visible trash action with confirmation. The
+  file is deleted and the row returns to **可下载到手机**; default selection
+  falls back to another local model, then to a cloud endpoint. Deleting the
+  last local model disables local-only mode.
 - The local-only switch cannot be enabled before at least one local model is
   installed. The UI explains why if the user tries.
 - The **试运行** button opens `PilotLocalModelRun` and uses the unmodified
   official LiteRT-LM 0.21.0 Android runtime on the CPU backend to send one
   short text prompt and show the returned text. The trial screen is separate
-  from chat/task execution, reloads the model per run, and closes the engine
-  after generation or cancellation.
-- Cloud endpoints added through the “+” screen are real:
-  `OpenAiModelList.fetch` calls the user's base URL + `/models` with its API
-  key, and the returned IDs populate an inline searchable selector. Saving
-  re-fetches the list, verifies the chosen model is still present, and stores
-  the endpoint in memory.
-- API keys are held in memory only. They are not written to disk or logs.
-- Capability probing for tool calling / image understanding is not
-  implemented; the UI says so on the configuration screen.
-- Anthropic and Gemini template rows remain placeholders ("即将支持").
+  from chat, reloads the model per run, and closes the engine after generation
+  or cancellation.
+- Local chat uses the same runtime in `LocalChat.complete`: it sends a compact
+  transcript of the session text, caps output at 512 tokens, rejects image
+  attachments, releases the engine after each reply, and clips text
+  attachments/transcripts (12k/48k characters).
+- Cloud endpoint configuration is real. The cloud list is stored encrypted in
+  `pilot_cloud_endpoints`; its “+” opens a provider picker (DeepSeek, Qwen,
+  Kimi, GLM, Doubao, SiliconFlow, OpenAI, Anthropic, Gemini, OpenRouter, xAI
+  and three custom protocol types). Each provider form has API Key, model
+  name, optional display name, advanced base URL and a “连接” action; the key
+  page link opens the provider's site.
+- **连接** calls the format-appropriate model-list endpoint (`GET /models`,
+  `/v1/models` for Anthropic, `/v1beta/models?key=` for Gemini). A JSON 2xx
+  response marks the endpoint connected and saves it. On failure the error is
+  shown and “仅保存，不测试连接” saves it as **已保存** instead. Built-in
+  providers require HTTPS; custom providers may use HTTP with a cleartext
+  warning.
+- Endpoint cards and the edit form expose delete with confirmation. Deleting
+  a default endpoint falls back to an installed local model if possible,
+  otherwise to another cloud endpoint or no default.
+- API keys are encrypted at rest with Android Keystore AES-256-GCM and stored
+  only as ciphertext plus IV. They are held in plaintext only in memory for
+  requests, never written to logs, and redacted from server error details.
+  Endpoint metadata, selected default and keys persist across restarts.
 
 ## Known limitations of the preview
 
-- No real assistant task execution, and no model call for acting on the
-  virtual phone yet. The local-model trial is a separate text smoke test, not
-  the chat/task executor.
+- No automatic phone-task execution: models answer text only, and the seeded
+  `PilotTaskScreen` preview is no longer reachable from chat. No tool calls or
+  guest taps are performed.
 - Local downloads are in-process (no WorkManager/foreground service), so a
   download pauses if the app process is killed and resumes from its `.part`
-  file when restarted. The trial uses only the CPU backend and text input;
-  image/audio input, tool calling and tool/vision capability probing are not
-  exposed yet.
-- Local model files/default/Wi-Fi/local-only settings persist; cloud
-  endpoints, cloud API keys, tasks and onboarding checklist state remain in
-  memory only (the onboarding-seen flag and upstream settings use
-  preferences).
-- No encrypted API-key persistence yet.
-- Signed official ROM downloads/imports are supported in the new UI; the
-  unsigned-ROM confirmation flow exists only in the inherited manager.
+  file when restarted. Local chat/trial use only the CPU backend and text
+  input; local image/audio input, tool calling and GPU/NPU backends are not
+  exposed.
+- Chat history, pending requests and draft attachments are memory-only and
+  disappear on process death; copied attachment images are cleared on the
+  next start. Cloud endpoints/keys, default model, local model files,
+  Wi-Fi-only and local-only settings persist.
+- Built-in cloud providers were validated by protocol/unit tests and a
+  mock-HTTP endpoint on-device; no live third-party account was used during
+  development. Users should test a real key with each provider. Tool-calling
+  and vision capability detection is not implemented; a provider's model may
+  reject image parts.
+- Custom endpoints may use HTTP only with an explicit warning in the form;
+  “仅保存” endpoints are not verified until used. Keys are in memory while
+  the app process runs.
+- Signed official ROM downloads/imports and installed-ROM deletion are
+  supported in the new UI; the unsigned-ROM confirmation flow exists only in
+  the inherited manager.
 - When a ROM import is unsigned, the new ROM screen reports the job's pending
   confirmation state but does not offer a “continue unsigned” button yet.
-- The inherited Nestbox manager is available through “Nestbox 兼容管理” in
-  the drawer; its own “Check for updates” now checks this repository. There
-  are no NestPilot releases yet, so that check may report nothing to update;
-  use the new ROM management for official ROM downloads.
+- The legacy Nestbox manager source remains, but its drawer entry was removed
+  and its launcher filter is gone. Display and VM notification home actions
+  route to `PilotActivity`. The inherited update check points at this
+  repository and there are no NestPilot releases yet; use the new ROM
+  management for official ROM downloads.

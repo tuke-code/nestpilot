@@ -62,13 +62,13 @@ private val onboardingSlides = listOf(
     OnboardingSlide(
         title = "先准备一台\n虚拟手机",
         body = "用 Nestbox ROM 创建虚拟手机，再启动它。不同 Android 版本可以并存，最多同时运行 3 台。",
-        bullets = listOf("管理 ROM：导入文件或下载官方 ROM", "创建、启动、停止、删除虚拟机", "对话时选目标，没启动会提示启动"),
+        bullets = listOf("管理 ROM：导入文件或下载官方 ROM", "创建、启动、停止、删除虚拟机", "对话页可选目标，「自己操作」可启动并打开"),
         art = 1,
     ),
     OnboardingSlide(
         title = "选一个模型，\n然后开始",
-        body = "本地模型直接下载到手机，离线可用；也可以接入自己的云端 API Key，自动获取模型列表。",
-        bullets = listOf("新任务的默认模型可以随时更换", "只用本地模型，不静默上传", "保存时确认连接与所选模型可用"),
+        body = "本地模型直接下载到手机，离线可用；也可以接入自己的云端 API Key，选择服务商并填写模型名。",
+        bullets = listOf("新任务的默认模型可以随时更换", "只用本地模型，不静默上传", "连接时检查端点和 API Key"),
         art = 2,
     ),
 )
@@ -360,7 +360,7 @@ private fun ModelChoiceArt() {
             icon = PilotIcons.Cloud,
             title = "云端模型",
             detail = "自备 API Key",
-            foot = "自动获取模型",
+            foot = "多家服务商",
             tint = Color(0xFF4F6A82),
         )
     }
@@ -462,7 +462,7 @@ fun PilotSetupScreen(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "先启动一台虚拟手机，再确认模型；之后就能在对话里让它替你操作了。",
+                "先准备一台虚拟手机，再确认模型；之后就可以在对话里使用模型，虚拟手机可以自己操作。",
                 style = PilotType.Body.copy(color = Color(0xFF50685D)),
             )
             Spacer(Modifier.height(18.dp))

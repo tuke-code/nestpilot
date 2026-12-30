@@ -3,11 +3,10 @@
 //
 // NestPilot is based on Nestbox by BrainCluster and contributors.
 //
-// Local-model downloads are real: single .litertlm files are fetched from the
-// public model sources documented in docs/LOCAL-MODELS.md, verified by SHA-256
-// and stored in the app's private files directory. Chat messages, task
-// progress and cloud demo endpoints are still UI-preview data. API keys entered
-// in the cloud-model form are kept in memory only.
+// Local-model downloads fetch verified .litertlm files from the public model
+// sources documented in docs/LOCAL-MODELS.md. Cloud endpoints are persisted
+// with API keys encrypted by Android Keystore (see CloudStore.kt). Chat thread
+// data and the legacy task preview remain in-memory UI state.
 package org.nestbox.app.pilot
 
 import android.content.Context
@@ -38,31 +37,13 @@ import java.net.URL
 import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLException
 import kotlin.math.ceil
 import kotlin.math.min
 
 const val PILOT_VERSION = "0.1.0-alpha.1"
-
-enum class CloudProviderType(val title: String, val family: String, val supported: Boolean) {
-    OPENAI_COMPATIBLE("OpenAI 兼容端点", "OpenAI 兼容", true),
-    ANTHROPIC("Anthropic", "Claude 系列", false),
-    GEMINI("Gemini", "Google AI", false),
-}
-
-enum class EndpointStatus { DEMO, CONNECTED, FAILED }
-
-data class CloudEndpoint(
-    val id: String,
-    val name: String,
-    val type: CloudProviderType,
-    val baseUrl: String,
-    val apiKey: String,
-    val modelId: String,
-    val status: EndpointStatus,
-    val isDemo: Boolean = false,
-)
 
 sealed interface DefaultModel {
     data class Local(val id: String) : DefaultModel
@@ -97,14 +78,17 @@ fun formatDuration(seconds: Int): String {
  *
  * Local model files, downloads, pause/resume and SHA-256 verification are real
  * and persisted under the app's private `files/models` directory. Cloud
- * endpoints and the conversation/task data are still in-memory demo state.
+ * endpoints/keys are encrypted and persisted. Conversation and demo-task state
+ * are in memory.
  */
 @Stable
 class PilotAppState(context: Context) {
     private val appContext = context.applicationContext
     private val modelPrefs = appContext.getSharedPreferences("pilot_model_prefs", Context.MODE_PRIVATE)
+    private val cloudStore = CloudEndpointStore(appContext)
     private val modelsDir = File(appContext.filesDir, "models").apply { mkdirs() }
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val chatScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val downloadJobs = ConcurrentHashMap<String, Job>()
     private val downloadConnections = ConcurrentHashMap<String, HttpURLConnection>()
 
@@ -114,38 +98,19 @@ class PilotAppState(context: Context) {
 
     var localOnly by mutableStateOf(modelPrefs.getBoolean(KEY_LOCAL_ONLY, false))
     var wifiOnly by mutableStateOf(modelPrefs.getBoolean(KEY_WIFI_ONLY, true))
+    val cloudEndpoints = mutableStateListOf<CloudEndpoint>().apply { addAll(cloudStore.load()) }
     var defaultModel by mutableStateOf<DefaultModel>(restoredDefault())
     var totalStorageGb by mutableStateOf(0.0)
         private set
     var freeStorageGb by mutableStateOf(0.0)
         private set
-
-    val cloudEndpoints = mutableStateListOf(
-        CloudEndpoint(
-            id = "demo-relay-a",
-            name = "中转 A · 主力",
-            type = CloudProviderType.OPENAI_COMPATIBLE,
-            baseUrl = "https://api.relay-a.example/v1",
-            apiKey = "sk-demo-relay-a-7K2",
-            modelId = "vision-instruct-1",
-            status = EndpointStatus.DEMO,
-            isDemo = true,
-        ),
-        CloudEndpoint(
-            id = "demo-relay-b",
-            name = "中转 B · 备用",
-            type = CloudProviderType.OPENAI_COMPATIBLE,
-            baseUrl = "https://api.relay-b.example/v1",
-            apiKey = "sk-demo-relay-b-3P9",
-            modelId = "vision-instruct-1",
-            status = EndpointStatus.DEMO,
-            isDemo = true,
-        ),
-    )
-
-    private var nextEndpointNumber = 10L
+    val chatMessages = mutableStateListOf<ChatMessage>()
+    var chatSending by mutableStateOf(false)
+        private set
+    private var nextChatMessageId = 1L
 
     init {
+        ChatAttachments.clearAll(appContext)
         refreshStorage()
     }
 
@@ -168,7 +133,7 @@ class PilotAppState(context: Context) {
         is DefaultModel.Cloud -> current.id == id
     }
 
-    fun newEndpointId(): String = "ep-${nextEndpointNumber++}"
+    fun newEndpointId(): String = "cloud-${UUID.randomUUID()}"
 
     // -----------------------------------------------------------------------
     // Local models: catalog, real downloads, verification and persistence
@@ -192,9 +157,21 @@ class PilotAppState(context: Context) {
     }
 
     private fun restoredDefault(): DefaultModel {
-        val saved = modelPrefs.getString(KEY_DEFAULT_LOCAL, null)
-        val model = installedModels.firstOrNull { it.id == saved } ?: installedModels.firstOrNull()
-        return if (model != null) DefaultModel.Local(model.id) else DefaultModel.Local("")
+        val kind = modelPrefs.getString(KEY_DEFAULT_KIND, null)
+        val id = modelPrefs.getString(KEY_DEFAULT_ID, null)
+        if (kind == DEFAULT_KIND_CLOUD && !localOnly) {
+            endpoint(id)?.let { return DefaultModel.Cloud(it.id) }
+        }
+        if (kind == DEFAULT_KIND_LOCAL && !id.isNullOrBlank()) {
+            localModel(id)?.takeIf { it.status == LocalModelStatus.INSTALLED }
+                ?.let { return DefaultModel.Local(it.id) }
+        }
+        // Migration from the previous preview, which only stored a local id.
+        val legacy = modelPrefs.getString(KEY_DEFAULT_LOCAL, null)
+        val local = installedModels.firstOrNull { it.id == legacy } ?: installedModels.firstOrNull()
+        if (local != null) return DefaultModel.Local(local.id)
+        if (!localOnly) cloudEndpoints.firstOrNull()?.let { return DefaultModel.Cloud(it.id) }
+        return DefaultModel.Local("")
     }
 
     private fun refreshStorage() {
@@ -539,8 +516,73 @@ class PilotAppState(context: Context) {
         digest.digest().joinToString("") { String.format(Locale.US, "%02x", it) }
     }
 
+    /**
+     * Removes an installed local model and its file. Downloads in progress
+     * must be finished or paused by the UI; installed rows are the ones that
+     * expose delete. If needed, the default falls back to another local model,
+     * then to a configured cloud endpoint.
+     */
+    fun deleteLocalModel(id: String): Boolean {
+        val index = localModels.indexOfFirst { it.id == id }
+        if (index < 0) return false
+        val model = localModels[index]
+        if (model.status != LocalModelStatus.INSTALLED) return false
+        val file = modelFile(model.source)
+        if (file.exists() && !file.delete()) return false
+        val part = partFile(model.source)
+        if (part.exists()) part.delete()
+        val wasDefault = (defaultModel as? DefaultModel.Local)?.id == id
+        localModels[index] = model.copy(
+            status = LocalModelStatus.AVAILABLE,
+            bytesDownloaded = 0L,
+            bytesPerSecond = 0L,
+            verifying = false,
+            error = null,
+        )
+        if (installedModels.isEmpty() && localOnly) {
+            localOnly = false
+            modelPrefs.edit().putBoolean(KEY_LOCAL_ONLY, false).apply()
+        }
+        if (wasDefault) {
+            val nextLocal = installedModels.firstOrNull()
+            if (nextLocal != null) {
+                defaultModel = DefaultModel.Local(nextLocal.id)
+                persistDefaultLocal(nextLocal.id)
+            } else {
+                val nextCloud = cloudEndpoints.firstOrNull()?.takeIf { !localOnly }
+                if (nextCloud != null) {
+                    defaultModel = DefaultModel.Cloud(nextCloud.id)
+                    persistDefaultCloud(nextCloud.id)
+                } else {
+                    defaultModel = DefaultModel.Local("")
+                    clearDefaultPreference()
+                }
+            }
+        }
+        refreshStorage()
+        return true
+    }
+
     private fun persistDefaultLocal(id: String) {
-        modelPrefs.edit().putString(KEY_DEFAULT_LOCAL, id).apply()
+        modelPrefs.edit()
+            .putString(KEY_DEFAULT_LOCAL, id)
+            .putString(KEY_DEFAULT_KIND, DEFAULT_KIND_LOCAL)
+            .putString(KEY_DEFAULT_ID, id)
+            .apply()
+    }
+
+    private fun persistDefaultCloud(id: String) {
+        modelPrefs.edit()
+            .putString(KEY_DEFAULT_KIND, DEFAULT_KIND_CLOUD)
+            .putString(KEY_DEFAULT_ID, id)
+            .apply()
+    }
+
+    private fun clearDefaultPreference() {
+        modelPrefs.edit()
+            .remove(KEY_DEFAULT_KIND)
+            .remove(KEY_DEFAULT_ID)
+            .apply()
     }
 
     fun setDefaultLocal(id: String) {
@@ -555,6 +597,7 @@ class PilotAppState(context: Context) {
         val target = endpoint(id) ?: return false
         if (localOnly) return false
         defaultModel = DefaultModel.Cloud(target.id)
+        persistDefaultCloud(target.id)
         return true
     }
 
@@ -572,26 +615,159 @@ class PilotAppState(context: Context) {
         return true
     }
 
+    // -----------------------------------------------------------------------
+    // Real chat: local LiteRT-LM or the selected cloud provider
+    // -----------------------------------------------------------------------
+
+    fun hasChatModel(): Boolean = defaultLocalModel() != null || defaultCloudEndpoint() != null
+
+    fun currentChatModelLabel(): String =
+        defaultLocalModel()?.name ?: defaultCloudEndpoint()?.name ?: "选择模型"
+
+    /**
+     * Adds the user turn and a pending assistant bubble, then performs the
+     * request off the main thread. Returns a user-facing error if the message
+     * cannot be started; returns null when it was accepted. Keeping the draft
+     * and attachments on the caller side lets the UI preserve them on failure.
+     */
+    fun sendChatMessage(text: String, attachments: List<ChatAttachment>): String? {
+        if (chatSending) return "上一条消息还在回复中，请稍候。"
+        val local = defaultLocalModel()
+        val cloud = defaultCloudEndpoint()
+        if (local == null && cloud == null) return "请先选择或配置一个模型。"
+        val content = text.trim()
+        if (content.isEmpty() && attachments.isEmpty()) return "请输入内容或添加附件。"
+        if (attachments.size > 4) return "一条消息最多添加 4 个附件。"
+        if (local != null) {
+            val hasImages = attachments.any { it.kind == ChatAttachmentKind.IMAGE } ||
+                chatMessages.any { message ->
+                    message.role == ChatRole.USER && message.attachments.any { it.kind == ChatAttachmentKind.IMAGE }
+                }
+            if (hasImages) {
+                return "当前本地模型只支持文本对话。请切换到云端视觉模型，或开始新对话。"
+            }
+        }
+        val userMessage = ChatMessage(
+            id = nextChatMessageId++,
+            role = ChatRole.USER,
+            text = content,
+            attachments = attachments.toList(),
+        )
+        val assistantId = nextChatMessageId++
+        chatMessages += userMessage
+        chatMessages += ChatMessage(
+            id = assistantId,
+            role = ChatRole.ASSISTANT,
+            text = "",
+            pending = true,
+        )
+        chatSending = true
+        val history = chatMessages.filter { it.id != assistantId && !it.pending }.toList()
+        chatScope.launch {
+            try {
+                val reply = when {
+                    local != null -> LocalChat.complete(appContext, local, history)
+                    cloud != null -> CloudApi.chat(cloud, history)
+                    else -> throw CloudApiException("请先选择或配置一个模型。")
+                }
+                updateChatMessage(assistantId) {
+                    it.copy(text = reply, pending = false, error = false)
+                }
+            } catch (ce: CancellationException) {
+                updateChatMessage(assistantId) {
+                    it.copy(text = "已停止生成。", pending = false, error = true)
+                }
+                chatSending = false
+                throw ce
+            } catch (t: Throwable) {
+                updateChatMessage(assistantId) {
+                    it.copy(text = chatErrorMessage(t), pending = false, error = true)
+                }
+            } finally {
+                chatSending = false
+            }
+        }
+        return null
+    }
+
+    fun clearChat(): Boolean {
+        if (chatSending) return false
+        chatMessages.forEach { message ->
+            message.attachments
+                .filter { it.kind == ChatAttachmentKind.IMAGE }
+                .forEach { attachment -> runCatching { File(attachment.path).delete() } }
+        }
+        chatMessages.clear()
+        return true
+    }
+
+    private fun updateChatMessage(id: Long, transform: (ChatMessage) -> ChatMessage) {
+        val index = chatMessages.indexOfFirst { it.id == id }
+        if (index >= 0) chatMessages[index] = transform(chatMessages[index])
+    }
+
+    private fun chatErrorMessage(error: Throwable): String = when (error) {
+        is CloudApiException, is LocalChatException ->
+            error.message?.takeIf { it.isNotBlank() } ?: "请求失败，请稍后重试。"
+        is OutOfMemoryError -> "内存不足，无法完成回复。请关闭其他应用或改用更小的模型。"
+        is UnsatisfiedLinkError -> "本地 LiteRT-LM 运行时未能加载。"
+        else -> "请求失败，请检查模型配置和网络后重试。"
+    }
+
     fun nameIsTaken(name: String, exceptId: String?): Boolean =
         cloudEndpoints.any { it.id != exceptId && it.name.equals(name.trim(), ignoreCase = true) }
 
-    fun saveEndpoint(endpoint: CloudEndpoint) {
-        val index = cloudEndpoints.indexOfFirst { it.id == endpoint.id }
-        if (index >= 0) cloudEndpoints[index] = endpoint else cloudEndpoints.add(endpoint)
+    /**
+     * Persists the endpoint list with its keys encrypted. Returns false when
+     * Android Keystore/storage refused the write, leaving memory unchanged.
+     */
+    fun saveEndpoint(endpoint: CloudEndpoint): Boolean {
+        val updated = cloudEndpoints.toMutableList()
+        val index = updated.indexOfFirst { it.id == endpoint.id }
+        if (index >= 0) updated[index] = endpoint else updated.add(endpoint)
+        if (!cloudStore.save(updated)) return false
+        cloudEndpoints.clear()
+        cloudEndpoints.addAll(updated)
+        if (defaultLocalModel() == null && defaultCloudEndpoint() == null && !localOnly) {
+            defaultModel = DefaultModel.Cloud(endpoint.id)
+            persistDefaultCloud(endpoint.id)
+        }
+        return true
     }
 
-    fun deleteEndpoint(id: String) {
-        cloudEndpoints.removeAll { it.id == id }
+    fun deleteEndpoint(id: String): Boolean {
+        val updated = cloudEndpoints.filterNot { it.id == id }
+        if (!cloudStore.save(updated)) return false
+        cloudEndpoints.clear()
+        cloudEndpoints.addAll(updated)
         if ((defaultModel as? DefaultModel.Cloud)?.id == id) {
             val local = installedModels.firstOrNull()
-            defaultModel = if (local != null) DefaultModel.Local(local.id) else DefaultModel.Local("")
-            if (local != null) persistDefaultLocal(local.id)
+            val nextCloud = cloudEndpoints.firstOrNull()?.takeIf { !localOnly }
+            when {
+                local != null -> {
+                    defaultModel = DefaultModel.Local(local.id)
+                    persistDefaultLocal(local.id)
+                }
+                nextCloud != null -> {
+                    defaultModel = DefaultModel.Cloud(nextCloud.id)
+                    persistDefaultCloud(nextCloud.id)
+                }
+                else -> {
+                    defaultModel = DefaultModel.Local("")
+                    clearDefaultPreference()
+                }
+            }
         }
+        return true
     }
 
     private companion object {
         const val KEY_DEFAULT_LOCAL = "default_local_model"
+        const val KEY_DEFAULT_KIND = "default_model_kind"
+        const val KEY_DEFAULT_ID = "default_model_id"
         const val KEY_LOCAL_ONLY = "local_only"
         const val KEY_WIFI_ONLY = "wifi_only"
+        const val DEFAULT_KIND_LOCAL = "local"
+        const val DEFAULT_KIND_CLOUD = "cloud"
     }
 }

@@ -6,29 +6,30 @@
 
 NestPilot is a **separate project** built on the [Nestbox](https://github.com/BrainCluster/nestbox) codebase. It is not a feature of Nestbox itself. The split and its licence/credit terms were discussed in [BrainCluster/nestbox#35](https://github.com/BrainCluster/nestbox/issues/35), where the Nestbox maintainer approved this separate project and asked for this credit line.
 
-NestPilot is an early **UI preview** (`0.1.0-alpha.1`). The assistant UI, virtual-phone/ROM management and model settings are being built here; the inherited Nestbox runtime remains the engine that creates, boots and displays virtual phones.
+NestPilot is an early **alpha** (`0.1.0-alpha.1`). The assistant UI, virtual-phone/ROM management, local/cloud model settings and real model chat are being built here; the inherited Nestbox runtime remains the engine that creates, boots and displays virtual phones.
 
 ## What is in this first preview
 
 - **First-run onboarding** — a short, skippable carousel (what NestPilot does → prepare a virtual phone → pick a model), followed by a preparation checklist before entering chat.
 - **Virtual phones** — a NestPilot screen wired to the real Nestbox runtime: list created virtual phones, create one from an installed ROM, start, stop, open its display, delete (when stopped), show which ones are running against the 3-slot limit, and show Nestbox job progress.
 - **ROM management** — list installed ROMs, import a `.nbrom` file from the phone, download official Nestbox ROMs from the upstream release page, delete installed ROMs, and show import/download progress.
-- **Chat home + task preview** — a single-column chat design. The target virtual phone can be picked in chat; sending a task starts a stopped virtual phone through Nestbox before showing the task preview. “Open myself” starts the phone if needed and opens the real Nestbox display.
+- **Real model chat** — the chat home shows an empty greeting and then a message thread. A model chip in the composer lets the user pick any installed local model or configured cloud endpoint; the selection is persisted as the default model. Messages are sent directly to that model and replies are shown in the thread. The target virtual phone can still be picked in chat, and “自己操作” starts a stopped phone and opens the real Nestbox display.
+- **Attachments** — the composer’s **+** opens a sheet with **拍照**, **相册** and **文件**. Camera images and picked image files are scaled to at most 1280 px and stored as JPEG in app-private storage; downloaded camera bitmaps come from the system camera. Text files (up to 256 KiB, UTF-8) are read into the current session. A message can carry up to four attachments; images are sent to cloud models with vision support, text files are embedded in the prompt, and the local model path accepts text only. Drafts can be removed before sending.
 - **Model settings** — local / cloud tabs:
-  - Local model page with a **real downloadable catalogue** of public Hugging Face LiteRT-LM models (Gemma 4 E2B/E4B, Qwen2.5 1.5B, DeepSeek-R1 Distill Qwen 1.5B), pinned revisions, byte progress, pause/resume, Wi-Fi-only toggle, storage display, persistent files and SHA-256 verification. Installed models get a **试运行** button that sends one short text prompt through Google's official LiteRT-LM CPU runtime and shows the reply locally.
-  - Cloud model page with multiple custom-named endpoints (e.g. “中转 A · 主力”, “中转 B · 备用”), masked keys, default selection and a local-only switch.
-  - Add/edit cloud endpoint page: custom name, base URL, API key, and an **automatically fetched, searchable model dropdown**. Filling the base URL and key calls the OpenAI-compatible `GET {baseUrl}/models` directly; there is no NestPilot server in between.
-- **Compatibility entry** — the original Nestbox manager is still inside the app under **Nestbox 兼容管理** in the drawer, so every existing Nestbox capability (settings, ROMs, etc.) stays reachable while the new UI is under construction.
+  - Local model page with a **real downloadable catalogue** of public Hugging Face LiteRT-LM models (Gemma 4 E2B/E4B, Qwen2.5 1.5B, DeepSeek-R1 Distill Qwen 1.5B), pinned revisions, byte progress, pause/resume, Wi-Fi-only toggle, storage display, persistent files and SHA-256 verification. Installed models get a **试运行** play action for a single CPU text prompt and a **删除** action with confirmation. Model files are real `.litertlm` files and are used by both chat and the trial screen.
+  - Cloud model page supporting the provider list requested for this preview: DeepSeek, Qwen, Kimi, GLM, Doubao, SiliconFlow, OpenAI, Anthropic, Gemini, OpenRouter and xAI, plus three custom protocol types (OpenAI-compatible, OpenAI Responses and Anthropic-compatible). A provider picker opens a per-provider form with API Key, model name, optional display name, advanced base URL and a “连接” action; keys and endpoint records persist encrypted. Visible delete controls exist on the list and in the edit form.
+  - Cloud chat supports OpenAI-compatible Chat Completions, OpenAI Responses, Anthropic Messages and Gemini native requests directly from the phone. The connection action checks the provider's model-list endpoint; if the check fails, **仅保存，不测试连接** is offered so endpoints without a usable `/models` route can still be configured. See [docs/CLOUD-PROVIDERS.md](docs/CLOUD-PROVIDERS.md).
+- **Hidden legacy manager** — the original Nestbox manager is no longer shown in the drawer. Its activities/source remain for compatibility and future reuse, but the normal NestPilot UI routes virtual-phone home actions and notifications back to `PilotActivity`.
 
 ## Not wired yet (important)
 
-This is a UI-first alpha, so several things are deliberately still mock data or incomplete:
+This is an early alpha, so several things are deliberately still incomplete:
 
-- **AI tasks are a preview.** The chat thread, progress card, mini virtual-phone window, pause/stop and mid-task instruction flow use seeded demo data. No model is called to operate the phone yet and no automatic UI actions are executed. The target-selection and start/stop/open parts are real.
-- **Local models are downloadable and can be tried on-device, but are not yet the assistant executor.** Files are fetched from public Hugging Face/LiteRT-LM sources (with a mirror fallback), checked against pinned SHA-256 digests and kept in app-private storage. The official LiteRT-LM runtime is included and runs a single short text prompt on the CPU backend; image/audio input, tool calling, GPU/NPU backends and chat/task integration are not wired yet. Downloads run only while the NestPilot process is alive (no WorkManager/foreground download service), and each trial reloads the model. Details and licences are in [docs/LOCAL-MODELS.md](docs/LOCAL-MODELS.md).
-- **Cloud endpoint key storage is in memory only.** Keys are not written to disk yet, so encrypted persistence still needs to be implemented before this is safe for daily use. Fetched model lists and the selected model are real network results, but tool-calling / vision capability probing is not implemented; “Save and test” currently re-checks the endpoint and that the selected model is in its model list.
-- Anthropic and Gemini template rows are visible but not configurable yet; current cloud configuration targets OpenAI-compatible endpoints. The upstream ROM download and import flows for unsigned ROMs are not exposed in the new UI (official signed ROMs only).
-- The legacy Nestbox manager is still present for compatibility and is reachable from the drawer. Its update check now points at this repository; it may show “no release” until NestPilot publishes its own releases.
+- **AI phone operation is still not wired.** The earlier seeded task-preview screen remains in the source as a future sandbox, but chat sending no longer launches it. A model reply is real text; no model tool calls or guest taps are executed yet. Target selection and manual VM start/stop/open remain real.
+- **Local model chat is CPU/text-only and reloads per reply.** Text chat and the trial screen use the official LiteRT-LM runtime on-device. Image attachments are rejected when the selected model is local (the state check explains that a cloud vision model is needed); text attachments and 48k-character transcripts are supported. Audio, tool calling and GPU/NPU backends are not wired.
+- **Chat history is in memory only.** Endpoints, encrypted keys, selected default, local model files and local-only/Wi-Fi-only settings persist, but messages and draft attachments disappear on process death; copied image files under `chat_attachments` are cleared at the next startup. Downloads run only while the NestPilot process is alive (no WorkManager/foreground-service download; paused `.part` files resume on restart).
+- **Cloud credentials are encrypted at rest, but no live provider account was used for verification.** Android Keystore AES-256-GCM protects keys; network tests in this repository use a local mock endpoint, and the built-in provider request shapes are covered by unit tests. Real keys should be exercised by the user before relying on a provider. Tool-calling and vision-capability probing are not implemented, and a provider without a usable model-list endpoint may need the “仅保存” fallback. Custom endpoints may use `http://` only with an explicit warning; built-in providers require HTTPS.
+- The new chat home no longer launches the old demo task screen, and the old **Nestbox 兼容管理** drawer item is hidden. The upstream unsigned-ROM confirmation flow exists only in the inherited manager, which is not exposed in the new UI (official signed ROMs only).
 
 See [docs/CHANGES-FROM-NESTBOX.md](docs/CHANGES-FROM-NESTBOX.md) for the exact list of modifications from upstream Nestbox.
 
@@ -43,10 +44,10 @@ python tools/nb.py build
 
 A plain `./gradlew :app:assembleDebug` is only a quick UI build: without the native runtime programs packaged by `tools/nb.py build`, virtual phones cannot start. Both commands assume the Android SDK/NDK and Rust toolchain are installed; on this machine the SDK is under `%LOCALAPPDATA%\Android\Sdk`.
 
-To run the unit tests for the cloud model-list client and the local-model catalogue:
+To run the unit tests (including the cloud protocol, mock-HTTP provider, encrypted-store codec, OpenAI model-list and local catalogue tests):
 
 ```powershell
-./gradlew :app:testDebugUnitTest --tests "org.nestbox.app.pilot.OpenAiModelListTest" --tests "org.nestbox.app.pilot.LocalModelCatalogTest"
+./gradlew :app:testDebugUnitTest
 ```
 
 The new application id is `org.nestpilot.app`, so a debug build can be installed alongside Nestbox (`org.nestbox.app`). Install the full APK on a connected test phone with:
@@ -60,12 +61,15 @@ A newly installed app starts with no virtual phones and no ROMs. Use **虚拟手
 
 ## Project status and contributing
 
-This is an early alpha. The most useful next steps are wiring a real task executor to an existing cloud or local model, encrypted API-key persistence, connecting the downloaded local models to the assistant loop, multimodal/tool-calling support, and capability tests for tool calling and vision. Issues and pull requests are welcome.
+This is an early alpha. The most useful next steps are wiring a real task executor to an existing cloud or local model, persisting chat history/attachments safely, streaming replies, local-image/tool-calling support, and live verification of the built-in cloud providers. Issues and pull requests are welcome.
 
 The local-model integration uses the unmodified Apache-2.0
 [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) runtime
 (`litertlm-android:0.21.0`) and public `litert-community` models. Sources,
 pinned revisions, checksums and licences are recorded in
 [docs/LOCAL-MODELS.md](docs/LOCAL-MODELS.md) and [CREDITS.md](CREDITS.md).
+
+Cloud provider protocols, endpoints, key storage and the request flow are documented in
+[docs/CLOUD-PROVIDERS.md](docs/CLOUD-PROVIDERS.md).
 
 New NestPilot code is licensed under **GPL-3.0-or-later**. Nestbox code and assets remain under their original licences; see [CREDITS.md](CREDITS.md) and [LICENSE](LICENSE). The upstream Nestbox README is kept verbatim in [README.nestbox.md](README.nestbox.md).

@@ -3,8 +3,8 @@
 //
 // NestPilot is based on Nestbox by BrainCluster and contributors.
 //
-// Chat home and the task-running demonstration. Task progress and messages
-// here are sample data for the first UI preview; they are not a live VM run.
+// Shared home decorations and the task-running demonstration. Task progress
+// and messages in the demonstration are sample data; they are not a live VM run.
 package org.nestbox.app.pilot
 
 import androidx.compose.foundation.Canvas
@@ -69,109 +69,7 @@ import kotlinx.coroutines.delay
 // ---------------------------------------------------------------------------
 
 @Composable
-fun PilotChatHomeScreen(
-    targetVmLabel: String?,
-    onOpenMenu: () -> Unit,
-    onChooseVm: () -> Unit,
-    onSelfOperate: () -> Unit,
-    onStartTask: (String) -> Unit,
-) {
-    var draft by remember { mutableStateOf("") }
-    val scroll = rememberScrollState()
-    Column(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(scroll),
-        ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, top = 4.dp, end = 12.dp)
-                .height(48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RoundIconButton(PilotIcons.Menu, "菜单与更多页面", onOpenMenu)
-            Spacer(Modifier.width(6.dp))
-            PilotBrandMark(28.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("NestPilot", style = PilotType.Brand)
-            Spacer(Modifier.weight(1f))
-            RoundIconButton(PilotIcons.Edit, "新建对话", onClick = { draft = "" })
-        }
-
-        Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-            HomeHero()
-            Row(
-                modifier = Modifier
-                    .padding(top = 4.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(PilotColors.MintSoft)
-                    .border(1.dp, Color(0xFFD5EEE4), RoundedCornerShape(50))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PIcon(PilotIcons.Sparkle, 12.dp, PilotColors.Primary)
-                Spacer(Modifier.width(5.dp))
-                Text("虚拟手机里的 AI 操作员", fontSize = 11.5.sp, color = PilotColors.Primary, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(10.dp))
-            Text("你好，我是 NestPilot", style = PilotType.H1)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "把虚拟手机里的事交给我。\n我会看着屏幕，一步一步替你把事情做完。",
-                style = PilotType.Kicker.copy(lineHeight = 24.sp),
-            )
-            Column(
-                modifier = Modifier.padding(top = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SuggestionChip(PilotIcons.Cart, "看看购物车有没有降价商品") {
-                    draft = "看看购物车有没有降价商品"
-                }
-                SuggestionChip(PilotIcons.Sliders, "在 Android 13 里打开设置") {
-                    draft = "在 Android 13 里打开设置"
-                }
-                SuggestionChip(PilotIcons.Clock, "每 30 分钟帮我检查一次") {
-                    draft = "每 30 分钟帮我检查一次购物车有没有降价"
-                }
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-    }
-
-    // The composer is pinned above the keyboard and navigation bar. Because
-    // the content column above fills the height, it can scroll on small screens.
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(PilotColors.Paper.copy(alpha = 0.92f))
-            .padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
-    ) {
-        VmContextRow(
-            targetLabel = targetVmLabel,
-            onChooseVm = onChooseVm,
-            onSelfOperate = onSelfOperate,
-        )
-        ComposerPill(
-            value = draft,
-            onValueChange = { draft = it },
-            placeholder = "今天想让虚拟手机做什么？",
-            onSend = {
-                val text = draft.trim()
-                if (text.isNotEmpty()) {
-                    draft = ""
-                    onStartTask(text)
-                }
-            },
-        )
-    }
-}
-}
-
-@Composable
-private fun HomeHero() {
+internal fun HomeHero() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -305,7 +203,7 @@ private fun HomeHero() {
 }
 
 @Composable
-private fun SuggestionChip(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, onClick: () -> Unit) {
+internal fun SuggestionChip(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
     Row(
         modifier = Modifier
@@ -323,7 +221,7 @@ private fun SuggestionChip(icon: androidx.compose.ui.graphics.vector.ImageVector
 }
 
 @Composable
-private fun VmContextRow(
+internal fun VmContextRow(
     targetLabel: String?,
     onChooseVm: () -> Unit,
     onSelfOperate: () -> Unit,
@@ -370,70 +268,6 @@ private fun VmContextRow(
             Text("自己操作", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = PilotColors.PrimaryDeep)
             Spacer(Modifier.width(3.dp))
             PIcon(PilotIcons.ChevronRight, 11.dp, PilotColors.PrimaryDeep)
-        }
-    }
-}
-
-@Composable
-private fun ComposerPill(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    onSend: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(30.dp)
-    val canSend = value.isNotBlank()
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(shape)
-            .background(PilotColors.White)
-            .border(1.dp, PilotColors.Line, shape)
-            .padding(start = 14.dp, end = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
-            PIcon(PilotIcons.Plus, 21.dp, PilotColors.InkSoft)
-        }
-        Spacer(Modifier.width(6.dp))
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier.weight(1f),
-            singleLine = true,
-            textStyle = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = PilotColors.Ink),
-            cursorBrush = SolidColor(PilotColors.Primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
-            decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) {
-                        Text(
-                            text = placeholder,
-                            fontSize = 14.sp,
-                            color = Color(0xFF8D9E94),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    inner()
-                }
-            },
-        )
-        Spacer(Modifier.width(6.dp))
-        PIcon(PilotIcons.Mic, 20.dp, PilotColors.InkSoft)
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(if (canSend) PilotColors.Ink else Color(0xFFCDD7D1))
-                .clickable(enabled = canSend, onClick = onSend),
-            contentAlignment = Alignment.Center,
-        ) {
-            PIcon(PilotIcons.ArrowUp, 19.dp, PilotColors.White, "发送")
         }
     }
 }
@@ -600,7 +434,7 @@ fun PilotTaskScreen(
                     .fillMaxWidth()
                     .padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
             ) {
-                ComposerPill(
+                TaskComposerPill(
                     value = instruction,
                     onValueChange = { instruction = it },
                     placeholder = "补充要求，下一步生效…",
@@ -968,5 +802,69 @@ private fun DeliveryLine(text: String) {
         PIcon(PilotIcons.Check, 10.dp, Color(0xFF4A8373))
         Spacer(Modifier.width(4.dp))
         Text(text, fontSize = 10.5.sp, lineHeight = 14.sp, color = Color(0xFF4A8373))
+    }
+}
+
+@Composable
+private fun TaskComposerPill(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(30.dp)
+    val canSend = value.isNotBlank()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(shape)
+            .background(PilotColors.White)
+            .border(1.dp, PilotColors.Line, shape)
+            .padding(start = 14.dp, end = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            PIcon(PilotIcons.Plus, 21.dp, PilotColors.InkSoft)
+        }
+        Spacer(Modifier.width(6.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.weight(1f),
+            singleLine = true,
+            textStyle = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = PilotColors.Ink),
+            cursorBrush = SolidColor(PilotColors.Primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            fontSize = 14.sp,
+                            color = Color(0xFF8D9E94),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
+                }
+            },
+        )
+        Spacer(Modifier.width(6.dp))
+        PIcon(PilotIcons.Mic, 20.dp, PilotColors.InkSoft)
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (canSend) PilotColors.Ink else Color(0xFFCDD7D1))
+                .clickable(enabled = canSend, onClick = onSend),
+            contentAlignment = Alignment.Center,
+        ) {
+            PIcon(PilotIcons.ArrowUp, 19.dp, PilotColors.White, "发送")
+        }
     }
 }

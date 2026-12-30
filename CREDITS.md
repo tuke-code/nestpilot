@@ -45,6 +45,11 @@
 - No code, UI assets or model files from other third-party Android assistant
   apps are included in NestPilot. The local-model catalogue was assembled from
   public Hugging Face metadata and verified against the published files.
+- Cloud service names, model names and APIs referenced by the provider presets
+  (DeepSeek, Qwen, Kimi, GLM, Doubao, SiliconFlow, OpenAI, Anthropic, Gemini,
+  OpenRouter and xAI) remain the property of their respective owners. NestPilot
+  implements its own HTTP clients against their public API protocols; it does
+  not bundle their SDKs or copy code from another Android app.
 
 The project names, logos and third-party components mentioned in the
 upstream README remain the property of their respective authors.
