@@ -114,6 +114,10 @@ the drawer replays the onboarding.
   selected installed local model through `LocalChat` or the configured cloud
   endpoint through `CloudApi`. User and assistant turns appear as thread
   bubbles; failed turns show the provider's redacted error.
+- The composer is a multi-line card: long messages wrap and grow up to five
+  lines (then scroll inside the field), while the **+**, loading indicator,
+  model chip and send button stay on a separate bottom row. Enter inserts a
+  newline; the send arrow button sends.
 - The model picker sheet lists installed local models and configured cloud
   endpoints. Choosing one updates the persisted default model; cloud items are
   disabled while “只用本地模型” is on. The target-VM chip and “自己操作” remain

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,8 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,7 +59,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -560,48 +558,34 @@ private fun RealChatComposer(
     onModel: () -> Unit,
     onSend: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(28.dp)
-    Row(
+    val shape = RoundedCornerShape(26.dp)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
             .clip(shape)
             .background(PilotColors.White)
             .border(1.dp, PilotColors.Line, shape)
-            .padding(start = 8.dp, end = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(Color(0xFFF0F4F2))
-                .clickable(enabled = plusEnabled, onClick = onPlus),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (importing) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), color = PilotColors.Primary, strokeWidth = 2.dp)
-            } else {
-                PIcon(PilotIcons.Plus, 20.dp, PilotColors.InkSoft, "添加附件")
-            }
-        }
-        Spacer(Modifier.width(5.dp))
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             enabled = !sending,
-            modifier = Modifier.weight(1f),
-            singleLine = true,
-            textStyle = TextStyle(fontSize = 13.5.sp, lineHeight = 19.sp, color = PilotColors.Ink),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 24.dp, max = 132.dp)
+                .padding(horizontal = 2.dp),
+            singleLine = false,
+            maxLines = 5,
+            textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = PilotColors.Ink),
             cursorBrush = SolidColor(PilotColors.Primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { if (canSend && !sending) onSend() }),
             decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
                     if (value.isEmpty()) {
                         Text(
                             text = placeholder,
-                            fontSize = 13.5.sp,
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp,
                             color = Color(0xFF8D9E94),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -611,41 +595,65 @@ private fun RealChatComposer(
                 }
             },
         )
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.height(7.dp))
         Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Color(0xFFF0F4F2))
-                .clickable(enabled = modelEnabled, onClick = onModel)
-                .padding(start = 9.dp, end = 7.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                modelLabel,
-                fontSize = 10.5.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (modelEnabled) PilotColors.InkSoft else PilotColors.Faint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 92.dp),
-            )
-            Spacer(Modifier.width(2.dp))
-            PIcon(PilotIcons.ChevronDown, 12.dp, PilotColors.Muted)
-        }
-        Spacer(Modifier.width(6.dp))
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(if (canSend && !sending) PilotColors.Ink else Color(0xFFCDD7D1))
-                .clickable(enabled = canSend && !sending, onClick = onSend),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (sending) {
-                CircularProgressIndicator(modifier = Modifier.size(17.dp), color = PilotColors.White, strokeWidth = 2.dp)
-            } else {
-                PIcon(PilotIcons.ArrowUp, 19.dp, PilotColors.White, "发送")
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFF0F4F2))
+                    .clickable(enabled = plusEnabled, onClick = onPlus),
+                contentAlignment = Alignment.Center,
+            ) {
+                PIcon(PilotIcons.Plus, 21.dp, PilotColors.InkSoft, "添加附件")
+            }
+            if (importing) {
+                Spacer(Modifier.width(6.dp))
+                CircularProgressIndicator(
+                    modifier = Modifier.size(15.dp),
+                    color = PilotColors.Muted,
+                    strokeWidth = 1.8.dp,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFFF0F4F2))
+                    .clickable(enabled = modelEnabled, onClick = onModel)
+                    .padding(start = 10.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    modelLabel,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (modelEnabled) PilotColors.InkSoft else PilotColors.Faint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 150.dp),
+                )
+                Spacer(Modifier.width(2.dp))
+                PIcon(PilotIcons.ChevronDown, 13.dp, PilotColors.Muted)
+            }
+            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(if (canSend && !sending) PilotColors.Ink else Color(0xFFCDD7D1))
+                    .clickable(enabled = canSend && !sending, onClick = onSend),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (sending) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = PilotColors.White, strokeWidth = 2.dp)
+                } else {
+                    PIcon(PilotIcons.ArrowUp, 20.dp, PilotColors.White, "发送")
+                }
             }
         }
     }
