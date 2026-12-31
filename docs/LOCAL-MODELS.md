@@ -171,9 +171,11 @@ briefly retries a temporarily null root during transitions. `tap_text` ranks
 exact, clickable, enabled and then text-versus-description matches before
 tapping, so clickable containers win over their child labels; text and
 coordinate taps accept an optional long-press flag.
-`input_text` requires a focused EditText, types printable ASCII directly, and
-handles Chinese, other scripts and emoji through guest clipboard paste; line
-breaks and control characters are rejected. `press` handles back/home/recents,
+`input_text` requires a focused EditText, replaces its content by default
+(`append=true` appends), types short printable ASCII directly and pastes longer,
+multiline or non-ASCII text (Chinese, other scripts, emoji) through the guest
+clipboard. It accepts up to 8000 characters per call including line breaks;
+other control characters are rejected. `press` handles back/home/recents,
 enter, delete, wake/sleep, volume up/down/mute and media
 play/pause/next/previous; volume up/down uses `cmd media_session volume` to
 read and set the media stream's index because a single injected volume-up key

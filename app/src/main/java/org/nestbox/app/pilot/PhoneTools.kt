@@ -41,7 +41,7 @@ internal val SWIPE_TOOL_JSON = """
 """.trim()
 
 internal val INPUT_TEXT_TOOL_JSON = """
-{"name":"input_text","description":"向虚拟手机当前已聚焦的输入框输入中文、英文、数字和表情等文字，不支持换行或控制字符。必须先点击输入框。","parameters":{"type":"object","properties":{"text":{"type":"string","description":"要输入的文本，例如 你好或 hello"}},"required":["text"]}}
+{"name":"input_text","description":"向虚拟手机当前已聚焦的输入框输入完整文字。默认会先清空并替换输入框原有内容；append=true 时追加。支持中文、英文、数字、表情和多行文本（换行），除换行外的控制字符不支持。一次最多 8000 个字符，较长的文章可以分多次输入。必须先点击输入框。","parameters":{"type":"object","properties":{"text":{"type":"string","description":"要输入的完整文本，例如 你好或 hello"},"append":{"type":"boolean","description":"可选；true 表示追加到原有内容之后，默认 false 清空并替换"}},"required":["text"]}}
 """.trim()
 
 internal val PRESS_TOOL_JSON = """
@@ -112,8 +112,9 @@ internal object PhoneTools {
         },
         PhoneToolSpec(INPUT_TEXT_TOOL_JSON) { phone, params, onProgress ->
             val text = params.rawTextArg("text", "content", "value")
+            val append = params.booleanArg("append") || params.booleanArg("append_existing")
             onProgress("正在操作虚拟手机：输入文字")
-            phone.inputText(text)
+            phone.inputText(text, append)
         },
         PhoneToolSpec(PRESS_TOOL_JSON) { phone, params, onProgress ->
             val key = params.textArg("key", "button", "name")

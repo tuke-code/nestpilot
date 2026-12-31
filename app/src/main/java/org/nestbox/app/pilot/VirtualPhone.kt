@@ -58,6 +58,7 @@ internal data class UiScreen(
 private const val SETTINGS_PACKAGE = "com.android.settings"
 private const val MAX_UI_ELEMENTS = 28
 private const val MAX_READY_WAIT_SECONDS = 25L
+private const val MAX_INPUT_TEXT_CHARS = 8000
 private val PERMISSION_PROMPT_PACKAGES = setOf(
     "com.android.permissioncontroller",
     "com.google.android.permissioncontroller",
@@ -718,12 +719,15 @@ internal class VirtualPhone(
         })
     }
 
-    fun inputText(text: String): String {
+    fun inputText(text: String, append: Boolean = false): String {
         ensureReady()
-        if (text.isEmpty()) return phoneJson(false, "缺少要输入的文本。")
-        if (text.length > 500) return phoneJson(false, "一次最多输入 500 个字符。")
-        if (text.any { it.isISOControl() }) {
-            return phoneJson(false, "换行、制表符和其他控制字符暂不支持。")
+        val normalizedText = text.replace("\r\n", "\n").replace('\r', '\n')
+        if (normalizedText.isEmpty()) return phoneJson(false, "缺少要输入的文本。")
+        if (normalizedText.length > MAX_INPUT_TEXT_CHARS) {
+            return phoneJson(false, "一次最多输入 $MAX_INPUT_TEXT_CHARS 个字符；较长的内容可以分多次输入。")
+        }
+        if (normalizedText.any { it.isISOControl() && it != '\n' }) {
+            return phoneJson(false, "除换行外，其他控制字符暂不支持。")
         }
         val screen = loadScreen()
         val focusedInput = screen.nodes.firstOrNull { it.editable && it.focused }
@@ -732,26 +736,37 @@ internal class VirtualPhone(
                 put("visible", JSONArray(visibleLabels(screen)))
             })
         }
-        val printableAscii = text.all { it.code in 0x20..0x7E }
+        val replace = !append && focusedInput.text.isNotEmpty()
+        val printableAscii = normalizedText.length <= 120 && normalizedText.all { it.code in 0x20..0x7E }
         val failure = if (printableAscii) {
-            val result = guest(
-                listOf("/system/bin/sh", "-c", "input text \"\$1\"", "sh", text),
-                15,
-            )
-            if (commandFailed(result)) "输入失败：${outputSummary(result.output)}" else null
+            if (replace && !selectAllFocusedText()) {
+                "无法选中输入框里原有的文字，未输入新内容。可以先点击输入框，或改用 append=true 追加。"
+            } else {
+                if (replace) Thread.sleep(80)
+                val result = guest(
+                    listOf("/system/bin/sh", "-c", "input text \"\$1\"", "sh", normalizedText),
+                    15,
+                )
+                when {
+                    commandFailed(result) -> "输入失败：${outputSummary(result.output)}"
+                    replace -> verifyReplacedText(normalizedText, focusedInput.text, focusedInput.password)
+                    else -> null
+                }
+            }
         } else {
-            pasteUnicodeText(text, focusedInput)
+            pasteText(normalizedText, focusedInput, replace)
         }
         if (failure != null) return phoneJson(false, failure)
         Thread.sleep(350)
         val foreground = foregroundApp()
-        return phoneJson(true, "已输入文本。", {
-            put("characters", text.length)
+        return phoneJson(true, if (replace) "已替换输入框内容。" else "已输入文本。", {
+            put("characters", normalizedText.length)
+            if (replace) put("replaced", true)
             if (foreground != null) put("foreground", foreground.toString())
         })
     }
 
-    private fun pasteUnicodeText(text: String, focusedInput: UiNode): String? {
+    private fun pasteText(text: String, focusedInput: UiNode, replace: Boolean): String? {
         val guestDir = Vm.containerDir(appContext, containerId)
         val clip = runHostGuestTool(
             listOf("clip", guestDir.absolutePath, "set", text),
@@ -762,11 +777,16 @@ internal class VirtualPhone(
         }
         Thread.sleep(150)
         val before = focusedInput.text
+        if (replace && !selectAllFocusedText()) {
+            return "无法选中输入框里原有的文字，未输入新内容。可以先点击输入框，或改用 append=true 追加。"
+        }
+        if (replace) Thread.sleep(80)
         if (
             tryPastedText(
                 target = text,
                 before = before,
                 masked = focusedInput.password,
+                replace = replace,
                 command = listOf(
                     "/system/bin/sh",
                     "-c",
@@ -776,23 +796,35 @@ internal class VirtualPhone(
         ) {
             return null
         }
+        if (replace) {
+            if (!selectAllFocusedText()) {
+                return "无法重新选中输入框内容，未确认粘贴替换成功。请先点击输入框再试。"
+            }
+            Thread.sleep(80)
+        }
         if (
             tryPastedText(
                 target = text,
                 before = before,
                 masked = focusedInput.password,
+                replace = replace,
                 command = listOf("/system/bin/sh", "-c", "input keyevent KEYCODE_PASTE"),
             )
         ) {
             return null
         }
-        return "文字已经送到剪贴板，但虚拟手机没有确认粘贴成功。请检查输入框是否仍聚焦，或在虚拟机里手动粘贴。"
+        return if (replace) {
+            "文字已经送到剪贴板，但虚拟手机没有确认替换原内容。请检查输入框是否仍聚焦，或改用 append=true 追加。"
+        } else {
+            "文字已经送到剪贴板，但虚拟手机没有确认粘贴成功。请检查输入框是否仍聚焦，或在虚拟机里手动粘贴。"
+        }
     }
 
     private fun tryPastedText(
         target: String,
         before: String,
         masked: Boolean,
+        replace: Boolean,
         command: List<String>,
     ): Boolean {
         val result = guest(command, 15)
@@ -811,8 +843,12 @@ internal class VirtualPhone(
             if (after != null) {
                 val normalizedAfter = singleLine(after)
                 if (
-                    normalizedAfter.contains(normalizedTarget) ||
-                    (normalizedAfter.isNotEmpty() && normalizedAfter != normalizedBefore)
+                    if (replace) {
+                        replacementConfirmed(normalizedAfter, normalizedBefore, normalizedTarget)
+                    } else {
+                        normalizedAfter.contains(normalizedTarget) ||
+                            (normalizedAfter.isNotEmpty() && normalizedAfter != normalizedBefore)
+                    }
                 ) {
                     return true
                 }
@@ -820,6 +856,47 @@ internal class VirtualPhone(
             Thread.sleep(200)
         }
         return false
+    }
+
+    private fun selectAllFocusedText(): Boolean {
+        val result = guest(
+            listOf(
+                "/system/bin/sh",
+                "-c",
+                "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A",
+            ),
+            15,
+        )
+        return !commandFailed(result)
+    }
+
+    private fun verifyReplacedText(target: String, before: String, masked: Boolean): String? {
+        if (masked) return null
+        var last = ""
+        repeat(3) {
+            Thread.sleep(200)
+            val after = try {
+                loadScreen().nodes.firstOrNull { it.editable && it.focused }?.text
+            } catch (_: Throwable) {
+                null
+            }
+            if (after != null) {
+                last = singleLine(after)
+                if (replacementConfirmed(last, before, target)) return null
+            }
+        }
+        return "已发送文字，但输入框没有确认替换成「${compactLabel(target)}」；" +
+            "当前内容为「${compactLabel(last).ifEmpty { "空" }}」。请先点击输入框再试，或改用 append=true 追加。"
+    }
+
+    private fun replacementConfirmed(afterRaw: String, beforeRaw: String, targetRaw: String): Boolean {
+        val after = singleLine(afterRaw)
+        val before = singleLine(beforeRaw)
+        val target = singleLine(targetRaw)
+        if (after == target) return true
+        if (!after.contains(target)) return false
+        if (before.isNotEmpty() && after.contains(before) && !target.contains(before)) return false
+        return true
     }
 
     private fun runHostGuestTool(args: List<String>, timeoutSeconds: Long): GuestShell.Result {

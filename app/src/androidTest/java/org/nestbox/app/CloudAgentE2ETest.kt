@@ -185,6 +185,102 @@ class CloudAgentE2ETest {
         }
     }
 
+    @Test(timeout = 240_000)
+    fun cloudAgentHasNoFixedRoundOrToolCallCap() {
+        val requestBodies = Collections.synchronizedList(mutableListOf<String>())
+        val serverErrors = Collections.synchronizedList(mutableListOf<String>())
+        val responses = ArrayList<String>()
+        repeat(13) { round ->
+            val calls = JSONArray()
+            repeat(2) { index ->
+                calls.put(
+                    JSONObject()
+                        .put("id", "call_${round}_$index")
+                        .put("type", "function")
+                        .put(
+                            "function",
+                            JSONObject()
+                                .put("name", "read_screen")
+                                .put("arguments", "{}"),
+                        ),
+                )
+            }
+            val message = JSONObject()
+                .put("role", "assistant")
+                .put("content", JSONObject.NULL)
+                .put("tool_calls", calls)
+            responses += JSONObject()
+                .put(
+                    "choices",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("finish_reason", "tool_calls")
+                            .put("message", message),
+                    ),
+                )
+                .toString()
+        }
+        responses += """
+            {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"界面读取完成。"}}]}
+        """.trimIndent()
+        assertEquals(14, responses.size)
+
+        val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 60_000
+        val serverThread = thread(name = "mock-openai-long", isDaemon = true) {
+            try {
+                for (responseBody in responses) {
+                    server.accept().use { socket ->
+                        requestBodies += readRequestBody(socket)
+                        val payload = responseBody.toByteArray(Charsets.UTF_8)
+                        val out = socket.getOutputStream()
+                        out.write(
+                            ("HTTP/1.1 200 OK\r\n" +
+                                "Content-Type: application/json\r\n" +
+                                "Content-Length: ${payload.size}\r\n" +
+                                "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8),
+                        )
+                        out.write(payload)
+                        out.flush()
+                    }
+                }
+            } catch (t: Throwable) {
+                serverErrors += t.toString()
+            }
+        }
+        val endpoint = CloudEndpoint(
+            id = "mock-gpt-long",
+            provider = CloudProvider.CUSTOM_OPENAI,
+            name = "Mock GPT",
+            baseUrl = "http://127.0.0.1:${server.localPort}/v1",
+            apiKey = "test-key",
+            modelId = "mock-gpt",
+            status = EndpointStatus.CONNECTED,
+        )
+        val phone = VirtualPhone(app, containerId)
+        try {
+            val reply = runBlocking {
+                CloudAgent.complete(
+                    context = app,
+                    endpoint = endpoint,
+                    history = listOf(
+                        ChatMessage(id = 1, role = ChatRole.USER, text = "测试长任务"),
+                    ),
+                    phoneTarget = containerId,
+                    onProgress = { progress += it },
+                )
+            }
+            assertEquals("界面读取完成。", reply.text)
+            assertEquals(14, requestBodies.size)
+            assertEquals(26, progress.count { it.contains("读取虚拟手机界面") })
+            assertTrue("mock server error: $serverErrors", serverErrors.isEmpty())
+            log.append("rounds=13\ntool_calls=26\nrequests=14\n")
+        } finally {
+            runCatching { server.close() }
+            serverThread.join(3_000)
+        }
+    }
+
     private fun readRequestBody(socket: java.net.Socket): String {
         val input = socket.getInputStream()
         val header = ByteArrayOutputStream()

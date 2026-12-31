@@ -161,6 +161,38 @@ class PhoneAgentE2ETest {
             "field did not contain $text after paste: $after",
             after.optJSONArray("elements")?.toString()?.contains(text) == true,
         )
+
+        val replacement = "替换测试"
+        val replaced = JSONObject(phone.inputText(replacement))
+        log.append("input_text_replace=").append(replaced).append('\n')
+        Thread.sleep(800)
+        val afterReplace = JSONObject(phone.readScreen())
+        log.append("after_replace=").append(afterReplace).append('\n')
+        assertTrue("replace unicode input: $replaced", replaced.optBoolean("ok"))
+        assertTrue(
+            "input field did not contain $replacement after replace: $afterReplace",
+            fieldElementContains(afterReplace, replacement),
+        )
+        assertTrue(
+            "old field text $text remained after replace: $afterReplace",
+            !fieldElementContains(afterReplace, text),
+        )
+
+        val ascii = "abc 123"
+        val asciiReplaced = JSONObject(phone.inputText(ascii))
+        log.append("input_text_ascii_replace=").append(asciiReplaced).append('\n')
+        Thread.sleep(600)
+        val afterAscii = JSONObject(phone.readScreen())
+        log.append("after_ascii_replace=").append(afterAscii).append('\n')
+        assertTrue("replace ASCII input: $asciiReplaced", asciiReplaced.optBoolean("ok"))
+        assertTrue(
+            "input field did not contain $ascii after ASCII replace: $afterAscii",
+            fieldElementContains(afterAscii, ascii),
+        )
+        assertTrue(
+            "previous field text remained after ASCII replace: $afterAscii",
+            !fieldElementContains(afterAscii, replacement),
+        )
     }
 
     @Test(timeout = 360_000)
@@ -265,5 +297,13 @@ class PhoneAgentE2ETest {
             Thread.sleep(300)
         }
         assertEquals(expected, latest)
+    }
+
+    private fun fieldElementContains(screen: JSONObject, value: String): Boolean {
+        val elements = screen.optJSONArray("elements") ?: return false
+        return (0 until elements.length()).any {
+            val line = elements.optString(it)
+            line.contains("[输入框]") && line.contains(value)
+        }
     }
 }

@@ -5,6 +5,7 @@
 package org.nestbox.app.pilot
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -16,10 +17,14 @@ import org.json.JSONObject
  * local path, runs each requested tool through [PhoneTools] and feeds the JSON
  * result back to the provider until the model answers without a tool call.
  * Requests and tool calls run on the caller's IO dispatcher.
+ *
+ * There is deliberately no model-round or tool-call budget: a long article, a
+ * form with many fields or a multi-page task must not end with an arbitrary
+ * "too many steps" error. Repeated identical actions only add an advisory
+ * `loop_hint` to the tool result; the tool still runs.
  */
 internal object CloudAgent {
-    private const val MAX_ROUNDS = 12
-    private const val MAX_TOOL_CALLS = 24
+    private const val TAG = "NestPilotCloudAgent"
     private const val FALLBACK_NOTICE =
         "\n\n（当前云端模型或中转不支持手机工具调用，本次没有操作虚拟手机。）"
 
@@ -41,16 +46,18 @@ internal object CloudAgent {
         val turns = ArrayList<CloudAgentTurn>()
         for (message in prepared) turns += CloudAgentTurn.Message(message)
         val phone = VirtualPhone(context, phoneTarget, phoneActionGate)
+        val loopHints = CloudAgentLoopHints()
         var totalTokens: Int? = 0
-        var executedCalls = 0
+        var round = 0
 
-        for (round in 0 until MAX_ROUNDS) {
+        while (true) {
             currentCoroutineContext().ensureActive()
+            round++
             val body = CloudToolProtocol.buildBody(endpoint, turns, PHONE_AGENT_SYSTEM_INSTRUCTION)
             val responseJson = try {
                 CloudApi.executeAgentRequest(endpoint, CloudToolProtocol.url(endpoint), body)
             } catch (e: CloudApiException) {
-                if (round == 0 && isToolUnsupportedError(e)) {
+                if (round == 1 && isToolUnsupportedError(e)) {
                     // Some relays/models support chat but reject the tools
                     // field. Keep ordinary chat working and say plainly that
                     // no phone action was taken.
@@ -71,26 +78,33 @@ internal object CloudAgent {
             }
 
             turns += assistant
+            Log.d(TAG, "round $round: " + assistant.toolCalls.joinToString(",") { it.name })
             val results = ArrayList<CloudToolResult>()
             for (call in assistant.toolCalls) {
-                executedCalls++
-                if (executedCalls > MAX_TOOL_CALLS) {
-                    throw CloudApiException("手机操作步骤太多，已停止（最多 $MAX_TOOL_CALLS 步）。")
-                }
                 currentCoroutineContext().ensureActive()
-                val resultJson = PhoneTools.execute(phone, call.name, call.arguments, onProgress)
+                var resultJson = PhoneTools.execute(phone, call.name, call.arguments, onProgress)
+                loopHints.hint(call.name, call.arguments)?.let { hint ->
+                    resultJson = appendLoopHint(resultJson, hint)
+                }
                 val isError = runCatching {
                     JSONObject(resultJson).optBoolean("ok", true).not()
                 }.getOrDefault(false)
+                Log.d(TAG, "round $round ${call.name}: ${if (isError) "error" else "ok"}")
                 results += CloudToolResult(call.id, call.name, resultJson, isError)
             }
             turns += CloudAgentTurn.ToolResults(endpoint.provider.protocol, results)
         }
-        throw CloudApiException("手机任务步骤过多，已停止。")
+        @Suppress("UNREACHABLE_CODE")
+        throw CloudApiException("云端任务循环异常结束。")
     }
 
     private fun combineTokens(current: Int?, added: Int?): Int? =
         if (current != null && added != null) current + added else null
+
+    private fun appendLoopHint(resultJson: String, hint: String): String =
+        runCatching {
+            JSONObject(resultJson).put("loop_hint", hint).toString()
+        }.getOrDefault(resultJson)
 
     /**
      * Best-effort recognition of a provider/relay that rejects tool definitions.
@@ -103,5 +117,35 @@ internal object CloudAgent {
         val detail = error.message.orEmpty().lowercase()
         return detail.contains("tool") || detail.contains("function") ||
             detail.contains("工具") || detail.contains("函数")
+    }
+}
+
+/**
+ * Advisory-only repeat detection. It never blocks a tool call; after
+ * [threshold] identical calls with the same arguments, the tool result carries
+ * a `loop_hint` that asks the model to re-read the screen and change approach.
+ * Read-screen, swipe and key/media actions are excluded because repeating them
+ * can be part of a legitimate task (scrolling, volume, media controls).
+ */
+internal class CloudAgentLoopHints(
+    private val threshold: Int = 4,
+) {
+    private val counts = HashMap<String, Int>()
+    private val trackedTools = setOf(
+        "open_app",
+        "close_app",
+        "tap_text",
+        "tap",
+        "input_text",
+        "open_settings",
+    )
+
+    fun hint(name: String, arguments: String): String? {
+        if (name !in trackedTools) return null
+        val key = name + "\u0000" + arguments.trim()
+        val attempts = (counts[key] ?: 0) + 1
+        counts[key] = attempts
+        if (attempts < threshold) return null
+        return "同一个操作（$name）用相同参数已请求 $attempts 次；如果界面没有变化，请换一种做法，不要一直重复。"
     }
 }

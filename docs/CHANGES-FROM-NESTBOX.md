@@ -92,7 +92,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PhoneTools.kt` | Nine shared OpenAPI phone tool definitions and execution callbacks (`open_app`, `close_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text`, `press`, `open_settings`), argument helpers, JSON results, progress labels and error containment. LiteRT-LM wraps them as `OpenApiTool`; the cloud agent calls the same callbacks by name through `execute`. |
 | `PhoneAgentPrompt.kt` | Shared phone-agent system instruction used by both `LocalChat` and `CloudAgent`. |
 | `CloudToolProtocol.kt` | Tool-enabled request builders and response parsers for OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Gemini; converts the shared tool definitions into each provider's function-calling shape and replays provider-native assistant state (Responses output items, Anthropic content blocks, Gemini parts including thought signatures). |
-| `CloudAgent.kt` | Cloud phone tool loop: sends tools, executes every requested call through `PhoneTools`/`VirtualPhone` with the same payment confirmation gate, feeds JSON results back, enforces 12 model rounds and 24 tool calls, sums reported output tokens, and falls back to plain text chat with a notice when a relay rejects the tools field. |
+| `CloudAgent.kt` | Cloud phone tool loop: sends tools, executes every requested call through `PhoneTools`/`VirtualPhone` with the same payment confirmation gate, feeds JSON results back, has no fixed model-round or tool-call budget (repeated identical actions only add an advisory `loop_hint`), sums reported output tokens, and falls back to plain text chat with a notice when a relay rejects the tools field. |
 | `PhoneSystem.kt` | Compact Chinese/English settings-section to Settings-action mapping and the critical-package guard used by close_app. |
 | `VirtualPhone.kt` | Guest-side execution and parsing for the phone tools: readiness polling, foreground checks, package/alias/label app resolution with an explicit launcher component, UI-tree reads through a bundled no-idle helper with stock `uiautomator dump` fallback, label ranking that prefers clickable targets, tap/swipe/key/text injection through `GuestShell` (ASCII typing, Unicode clipboard paste), payment-risk checks with confirmation, and pure helpers for activity/app/geometry parsing. |
 | `app/src/main/assets/uiautomator/nestpilot-uiautomator.jar` | Tiny dex helper shipped in the APK. Run inside the guest through `app_process` and the device's UIAutomator classes; reads `UiDevice.dumpWindowHierarchy` without waiting for idle and retries a null active root for up to about 1.8 s. |
@@ -128,6 +128,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/LocalModelCatalogTest.kt` | JVM tests for catalogue uniqueness, HTTPS pinned revisions, digest/size invariants and real-byte progress. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudApiTest.kt` | Tests for provider presets/URL builders, model-list discovery/fallback and parsing, all four protocol request bodies, image parts, response parsing, key redaction, and one-shot mock-HTTP connection/chat calls. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudToolProtocolTest.kt` | JVM tests for tool-enabled request bodies and tool-call/final-answer parsing across OpenAI Chat, OpenAI Responses, Anthropic and Gemini, including native block/item replay and truncated or unsupported-tool cases. |
+| `app/src/test/java/org/nestbox/app/pilot/CloudAgentLoopHintsTest.kt` | JVM tests for the advisory-only repeated-action hint: threshold per action+arguments, no blocking, and no hints for read/swipe/key actions. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudEndpointCodecTest.kt` | Tests for encrypted endpoint JSON round-trip, skipping undecryptable records, and HTTPS/HTTP validity rules. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalInferenceSettingsTest.kt` | Tests for local inference defaults and clamping of sampler, context and thinking ranges. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalReplyTextTest.kt` | Tests for stripping local chain-of-thought variants while preserving plain answers. |
@@ -135,7 +136,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/PhoneActionGateTest.kt` | Concurrency tests for confirmation blocking, explicit approval, cancel, timeout, stale request IDs, nested-request rejection and lifecycle cancellation. |
 | `app/src/androidTest/java/org/nestbox/app/InstalledAppLabelsTest.kt` | Manual device check that Chinese and English labels can be read from a guest APK; skips when the target container is absent. |
 | `app/src/test/java/org/nestbox/app/pilot/PilotSetupGateTest.kt` | Tests for onboarding/setup/chat start routing and the ordered readiness gate (checks, created virtual phone, model). |
-| `app/src/androidTest/java/org/nestbox/app/CloudAgentE2ETest.kt` | Manual device check (skipped unless the target phone is installed) using a local scripted OpenAI-compatible HTTP server: verifies two agent requests, the 9-tool request shape, a real `open_settings` call in the guest, token summing and the Wi-Fi Settings result. Needs no real provider key. |
+| `app/src/androidTest/java/org/nestbox/app/CloudAgentE2ETest.kt` | Manual device checks (skipped unless the target phone is installed) using a local scripted OpenAI-compatible HTTP server: verifies two agent requests, the 9-tool request shape, a real `open_settings` call in the guest, token summing and the Wi-Fi Settings result; a second check runs 13 tool rounds / 26 `read_screen` calls / 14 HTTP requests to confirm there is no fixed round or tool-call cap. Needs no real provider key. |
 | `app/src/androidTest/java/org/nestbox/app/PhoneAgentE2ETest.kt` | Manual device checks (skipped unless the target phone and named model files are installed) for direct open/read/tap/swipe/input/back/home actions and for Qwen2.5/Gemma 4 opening Settings through the full LiteRT-LM tool loop. |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
 | `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
@@ -331,11 +332,13 @@ mandatory:
   matches before choosing the closest tie, so a clickable tab container beats
   its decorative child label; both text and coordinate taps accept a long-press
   flag. `swipe` sends guest `input` events.
-  `input_text` requires a focused EditText
-  and accepts printable ASCII directly; other text, including Chinese and
-  emoji, is placed in the guest clipboard with `nb-run clip set` and pasted
-  into the focused field, with content verification on normal text fields.
-  Line breaks, tabs and other control characters are rejected. `press` supports
+  `input_text` requires a focused EditText and replaces its existing content by
+  default (`append=true` appends). Short printable ASCII is typed directly;
+  longer, multiline or non-ASCII text (including Chinese and emoji) is placed
+  in the guest clipboard with `nb-run clip set` and pasted into the targeted
+  field, with content verification on normal text fields. It accepts line
+  breaks and up to 8000 characters per call; other control characters are
+  rejected. `press` supports
   back/home/recents/enter/delete/wake/sleep plus volume up/down/mute and
   media play/pause/next/previous. Volume up/down reads the media stream's
   current/max index with `cmd media_session volume` and sets the next index,
@@ -373,7 +376,8 @@ mandatory:
   reported output tokens over all rounds. Provider-native assistant state is
   replayed verbatim (Responses output items, Anthropic content blocks, Gemini
   parts including thought signatures) so tool continuations keep provider
-  state. The limits are 12 model rounds and 24 tool calls. If the first round
+  state. There is no fixed model-round or tool-call budget; repeated identical
+  tool requests only add an advisory `loop_hint` and still execute. If the first round
   fails with a tool-related HTTP 400/404/422/501, it retries once as ordinary
   text chat without tools and appends a visible note that no virtual phone was
   operated.
@@ -389,7 +393,9 @@ mandatory:
   other destructive actions.
 - Additional device checks on Android 13 covered Unicode input: `input_text`
   placed `中文测试` into the focused Settings search field through the guest
-  clipboard and verified the resulting field text. A temporary bilingual
+  clipboard and verified the resulting field text. The same check then typed
+  `替换测试` and verified the default replace behavior changed the field from
+  `中文测试` to `替换测试`. A temporary bilingual
   checkout sample (label **Demo Shop** / **演示商店**, with **立即支付** and
   **Buy now** buttons) was installed only for testing. Both labels opened it;
   a cancelled pay tap did not change the page, while an approved tap produced
@@ -423,8 +429,17 @@ mandatory:
   5+6=11 output tokens. Wi-Fi Settings was visible in the guest afterwards,
   both requests contained the nine tools, and the second request carried a
   `role:"tool"` result. JVM tests cover tool requests and responses for all
-  four protocols. A real third-party relay/model with function calling has not
-  yet been verified with a user key.
+  four protocols. A real relay configured by the user then completed
+  “打开网易云，点歌卦卦都是她” from chat in about 1m40s and the guest player
+  reached the song; a later request for “点歌囚鸟” hit the old 12-round / 24-call
+  caps after 19.6 seconds with the previous query still in NetEase's search
+  box. That follow-up fix removes the caps entirely, makes repeated identical
+  calls advisory-only, and changes `input_text` to replace by default with
+  multiline support up to 8000 characters. Manual mock tests then completed
+  13 tool rounds / 26 `read_screen` calls / 14 requests and verified
+  `input_text` replaced Settings search content from `中文测试` to `替换测试`.
+  A one-off NetEase probe filled `卦卦都是她` into the focused search box and
+  then replaced it with `囚鸟`, ending with the input row reading `囚鸟`.
 - The chat now has a real live virtual-phone preview instead of only the seeded
   task prototype's drawing. When the visible chat has messages and the selected
   virtual phone is running, `PilotPhonePreview` puts a small draggable window at
@@ -572,9 +587,11 @@ mandatory:
   unlabeled custom-drawn controls or unusual wording and can show false
   positives for navigation rows; it is not a security boundary. A live preview
   of the running target is shown inside chat (upper left, draggable) but is not
-  persisted and is not a system PiP window. `input_text` accepts ASCII directly
-  and Unicode via clipboard paste; line breaks and control characters are
-  rejected, and masked password fields cannot be content-verified. App-name
+  persisted and is not a system PiP window. `input_text` replaces the focused
+  field by default, supports up to 8000 characters and line breaks, and masked
+  password fields cannot be content-verified. Cloud tool loops have no fixed
+  step cap, so a stuck model can keep using the provider's API quota until it
+  finishes, errors out or the app is force-stopped. App-name
   lookup relies on built-in aliases for system apps and labels read from
   third-party APKs; split-only localizations or apps not installed in the guest
   may fall back to requiring a package name. The tools run as guest root

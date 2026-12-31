@@ -79,9 +79,12 @@ tool definitions from `PHONE_TOOL_JSONS`. Each protocol uses its native shape:
 
 `CloudAgent` executes every requested call through the same `PhoneTools` and
 `VirtualPhone` path as local chat, so the same blocking payment confirmation
-dialog applies. It limits one user turn to 12 model requests and 24 tool calls,
-sums provider-reported output tokens over rounds, and stops with a readable
-error if a truncated response contains tool calls. If the first request fails
+dialog applies. There is no fixed model-request or tool-call budget; repeated
+identical calls with the same arguments only add an advisory `loop_hint` to the
+tool result and still execute. It sums provider-reported output tokens over
+rounds, and stops with a readable error if a truncated response contains tool
+calls. Because no step cap is imposed, a model that keeps calling tools can keep
+consuming the provider's API quota. If the first request fails
 with a tool-related HTTP 400/404/422/501 from the endpoint, it retries once
 without tools and appends a note that no virtual phone was operated. Provider
 streaming and model-capability preflight are not implemented; support must come
@@ -226,5 +229,14 @@ On 2026-12-30 the following were checked:
   sent the result in a second request. The reply arrived in about 2.0 seconds,
   reported 11 output tokens over two rounds, both requests carried the nine
   tools, and the second carried a `role:"tool"` result. Wi-Fi Settings was
-  visible in the guest afterwards. A real third-party relay/model with function
-  calling has not been verified with a user key yet.
+  visible in the guest afterwards. A second scripted check then ran 13 tool
+  rounds with 26 `read_screen` calls across 14 HTTP requests without hitting
+  any fixed round or tool-call limit.
+- A real relay configured by the user was exercised from the chat UI: the
+  NetEase request “打开网易云，点歌卦卦都是她” opened the player and reported
+  the song, while a later “点歌囚鸟” request hit the old 12-round / 24-call cap
+  with the previous query still in the search box. The follow-up fix removed
+  the hard caps, made repeated identical calls advisory-only, and changed
+  `input_text` to replace the focused field by default (with multiline text and
+  up to 8000 characters). Device checks for that fix passed; a real retry of
+  “点歌囚鸟” with the user's relay after the fix remains for the user to confirm.
