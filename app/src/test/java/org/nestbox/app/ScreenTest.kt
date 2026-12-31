@@ -2,6 +2,7 @@ package org.nestbox.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Card K8: the phone's own screen as a guest screen. */
@@ -20,5 +21,12 @@ class ScreenTest {
         assertNull(Library.Screen.like(2160, 4800, 560)) // too tall
         assertNull(Library.Screen.like(1440, 3200, 700)) // too dense
         assertNull(Library.Screen.like(240, 320, 120)) // too small
+    }
+
+    @Test
+    fun theHostScreenShapeIsSupported() {
+        val host = Library.Screen.like(1920, 1080, 420)
+        assertEquals(Library.Screen(1080, 1920, 420), host)
+        assertTrue(host!!.isValid)
     }
 }

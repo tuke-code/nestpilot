@@ -45,11 +45,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.nestbox.app.Library
+import org.nestbox.app.R
 import org.nestbox.app.VmClient
 import org.nestbox.app.VmJobs
 import org.nestbox.app.VmSlots
@@ -277,6 +279,8 @@ fun PilotPhonesScreen(
     roms: List<Library.Rom>,
     statuses: List<VmStateMachine.Status>,
     job: VmClient.Job,
+    createScreen: Library.Screen = Library.Screen.DEFAULT,
+    hostScreen: Library.Screen? = null,
     onBack: () -> Unit,
     onOpenRoms: () -> Unit,
     onStart: (String) -> Unit,
@@ -362,9 +366,11 @@ fun PilotPhonesScreen(
         }
 
         if (showCreate) {
-            CreateVmSheet(
-                roms = roms,
-                onDismiss = { showCreate = false },
+    CreateVmSheet(
+        roms = roms,
+        screen = createScreen,
+        hostScreen = hostScreen,
+        onDismiss = { showCreate = false },
                 onOpenRoms = {
                     showCreate = false
                     onOpenRoms()
@@ -645,6 +651,8 @@ private fun VmCard(
 @Composable
 private fun CreateVmSheet(
     roms: List<Library.Rom>,
+    screen: Library.Screen = Library.Screen.DEFAULT,
+    hostScreen: Library.Screen? = null,
     onDismiss: () -> Unit,
     onOpenRoms: () -> Unit,
     onCreate: (romId: String, name: String) -> Unit,
@@ -793,6 +801,14 @@ private fun CreateVmSheet(
                 placeholder = "例如：Android 13 · 主力",
                 leading = PilotIcons.Edit,
             )
+            ModelHelper(
+                if (hostScreen != null && screen == hostScreen) {
+                    stringResource(R.string.home_recommended_screen, screen.label)
+                } else {
+                    "${stringResource(R.string.home_screen_title)}: ${screen.label}"
+                },
+            )
+            Spacer(Modifier.height(5.dp))
             ModelHelper("创建完成后可以再启动；最多同时运行 ${VmSlots.COUNT} 台虚拟手机。")
             Spacer(Modifier.height(13.dp))
             Row(

@@ -227,6 +227,8 @@ fun PilotRoot() {
     val targetVm = containers.firstOrNull { it.id == targetVmId }
         ?: containers.firstOrNull { vmStateOf(slots, it.id) == VmState.RUNNING }
         ?: containers.firstOrNull()
+    val hostScreen = remember(context) { Library.Screen.host(context) }
+    val createVmScreen = hostScreen ?: Library.Screen.DEFAULT
     val setupVm = containers.firstOrNull { vmStateOf(slots, it.id) == VmState.RUNNING } ?: targetVm
     val setupState = setupVm?.let { vmStateOf(slots, it.id) } ?: VmState.STOPPED
     val setupRunning = setupVm != null && setupState == VmState.RUNNING
@@ -584,6 +586,8 @@ fun PilotRoot() {
                     roms = roms,
                     statuses = slots,
                     job = job,
+                    createScreen = createVmScreen,
+                    hostScreen = hostScreen,
                     onBack = { backStack = backStack.dropLast(1) },
                     onOpenRoms = { backStack = backStack + PilotScreen.Roms },
                     onStart = { id -> beginStart(id) },
@@ -593,7 +597,7 @@ fun PilotRoot() {
                     },
                     onOpenDisplay = { id -> context.startActivity(DisplayActivity.intent(context, id)) },
                     onCreate = { romId, name ->
-                        if (VmClient.createContainer(romId, name, Library.Screen.DEFAULT)) {
+                        if (VmClient.createContainer(romId, name, createVmScreen)) {
                             toast("正在创建虚拟手机…")
                         } else {
                             toast("无法创建：已有任务正在运行")

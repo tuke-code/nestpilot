@@ -155,6 +155,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PilotLanguageDialog.kt` | The **跟随系统 / 简体中文 / English** chooser shown from the drawer and from onboarding/setup headers. |
 | `app/src/test/java/org/nestbox/app/pilot/PilotEnglishCopyTest.kt` | JVM tests for static labels, interpolated progress/error text and the full payment-confirmation dialog bodies. |
 | `app/src/androidTest/java/org/nestbox/app/PilotLanguageUiTest.kt` | Compose/device tests for the three language choices, English detection from localized resources and wrapper translation with raw user-text bypass. |
+| `app/src/androidTest/java/org/nestbox/app/ScreenHostTest.kt` | Device check that the host-screen helper matches the real display and returns a valid guest screen; the JVM `ScreenTest` also covers the phone's 1080×1920@420 shape. |
 | `.github/workflows/ci.yml` | Push/PR CI: `rust` runs cargo fmt/clippy/tests; `apk` builds the native runtime and debug APK with the pinned upstream toolchain. |
 | `.github/workflows/release.yml` | Tag-triggered `Release / apk`: builds the 1.0.0 release APK, signs it with the Jiqiao keystore in Actions secrets, records `SHA256SUMS` and publishes the GitHub Release. |
 | `docs/RELEASE.md`, `docs/releases/1.0.0.md` | Jiqiao release workflow, signing key/secret handling, and the 1.0.0 release notes. |
@@ -318,7 +319,14 @@ mandatory:
   `VmClient.start`; stopping calls `VmClient.stop`; deleting calls
   `VmClient.deleteContainer`; opening a display uses
   `DisplayActivity.intent`. Running VMs cannot be deleted; the UI explains
-  this and asks for confirmation before deletion.
+  this and asks for confirmation before deletion. New virtual phones use
+  `Library.Screen.host(context)` — this phone's full display resolution and
+  current density, normalized upright and to even sides — and fall back to
+  `Library.Screen.DEFAULT` only if the guest cannot accept the host screen.
+  The create sheet shows the exact screen before the button. Containers made
+  earlier keep their stored `display` settings. `Screen.host` now uses the
+  API 30+ `maximumWindowMetrics` path and falls back to the API 29 real
+  display metrics, so the create flow still works on Android 10.
 - ROM management calls `VmClient.importRom` for a file picked through the
   system document picker, `VmClient.downloadRom` for official ROM URLs from
   the BrainCluster/nestbox release page, and `VmClient.deleteRom`.
@@ -643,6 +651,14 @@ mandatory:
   00:00 to 00:02 of 03:53. The final English reply and the live player preview
   were captured in the demo video and screenshots. The 21 selected device
   tests and all 213 JVM tests pass on this build.
+- New virtual phones now use `Library.Screen.host(context)` by default: the
+  create flow passes the same host screen it shows in the sheet, and the
+  default is the phone's full display resolution at its current density
+  (1080 × 1920 at 420 dpi on the SM-F926N). Containers created earlier keep
+  their stored 720 × 1280 @ 320 dpi setting. `ScreenHostTest` passed on the
+  device, the Chinese and English create sheets showed “此手机的屏幕：1080 ×
+  1920, 420 dpi（推荐）” / “This phone's screen: 1080 × 1920, 420 dpi
+  (recommended)”, and the JVM suite now has 214 passing tests.
 - The chat now has a real live virtual-phone preview instead of only the seeded
   task prototype's drawing. When the visible chat has messages and the selected
   virtual phone is running, `PilotPhonePreview` puts a small draggable window at

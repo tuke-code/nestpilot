@@ -141,10 +141,23 @@ object Library {
             }
 
             /** [like] this phone's screen. */
+            @Suppress("DEPRECATION")
             fun host(context: android.content.Context): Screen? {
-                val bounds = context.getSystemService(android.view.WindowManager::class.java)
-                    .maximumWindowMetrics.bounds
-                return like(bounds.width(), bounds.height(), context.resources.displayMetrics.densityDpi)
+                val wm = context.getSystemService(android.view.WindowManager::class.java)
+                val width: Int
+                val height: Int
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    val bounds = wm.maximumWindowMetrics.bounds
+                    width = bounds.width()
+                    height = bounds.height()
+                } else {
+                    // maximumWindowMetrics is API 30+; Android 10 still has the real display size.
+                    val metrics = android.util.DisplayMetrics()
+                    wm.defaultDisplay.getRealMetrics(metrics)
+                    width = metrics.widthPixels
+                    height = metrics.heightPixels
+                }
+                return like(width, height, context.resources.displayMetrics.densityDpi)
             }
         }
     }
