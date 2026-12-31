@@ -56,6 +56,10 @@ internal data class UiScreen(
 private const val SETTINGS_PACKAGE = "com.android.settings"
 private const val MAX_UI_ELEMENTS = 28
 private const val MAX_READY_WAIT_SECONDS = 25L
+private val PERMISSION_PROMPT_PACKAGES = setOf(
+    "com.android.permissioncontroller",
+    "com.google.android.permissioncontroller",
+)
 
 private val NODE_TAG = Regex("<node\\b([^>]*)>")
 private val ATTRIBUTE = Regex("([\\w:-]+)=\"([^\"]*)\"")
@@ -155,6 +159,11 @@ internal fun parseTopActivity(output: String): ForegroundApp? {
     val match = TOP_ACTIVITY.find(line) ?: return null
     return ForegroundApp(match.groupValues[1], match.groupValues[2])
 }
+
+/** True when a system permission dialog is in front of the launched app. */
+internal fun isPermissionPrompt(foreground: ForegroundApp): Boolean =
+    foreground.packageName in PERMISSION_PROMPT_PACKAGES ||
+        foreground.activity.contains("GrantPermissionsActivity", ignoreCase = true)
 
 internal val APP_ALIASES: Map<String, List<String>> = mapOf(
     "设置" to listOf(SETTINGS_PACKAGE),
@@ -387,7 +396,18 @@ internal class VirtualPhone(
             })
         }
         Thread.sleep(650)
-        val foreground = waitForForeground(packageName, 5_000)
+        val foreground = waitForForegroundOrPrompt(packageName, 5_000)
+        if (foreground != null && isPermissionPrompt(foreground)) {
+            return phoneJson(
+                true,
+                "已启动「${compactLabel(query)}」，但虚拟手机当前停在系统权限弹窗，还没有进入应用界面。需要先处理这个弹窗；请把这一点明确告诉用户，不要当作完全打开。",
+                {
+                    put("app", packageName)
+                    put("foreground", foreground.toString())
+                    put("needs_user_action", "permission_prompt")
+                },
+            )
+        }
         if (foreground?.packageName != packageName) {
             return phoneJson(
                 false,
@@ -613,12 +633,13 @@ internal class VirtualPhone(
         return parseTopActivity(result.output)
     }
 
-    private fun waitForForeground(packageName: String, timeoutMillis: Long): ForegroundApp? {
+    private fun waitForForegroundOrPrompt(packageName: String, timeoutMillis: Long): ForegroundApp? {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         var latest: ForegroundApp? = null
         while (true) {
             latest = foregroundApp()
             if (latest?.packageName == packageName) return latest
+            if (latest != null && isPermissionPrompt(latest)) return latest
             if (System.nanoTime() >= deadline) return latest
             Thread.sleep(300)
         }

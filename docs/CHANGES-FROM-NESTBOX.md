@@ -290,6 +290,10 @@ mandatory:
   in the selected guest, never on the host phone's UI.
 - `open_app` resolves Chinese/English aliases or a package name against
   `pm list packages`, launches it, and verifies the resumed foreground package.
+  If a system permission controller is in front after the launch, it returns
+  success with `needs_user_action=permission_prompt` and an explanatory message
+  instead of claiming the app reached the foreground; it never grants or denies
+  the permission. Models are instructed to relay that prompt to the user.
   `read_screen` runs `uiautomator dump --compressed` and returns visible labels
   with centers. `tap_text` ranks exact/clickable/enabled text or
   content-description matches and taps the chosen node center. `tap` and

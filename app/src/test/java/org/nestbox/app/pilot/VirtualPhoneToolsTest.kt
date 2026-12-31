@@ -6,6 +6,7 @@ package org.nestbox.app.pilot
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -119,6 +120,29 @@ class VirtualPhoneToolsTest {
             "com.android.launcher3",
             parseTopActivity("ResumedActivity: ActivityRecord{a u0 com.android.launcher3/.Launcher t1}")?.packageName,
         )
+    }
+
+    @Test
+    fun detectsSystemPermissionPromptsInFrontOfApps() {
+        assertTrue(
+            isPermissionPrompt(
+                ForegroundApp(
+                    "com.google.android.permissioncontroller",
+                    "com.google.android.permissioncontroller.permission.ui.GrantPermissionsActivity",
+                ),
+            ),
+        )
+        assertTrue(
+            isPermissionPrompt(
+                ForegroundApp(
+                    "com.android.permissioncontroller",
+                    ".permission.ui.GrantPermissionsActivity",
+                ),
+            ),
+        )
+        assertTrue(isPermissionPrompt(ForegroundApp("com.example", ".GrantPermissionsActivity")))
+        assertFalse(isPermissionPrompt(ForegroundApp("com.android.deskclock", ".DeskClock")))
+        assertFalse(isPermissionPrompt(ForegroundApp("com.android.settings", ".Settings")))
     }
 
     @Test

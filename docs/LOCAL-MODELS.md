@@ -162,7 +162,9 @@ content descriptions and tap centers; `tap_text` ranks exact, clickable and
 enabled matches before tapping. `input_text` requires a focused EditText and
 accepts printable ASCII only. Models whose metadata lacks function calling
 (DeepSeek-R1 Distill in the checked files) receive no tools and are told to
-explain that they cannot operate the phone. Cloud endpoints do not use these
+explain that they cannot operate the phone. When an app launches into a system
+permission dialog, the tool reports `needs_user_action=permission_prompt` and
+does not grant or deny the permission itself. Cloud endpoints do not use these
 tools. There is not yet a confirmation step for consequential actions, a stop
 button, or a screenshot/vision fallback; those limits and the app-level
 behaviour are listed in the README and the change log.
