@@ -57,6 +57,8 @@ class LocalLiteRtRunner(context: Context) {
         private set
     var output by mutableStateOf("")
         private set
+    var fallbackNotice by mutableStateOf<String?>(null)
+        private set
     var backendUsed by mutableStateOf<LocalComputeBackend?>(null)
         private set
     var runtimeNotice by mutableStateOf<String?>(null)
@@ -81,6 +83,7 @@ class LocalLiteRtRunner(context: Context) {
             return false
         }
         output = ""
+        fallbackNotice = null
         error = null
         backendUsed = null
         runtimeNotice = null
@@ -125,8 +128,13 @@ class LocalLiteRtRunner(context: Context) {
                         .joinToString("") { it.text }
                     val text = visibleLocalReply(rawText)
                     withContext(Dispatchers.Main.immediate) {
-                        output = text.ifEmpty {
-                            "模型这次没有给出最终回答（可能只返回了思考过程；结束原因：${message.finishReason ?: "未知"}）。"
+                        if (text.isEmpty()) {
+                            output = ""
+                            fallbackNotice =
+                                "模型这次没有给出最终回答（可能只返回了思考过程；结束原因：${message.finishReason ?: "未知"}）。"
+                        } else {
+                            output = text
+                            fallbackNotice = null
                         }
                         elapsedMs = SystemClock.elapsedRealtime() - startedAt
                     }

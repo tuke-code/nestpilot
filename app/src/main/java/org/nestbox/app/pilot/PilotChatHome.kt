@@ -14,7 +14,6 @@ import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.speech.tts.TextToSpeech
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -45,7 +44,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -117,7 +115,7 @@ fun PilotChatHomeScreen(
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
 
     fun toast(message: String) {
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        showPilotToast(context, message)
     }
 
     fun copyText(text: String) {
@@ -607,7 +605,13 @@ private fun ChatMessageItem(message: ChatMessage) {
                         .border(1.dp, Color(0xFFC8ECDD), shape)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
-                    Text(message.text, fontSize = 14.sp, lineHeight = 22.sp, color = Color(0xFF153B2E))
+                    Text(
+                        message.text,
+                        fontSize = 14.sp,
+                        lineHeight = 22.sp,
+                        color = Color(0xFF153B2E),
+                        translate = false,
+                    )
                 }
             }
         }
@@ -630,6 +634,7 @@ private fun ChatMessageItem(message: ChatMessage) {
                 fontSize = 14.5.sp,
                 lineHeight = 23.5.sp,
                 color = if (message.error) PilotColors.Coral else Color(0xFF1B3329),
+                translate = message.error,
             )
         }
     }
@@ -786,7 +791,7 @@ private fun ChatStatsSheet(state: PilotAppState, message: ChatMessage) {
         Spacer(Modifier.height(9.dp))
         PilotDivider(color = PilotColors.Line)
         Spacer(Modifier.height(3.dp))
-        ChatStatRow("模型", metrics?.modelLabel ?: "未记录")
+            ChatStatRow("使用的模型", metrics?.modelLabel ?: "未记录")
         metrics?.backendLabel?.let { ChatStatRow("本地推理后端", it) }
         ChatStatRow("本回复用时", formatChatDuration(elapsed))
         ChatStatRow("本回复输出", tokens?.let { "$it tokens" } ?: "未记录")
@@ -1220,7 +1225,7 @@ private fun ModelPickerSheet(
                         if (state.setDefaultCloud(endpoint.id)) {
                             onDismiss()
                         } else {
-                            Toast.makeText(context, "已开启「只用本地模型」，请先在模型页关闭", Toast.LENGTH_SHORT).show()
+                            showPilotToast(context, "已开启「只用本地模型」，请先在模型页关闭")
                         }
                     },
                 )

@@ -7,7 +7,6 @@
 // installed file list are real. Cloud model settings live in PilotCloudScreens.
 package org.nestbox.app.pilot
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,7 +31,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -452,11 +450,10 @@ private fun InstalledLocalModelRow(model: LocalModel, state: PilotAppState, onRu
                     onClick = {
                         confirmDelete = false
                         val deleted = state.deleteLocalModel(model.id)
-                        Toast.makeText(
+                        showPilotToast(
                             context,
                             if (deleted) "已删除 ${model.name}" else "无法删除模型文件",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        )
                     },
                 ) {
                     Text("删除", color = PilotColors.Coral, fontWeight = FontWeight.Bold)

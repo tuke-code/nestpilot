@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 tuke-code and NestPilot contributors
+//
+// NestPilot is based on Nestbox by BrainCluster and contributors.
+package org.nestbox.app.pilot
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** The English copy layer: static labels and interpolated UI strings. */
+class PilotEnglishCopyTest {
+    @Test
+    fun translatesBrandLanguageAndChoiceLabels() {
+        assertEquals("Jiqiao", PilotEnglishCopy.translate("机巧"))
+        assertEquals("Language", PilotEnglishCopy.translate("语言"))
+        assertEquals("Models", PilotEnglishCopy.translate("模型"))
+        assertEquals("Model", PilotEnglishCopy.translate("使用的模型"))
+        assertEquals("Menu and more", PilotEnglishCopy.translate("菜单与更多页面"))
+        assertEquals("Local models", PilotEnglishCopy.translate("本地模型"))
+        assertEquals(
+            "Follow system · 简体中文 · English",
+            PilotEnglishCopy.translate("跟随系统 · 简体中文 · English"),
+        )
+        assertEquals("Copied to clipboard", PilotEnglishCopy.translate("已复制到剪贴板"))
+        assertEquals("Close dialog", PilotEnglishCopy.translate("关闭弹窗"))
+        assertEquals("Off", PilotEnglishCopy.translate("关闭"))
+        assertEquals("Choose a virtual phone", PilotEnglishCopy.translate("选择虚拟手机"))
+        assertEquals(
+            "Up to 3 at once · 1 running · ROMs: 1",
+            PilotEnglishCopy.translate("最多同时运行 3 台 · 1 台运行中 · 1 个 ROM"),
+        )
+    }
+
+    @Test
+    fun translatesDynamicProgressAndActionMessages() {
+        assertEquals(
+            "Up to 3 virtual phones can run at once. Stop one first.",
+            PilotEnglishCopy.translate("最多同时运行 3 台虚拟手机，请先停止一台"),
+        )
+        assertEquals("Deleted OpenAI", PilotEnglishCopy.translate("已删除 OpenAI"))
+        assertEquals("Test run Gemma 4", PilotEnglishCopy.translate("试运行 Gemma 4"))
+        assertEquals("Step 2 of 5", PilotEnglishCopy.translate("第 2 / 5 步"))
+        assertEquals("Action 4", PilotEnglishCopy.translate("第 4 个动作"))
+        assertEquals("Preparing · 6 steps", PilotEnglishCopy.translate("准备中 · 共 6 步"))
+        assertEquals(
+            "Selected Android 13 · Running",
+            PilotEnglishCopy.translate("已选择 Android 13 · 运行中"),
+        )
+        assertEquals(
+            "Starting Pixel 8 automatically…",
+            PilotEnglishCopy.translate("正在自动启动 Pixel 8…"),
+        )
+        assertEquals("Android 13 · Step 2 of 5", PilotEnglishCopy.translate("Android 13 · 第 2 / 5 步"))
+    }
+
+    @Test
+    fun leavesUnknownContentAndNamesAlone() {
+        assertEquals("My Pixel", PilotEnglishCopy.translate("My Pixel"))
+        assertEquals("Hello from the model", PilotEnglishCopy.translate("Hello from the model"))
+        assertEquals("", PilotEnglishCopy.translate(""))
+    }
+
+    @Test
+    fun translatesPaymentConfirmationDialogBodies() {
+        val risk = "这可能会产生真实订单、扣款或资金变动。只有点「确认执行」后才会点击；取消不会执行。"
+        assertEquals(
+            "The AI wants to tap “立即购买” in the virtual phone (com.example.shop). " +
+                "This button may trigger a payment, purchase, or order.\n" +
+                "This could create a real order, charge you, or move money. " +
+                "It only taps after you choose “Confirm”; cancelling does nothing.",
+            PilotEnglishCopy.translate(
+                "AI 想在虚拟手机（com.example.shop）上点击「立即购买」。这个按钮可能触发付款、购买或下单。\n$risk",
+            ),
+        )
+        assertEquals(
+            "The AI wants to tap screen coordinates (420, 960) in the virtual phone (com.example.shop). " +
+                "This page looks like it contains payment or order information.\n" +
+                "This could create a real order, charge you, or move money. " +
+                "It only taps after you choose “Confirm”; cancelling does nothing.",
+            PilotEnglishCopy.translate(
+                "AI 想在虚拟手机（com.example.shop）上点击屏幕坐标 (420, 960)。当前页面看起来包含付款或订单信息。\n$risk",
+            ),
+        )
+        assertEquals(
+            "The AI wants to press Enter on this payment or order page in the virtual phone (com.example.shop).\n" +
+                "This may submit an order or make a payment. It only presses Enter after you choose “Confirm”; " +
+                "cancelling does nothing.",
+            PilotEnglishCopy.translate(
+                "AI 想在虚拟手机（com.example.shop）的付款或订单页面按下回车键。\n" +
+                    "这可能提交订单或付款；只有点「确认执行」后才会按下；取消不会执行。",
+            ),
+        )
+    }
+}

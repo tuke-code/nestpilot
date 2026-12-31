@@ -64,7 +64,7 @@ activities/services in `app` (`VmService*`, `DisplayActivity`,
 | `gradle/libs.versions.toml` | Kotlin plugin version raised from 2.2.20 to 2.4.0, required by the LiteRT-LM Kotlin metadata. |
 | `app/src/main/AndroidManifest.xml` | Added `.pilot.PilotActivity` as the MAIN/LAUNCHER activity with `adjustResize`; `MainActivity` no longer has a launcher filter and is not exported. It remains in the source for compatibility. `usesCleartextTraffic="true"` lets explicitly configured custom HTTP endpoints work; built-in providers and connection checks still require HTTPS. |
 | `app/src/main/res/values/strings.xml`, `values-zh/strings.xml` | `app_name` is `机巧` / `Jiqiao`; pairing notifications, checks and the in-phone menu use the new brand. Upstream signing, licence and project attribution text remains Nestbox. |
-| `app/src/main/res/drawable-*/ic_launcher_*.png`, `ic_brand_mark.png` | Replaced the Nestbox launcher icon with an original 机巧 red-panda mascot on a bright blue tile. The adaptive background, foreground and monochrome layers are density-specific PNGs; the in-app mark uses a rounded cropped tile. |
+| `app/src/main/res/drawable-*/ic_launcher_*.png`, `ic_brand_mark.png` | Replaced the Nestbox launcher icon with an original 机巧 close-up capybara mascot (with a little yuzu fruit on its head) on a vibrant violet tile. The adaptive background, foreground and monochrome layers are density-specific PNGs; the in-app mark uses a rounded cropped tile. |
 | `app/src/main/java/org/nestbox/app/Updates.kt` | `REPO` now points at `tuke-code/nestpilot` so the inherited update check does not offer upstream Nestbox APKs as 机巧 updates. `ROM_REPO`/`ROM_URL` stay on `BrainCluster/nestbox`, so official ROM downloads keep working until 机巧 publishes its own releases. |
 | `app/src/main/java/org/nestbox/app/RomCatalog.kt` | ROM download URLs use `Updates.ROM_REPO` (the upstream release page), keeping them separate from the project's own app-update repository. |
 | `app/src/test/java/org/nestbox/app/UpdatesTest.kt` | The update-check test now expects the fork's repository URL used by `Updates.REPO`; ROM URL tests continue to expect the upstream BrainCluster/nestbox release page. |
@@ -150,6 +150,11 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/PhoneTaskControlTest.kt` | JVM tests for resume command matching, checkpoint selection/retention, the 继续 instruction and pause-gate suspension. |
 | `app/src/androidTest/java/org/nestbox/app/PilotVmPickerPowerTest.kt` | Compose tests for per-row **关机** / **开机** buttons in the virtual-phone picker; power clicks do not select the row. |
 | `app/src/androidTest/java/org/nestbox/app/BrandingIdentityTest.kt` | Device checks for the localized 机巧 / Jiqiao display names, pairing notification copy, the launcher label and the ADB pairing identity/certificate. |
+| `PilotI18n.kt` | Runtime English layer for the new Pilot screens: the `LocalPilotEnglish` composition local, localized `Text`, content descriptions and toast helper. System copy is translated; user text and model replies are left alone. |
+| `PilotEnglishCopy.kt` | The English catalogue (exact labels and regex patterns for interpolated counts, names, errors, progress and payment-confirmation messages) used when the Pilot interface is English. |
+| `PilotLanguageDialog.kt` | The **跟随系统 / 简体中文 / English** chooser shown from the drawer and from onboarding/setup headers. |
+| `app/src/test/java/org/nestbox/app/pilot/PilotEnglishCopyTest.kt` | JVM tests for static labels, interpolated progress/error text and the full payment-confirmation dialog bodies. |
+| `app/src/androidTest/java/org/nestbox/app/PilotLanguageUiTest.kt` | Compose/device tests for the three language choices, English detection from localized resources and wrapper translation with raw user-text bypass. |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
 | `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
 | `licenses/Apache-2.0.txt` | Apache-2.0 licence text for the bundled LiteRT-LM runtime and public Gemma 4/Qwen2.5 models. |
@@ -159,9 +164,9 @@ say they are part of the separate NestPilot project based on Nestbox.
 ### Branding and pairing identity
 
 - The app display name is **机巧** (`Jiqiao` in English resources). The
-  launcher icon and in-app brand mark use an original red-panda mascot on a
-  bright blue tile. The title bar, onboarding, greeting, drawer, model
-  instructions and helper copy use the new name. The repository, source
+  launcher icon and in-app brand mark use an original close-up capybara mascot
+  with a little yuzu fruit on a vibrant violet tile. The title bar, onboarding, greeting,
+  drawer, model instructions and helper copy use the new name. The repository, source
   packages, `applicationId` (`org.nestpilot.app`) and class names retain the
   historical NestPilot names so existing installations, DeepSeek settings,
   models and virtual-phone data can update in place.
@@ -173,6 +178,32 @@ say they are part of the separate NestPilot project based on Nestbox.
   ROM signing text, licence notices and the “Based on Nestbox” credit remain.
   Existing virtual-phone and ROM names stored in user/upstream metadata are not
   rewritten automatically.
+
+### App language
+
+- The new Pilot interface has a **语言 / Language** entry in the navigation
+  drawer, plus a globe button in the onboarding and preparation headers (so a
+  new user can switch before finishing setup). The chooser offers **跟随系统**
+  (default), **简体中文** and **English**. A Chinese system locale uses Simplified
+  Chinese; other system locales fall back to English because the app ships
+  those two translations. Choosing a language applies immediately.
+- Android 13+ stores the choice through the per-app `LocaleManager`; Android
+  10–12 keep it in `app-settings` and apply it through the wrapped
+  `attachBaseContext`, the same mechanism as the inherited screens. Legacy
+  checks, display, settings, notifications and other resource-based views
+  continue to use the existing `values` / `values-zh` resources (494 keys in
+  each).
+- The Pilot screens keep their Chinese copy beside the layouts and use the
+  `PilotEnglishCopy` catalogue at render time when English is active. This
+  covers labels, buttons, dialogs, toasts, errors and accessibility
+  descriptions, and preserves names/numbers in interpolated text. Chat messages,
+  model output, user-entered names and raw tool results are not rewritten; a
+  model-requested payment confirmation is translated at display time. The
+  cloud fallback notice and the local trial's no-final-answer message are
+  translated before they are attached to the displayed reply.
+- Model-facing system prompts and tool descriptions remain unchanged and
+  continue to instruct the model to answer in the user's language; they are
+  not part of the visible interface copy.
 
 ### Onboarding and preparation
 
@@ -554,15 +585,27 @@ mandatory:
   crash occurred. The 6 new JVM pause/checkpoint cases, 2 picker Compose
   cases, 4 task-card Compose cases, 3 chat power Compose cases and all 4
   `CloudAgentE2ETest` cases pass.
-- Rebranding was verified on the Samsung SM-F926N. After installing over the
-  existing app, the app drawer showed **机巧** with the original red-panda
-  icon; the saved DeepSeek endpoint and installed models remained, and the VM
-  started normally. `BrandingIdentityTest` passed (2 cases), covering localized
-  app names (机巧 / Jiqiao), the pairing notification copy, absence of the old
-  names in the pairing body, the launcher label, and the ADB pairing device
-  name and certificate CN `Jiqiao`. `AppLanguageTest` (3 cases), the picker
-  power tests (2), the task-card tests (4), the chat power tests (3) and
-  `CloudAgentE2ETest` (4) passed; 209 JVM tests pass.
+- Branding, the capybara icon and the language feature were verified on the
+  Samsung SM-F926N with the final debug build installed over the existing app.
+  The app drawer showed **机巧** with the original close-up capybara-and-yuzu
+  icon on violet, and the in-app brand mark used the same mascot. The saved
+  DeepSeek endpoint, installed models and virtual-phone data remained, and the
+  VM started normally. `BrandingIdentityTest` (2 cases) covered localized app names
+  (机巧 / Jiqiao), pairing copy, the launcher label and the ADB pairing
+  name/CN `Jiqiao`. `AppLanguageTest` (3), `PilotLanguageUiTest` (3), the
+  picker power tests (2), task-card tests (4), chat power tests (3) and
+  `CloudAgentE2ETest` (4) passed after the final build; the JVM suite has 213
+  passing tests, including 4 for the English copy catalogue.
+- The language chooser was exercised on that phone. Its **跟随系统** entry
+  cleared the per-app locale (`cmd locale get-app-locales` returned `[]`);
+  **简体中文** stored `zh-CN`; **English** stored `en` and recreated the
+  activity in English. English was audited on the drawer, home, local and cloud
+  model pages, provider picker, virtual phones, ROM management, onboarding,
+  preparation checklist, model picker, attachment and branch sheets, local
+  test-run screen and performance sheet: no system-authored Chinese was left
+  in those views. Switching back via the onboarding globe or the drawer
+  restored the system Chinese UI. The action wording (“Take over”) and model
+  page titles now match across these screens.
 - The chat now has a real live virtual-phone preview instead of only the seeded
   task prototype's drawing. When the visible chat has messages and the selected
   virtual phone is running, `PilotPhonePreview` puts a small draggable window at

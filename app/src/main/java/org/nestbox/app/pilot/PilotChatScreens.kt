@@ -35,7 +35,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -835,7 +834,7 @@ private fun UserBubble(text: String) {
                 .border(1.dp, Color(0xFFC8ECDD), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            Text(text, fontSize = 14.sp, lineHeight = 22.sp, color = Color(0xFF153B2E))
+            Text(text, fontSize = 14.sp, lineHeight = 22.sp, color = Color(0xFF153B2E), translate = false)
         }
     }
 }

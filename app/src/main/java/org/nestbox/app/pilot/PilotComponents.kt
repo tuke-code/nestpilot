@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -58,15 +57,16 @@ fun PIcon(
     tint: Color = PilotColors.InkSoft,
     contentDescription: String? = null,
 ) {
+    val description = contentDescription?.let { pilotString(it) }
     Icon(
         imageVector = icon,
-        contentDescription = contentDescription,
+        contentDescription = description,
         modifier = Modifier.size(size),
         tint = tint,
     )
 }
 
-/** The Jiqiao mark: an original red-panda mascot on a bright blue tile. */
+/** The Jiqiao mark: an original close-up capybara with a yuzu fruit on a violet tile. */
 @Composable
 fun PilotBrandMark(size: Dp = 28.dp, modifier: Modifier = Modifier) {
     Image(

@@ -5,6 +5,7 @@
 package org.nestbox.app.pilot
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,7 +13,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,6 +68,8 @@ import org.nestbox.app.ChecksActivity
 import org.nestbox.app.DeviceChecks
 import org.nestbox.app.DeviceProbe
 import org.nestbox.app.DisplayActivity
+import org.nestbox.app.AppLanguage
+import org.nestbox.app.AppLanguageStore
 import org.nestbox.app.Library
 import org.nestbox.app.Vm
 import org.nestbox.app.VmClient
@@ -129,6 +130,7 @@ fun PilotRoot() {
         )
     }
     var menuOpen by remember { mutableStateOf(false) }
+    var languageOpen by remember { mutableStateOf(false) }
     var vmPickerOpen by remember { mutableStateOf(false) }
     var deviceChecks by remember { mutableStateOf<List<DeviceChecks.Check>>(emptyList()) }
     var deviceChecksLoaded by remember { mutableStateOf(false) }
@@ -164,11 +166,7 @@ fun PilotRoot() {
                     if (vmStopped) state.cancelChatTask()
                     state.resumePhoneTaskAfterTakeover()
                     if (!vmStopped && state.chatSending) {
-                        Toast.makeText(
-                            context,
-                            "已返回对话，AI 继续执行任务",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        showPilotToast(context, "已返回对话，AI 继续执行任务")
                     }
                 }
             } else if (event == Lifecycle.Event.ON_STOP) {
@@ -242,7 +240,17 @@ fun PilotRoot() {
     )
 
     fun toast(message: String) {
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        showPilotToast(context, message)
+    }
+
+    fun chooseLanguage(language: AppLanguage) {
+        languageOpen = false
+        if (AppLanguageStore.get(context) != language) {
+            AppLanguageStore.set(context, language)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                (context as? Activity)?.recreate()
+            }
+        }
     }
 
     fun markOnboardingSeen() {
@@ -458,6 +466,7 @@ fun PilotRoot() {
                         markOnboardingSeen()
                         backStack = listOf(PilotScreen.Setup)
                     },
+                    onOpenLanguage = { languageOpen = true },
                 )
 
                 PilotScreen.Setup -> PilotSetupScreen(
@@ -483,6 +492,7 @@ fun PilotRoot() {
                             toast("请先完成页面上的准备项")
                         }
                     },
+                    onOpenLanguage = { languageOpen = true },
                 )
 
                 PilotScreen.ChatHome -> PilotChatHomeScreen(
@@ -699,6 +709,10 @@ fun PilotRoot() {
                     backStack = listOf(PilotScreen.ChatHome, PilotScreen.ModelsLocal)
                     menuOpen = false
                 }
+                DrawerItem(PilotIcons.Globe, "语言", "跟随系统 · 简体中文 · English") {
+                    menuOpen = false
+                    languageOpen = true
+                }
                 DrawerItem(PilotIcons.Sparkle, "新手引导", "再看一次初次使用说明") {
                     backStack = listOf(PilotScreen.Onboarding)
                     menuOpen = false
@@ -732,6 +746,14 @@ fun PilotRoot() {
                 )
             }
         }
+    }
+
+    if (languageOpen) {
+        PilotLanguageDialog(
+            current = AppLanguageStore.get(context),
+            onSelect = ::chooseLanguage,
+            onDismiss = { languageOpen = false },
+        )
     }
 
     pendingPhoneConfirmation?.let { request ->

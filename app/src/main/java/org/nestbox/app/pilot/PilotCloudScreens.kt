@@ -7,7 +7,6 @@
 // Keys are stored encrypted; the UI never writes a raw key to preferences.
 package org.nestbox.app.pilot
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,7 +29,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -117,13 +115,9 @@ fun PilotModelsCloudScreen(
                         onEdit = { onEditEndpoint(endpoint.id) },
                         onSetDefault = {
                             if (state.localOnly) {
-                                Toast.makeText(
-                                    context,
-                                    "已开启「只用本地模型」，请先关闭后再切换",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
+                                showPilotToast(context, "已开启「只用本地模型」，请先关闭后再切换")
                             } else if (state.setDefaultCloud(endpoint.id)) {
-                                Toast.makeText(context, "已切换为默认：${endpoint.name}", Toast.LENGTH_SHORT).show()
+                                showPilotToast(context, "已切换为默认：${endpoint.name}")
                             }
                         },
                         onDelete = { pendingDelete = endpoint },
@@ -157,11 +151,10 @@ fun PilotModelsCloudScreen(
                     onClick = {
                         pendingDelete = null
                         val deleted = state.deleteEndpoint(endpoint.id)
-                        Toast.makeText(
+                        showPilotToast(
                             context,
                             if (deleted) "已删除 ${endpoint.name}" else "无法删除：加密存储写入失败",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        )
                     },
                 ) {
                     Text("删除", color = PilotColors.Coral, fontWeight = FontWeight.Bold)
@@ -359,7 +352,7 @@ private fun LocalOnlyCard(state: PilotAppState) {
                 checked = state.localOnly,
                 onCheckedChange = { enabled ->
                     if (!state.updateLocalOnly(enabled)) {
-                        Toast.makeText(context, "请先下载并校验一个本地模型", Toast.LENGTH_SHORT).show()
+                        showPilotToast(context, "请先下载并校验一个本地模型")
                     }
                 },
             )
@@ -591,7 +584,7 @@ fun PilotCloudConfigScreen(
             error = "保存失败：无法写入加密存储，请重试。"
             return
         }
-        Toast.makeText(context, "已保存：${endpoint.name}", Toast.LENGTH_SHORT).show()
+        showPilotToast(context, "已保存：${endpoint.name}")
         onSaved()
     }
 
@@ -1084,11 +1077,10 @@ fun PilotCloudConfigScreen(
                     onClick = {
                         confirmDelete = false
                         val deleted = state.deleteEndpoint(existing.id)
-                        Toast.makeText(
+                        showPilotToast(
                             context,
                             if (deleted) "已删除 ${existing.name}" else "无法删除：加密存储写入失败",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        )
                         if (deleted) onDeleted()
                     },
                 ) {

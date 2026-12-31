@@ -8,7 +8,7 @@ import android.os.LocaleList
 import androidx.annotation.RequiresApi
 import java.util.Locale
 
-/** The language of Nestbox's own interface. */
+/** The language of Jiqiao's own interface. */
 enum class AppLanguage { System, Chinese, English }
 
 /**

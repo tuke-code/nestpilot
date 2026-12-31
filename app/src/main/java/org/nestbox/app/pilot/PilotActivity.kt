@@ -4,6 +4,7 @@
 // NestPilot is based on Nestbox by BrainCluster and contributors.
 package org.nestbox.app.pilot
 
+import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,8 +12,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
+import org.nestbox.app.AppLanguageStore
 import org.nestbox.app.VmClient
 
 /**
@@ -21,6 +24,10 @@ import org.nestbox.app.VmClient
  * navigation drawer while the assistant UI is being built.
  */
 class PilotActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguageStore.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
@@ -31,14 +38,16 @@ class PilotActivity : ComponentActivity() {
         // the long-job service). This is the same bind the legacy manager uses.
         VmClient.bind(this)
         setContent {
-            PilotTheme {
-                androidx.compose.foundation.layout.Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(PilotColors.Paper)
-                        .pilotBackground(),
-                ) {
-                    PilotRoot()
+            CompositionLocalProvider(LocalPilotEnglish provides isEnglishUi(this)) {
+                PilotTheme {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(PilotColors.Paper)
+                            .pilotBackground(),
+                    ) {
+                        PilotRoot()
+                    }
                 }
             }
         }

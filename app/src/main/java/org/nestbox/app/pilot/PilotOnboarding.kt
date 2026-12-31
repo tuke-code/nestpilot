@@ -28,7 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -82,6 +81,7 @@ private val onboardingSlides = listOf(
 fun PilotOnboardingScreen(
     onSkip: () -> Unit,
     onStartSetup: () -> Unit,
+    onOpenLanguage: () -> Unit,
 ) {
     val pagerState = rememberPagerState(pageCount = { onboardingSlides.size })
     val scope = rememberCoroutineScope()
@@ -100,6 +100,16 @@ fun PilotOnboardingScreen(
             Spacer(Modifier.width(8.dp))
             Text("机巧", style = PilotType.Brand)
             Spacer(Modifier.weight(1f))
+            RoundIconButton(
+                icon = PilotIcons.Globe,
+                contentDescription = "语言",
+                onClick = onOpenLanguage,
+                size = 34.dp,
+                iconSize = 17.dp,
+                background = PilotColors.MintSoft,
+                tint = PilotColors.PrimaryDeep,
+            )
+            Spacer(Modifier.width(4.dp))
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
@@ -420,6 +430,7 @@ fun PilotSetupScreen(
     onOpenRoms: () -> Unit,
     onOpenModels: () -> Unit,
     onEnterChat: () -> Unit,
+    onOpenLanguage: () -> Unit,
 ) {
     val defaultLocal = state.defaultLocalModel()
     val defaultCloud = state.defaultCloudEndpoint()
@@ -446,6 +457,15 @@ fun PilotSetupScreen(
                 Spacer(Modifier.width(8.dp))
                 Text("机巧", style = PilotType.Brand)
             }
+            RoundIconButton(
+                icon = PilotIcons.Globe,
+                contentDescription = "语言",
+                onClick = onOpenLanguage,
+                size = 36.dp,
+                iconSize = 18.dp,
+                background = PilotColors.MintSoft,
+                tint = PilotColors.PrimaryDeep,
+            )
         }
 
         Column(

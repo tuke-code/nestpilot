@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -112,6 +111,7 @@ internal fun ChatPhonePreview(
             offsetY = offsetY.coerceIn(8f, maxY)
         }
         val shape = RoundedCornerShape(if (active) 16.dp else 14.dp)
+        val dragDescription = pilotString("按住拖动虚拟机小窗")
         val dragModifier = Modifier
             .pointerInput(id, maxX, maxY) {
                 detectDragGestures { change, dragAmount ->
@@ -120,7 +120,7 @@ internal fun ChatPhonePreview(
                     offsetY = (offsetY + dragAmount.y / density).coerceIn(8f, maxY)
                 }
             }
-            .semantics { contentDescription = "按住拖动虚拟机小窗" }
+            .semantics { contentDescription = dragDescription }
         Box(
             modifier = Modifier
                 .offset { IntOffset((offsetX * density).roundToInt(), (offsetY * density).roundToInt()) }

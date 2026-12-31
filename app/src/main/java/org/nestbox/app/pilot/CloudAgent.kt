@@ -72,7 +72,10 @@ internal object CloudAgent {
                     // field. Keep ordinary chat working and say plainly that
                     // no phone action was taken.
                     val fallback = CloudApi.chatWithStats(endpoint, history)
-                    return@withContext CloudChatResult(fallback.text + FALLBACK_NOTICE, fallback.outputTokens)
+                    return@withContext CloudChatResult(
+                        fallback.text + pilotLocalized(context, FALLBACK_NOTICE),
+                        fallback.outputTokens,
+                    )
                 }
                 throw e
             }

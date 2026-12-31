@@ -4,7 +4,6 @@
 // NestPilot is based on Nestbox by BrainCluster and contributors.
 package org.nestbox.app.pilot
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -53,7 +51,8 @@ fun PilotLocalModelRunScreen(
     val context = LocalContext.current
     val model = state.localModel(modelId)
     val runner = remember(modelId) { LocalLiteRtRunner(context.applicationContext) }
-    var prompt by remember(modelId) { mutableStateOf("请用一句中文介绍你自己。") }
+    val defaultPrompt = pilotString("请用一句中文介绍你自己。")
+    var prompt by remember(modelId) { mutableStateOf(defaultPrompt) }
     var showPerformance by remember(modelId) { mutableStateOf(false) }
     DisposableEffect(runner) {
         onDispose { runner.dispose() }
@@ -75,7 +74,7 @@ fun PilotLocalModelRunScreen(
                 contentDescription = "性能调节",
                 onClick = {
                     if (runner.busy) {
-                        Toast.makeText(context, "本次试运行结束后再调节性能设置", Toast.LENGTH_SHORT).show()
+                        showPilotToast(context, "本次试运行结束后再调节性能设置")
                     } else {
                         showPerformance = true
                     }
@@ -228,16 +227,18 @@ fun PilotLocalModelRunScreen(
                         Spacer(Modifier.height(9.dp))
                         Text(runner.error.orEmpty(), style = PilotType.Error)
                     }
-                    runner.output.isNotBlank() -> {
+                    runner.output.isNotBlank() || runner.fallbackNotice != null -> {
+                        val generated = runner.output.ifEmpty { runner.fallbackNotice.orEmpty() }
                         Spacer(Modifier.height(9.dp))
                         PilotDivider(color = Color(0xFFEEF3F0))
                         Spacer(Modifier.height(9.dp))
                         SelectionContainer {
                             Text(
-                                runner.output,
+                                generated,
                                 fontSize = 13.sp,
                                 lineHeight = 20.sp,
                                 color = PilotColors.Ink,
+                                translate = runner.output.isEmpty(),
                             )
                         }
                     }

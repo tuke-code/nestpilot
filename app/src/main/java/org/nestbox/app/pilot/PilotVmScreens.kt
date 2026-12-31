@@ -8,7 +8,6 @@
 // done by the Nestbox VmService; this file only provides the UI.
 package org.nestbox.app.pilot
 
-import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,7 +30,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -627,7 +625,7 @@ private fun VmCard(
                         if (state == VmState.STOPPED) {
                             onDeleteClick()
                         } else {
-                            Toast.makeText(context, "请先停止虚拟手机再删除", Toast.LENGTH_SHORT).show()
+                            showPilotToast(context, "请先停止虚拟手机再删除")
                         }
                     })
                     .padding(horizontal = 5.dp, vertical = 5.dp),
@@ -1239,7 +1237,7 @@ fun PilotVmPickerSheet(
                 }
                 RoundIconButton(
                     icon = PilotIcons.Close,
-                    contentDescription = "关闭",
+                    contentDescription = "关闭弹窗",
                     onClick = onDismiss,
                     size = 32.dp,
                     iconSize = 16.dp,
