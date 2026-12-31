@@ -73,10 +73,17 @@ class ChecksActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             ProcessLimit.state.collect { pair ->
-                state = state.copy(pair = pair)
                 if (pair is PairState.Done) {
-                    state = state.copy(message = getString(R.string.checks_limit_lifted))
+                    // Completion dismisses the in-app pairing dialog on its own.
+                    // The success notification is left to its own short timeout.
+                    state = state.copy(
+                        pair = pair,
+                        pairing = false,
+                        message = getString(R.string.checks_limit_lifted),
+                    )
                     recheck()
+                } else {
+                    state = state.copy(pair = pair)
                 }
             }
         }
@@ -109,7 +116,30 @@ class ChecksActivity : ComponentActivity() {
             val checks = DeviceChecks.evaluate(DeviceProbe.facts(this))
             val root = RootShell.available()
             val shizuku = ShizukuShell.state(this)
-            runOnUiThread { state = state.copy(checks = checks, root = root, shizuku = shizuku) }
+            runOnUiThread {
+                val limitAlreadyLifted = state.pairing &&
+                    state.pair !is PairState.Working &&
+                    checks.any {
+                        it.id == DeviceChecks.Id.PHANTOM && it.state == DeviceChecks.State.PASS
+                    }
+                if (limitAlreadyLifted) {
+                    // The setting was also lifted outside this pairing attempt
+                    // (for example with root/Shizuku or by returning after the
+                    // notification completed): end the stale flow.
+                    PairingService.stop(this)
+                    ProcessLimit.reset()
+                    state = state.copy(
+                        checks = checks,
+                        root = root,
+                        shizuku = shizuku,
+                        pairing = false,
+                        pair = PairState.Idle,
+                        message = getString(R.string.checks_limit_lifted),
+                    )
+                } else {
+                    state = state.copy(checks = checks, root = root, shizuku = shizuku)
+                }
+            }
         }
     }
 

@@ -179,6 +179,12 @@ mandatory:
   pairing when the user returns with permission granted. This fixes the case
   where a pairing code was displayed by Settings but no NestPilot notification
   appeared to enter it.
+- The in-app pairing dialog now closes itself as soon as pairing reports
+  `Done`; the user no longer has to press **取消** and the success notification
+  keeps its own short timeout. A recheck performed on return also closes a
+  stale pairing flow when the privileged check now reports the
+  background-process limit as PASS (for example if the limit was lifted by
+  another route while pairing was in progress).
 
 ### Virtual phones and ROMs (real Nestbox runtime)
 
