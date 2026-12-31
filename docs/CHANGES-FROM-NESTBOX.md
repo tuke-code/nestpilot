@@ -91,7 +91,9 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `LocalReplyText.kt` | Pure helper that strips inline XML-style think blocks, closing-only think terminators, and unterminated reasoning tags before a local reply is displayed. |
 | `PhoneTools.kt` | Nine OpenAPI/LiteRT-LM tool definitions for the virtual phone (`open_app`, `close_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text`, `press`, `open_settings`), argument helpers, JSON results, progress labels and error containment. |
 | `PhoneSystem.kt` | Compact Chinese/English settings-section to Settings-action mapping and the critical-package guard used by close_app. |
-| `VirtualPhone.kt` | Guest-side execution and parsing for the phone tools: readiness polling, foreground checks, package/alias/label app resolution with an explicit launcher component, `uiautomator` XML parsing and label ranking, tap/swipe/key/text injection through `GuestShell` (ASCII typing, Unicode clipboard paste), payment-risk checks with confirmation, and pure helpers for activity/app/geometry parsing. |
+| `VirtualPhone.kt` | Guest-side execution and parsing for the phone tools: readiness polling, foreground checks, package/alias/label app resolution with an explicit launcher component, UI-tree reads through a bundled no-idle helper with stock `uiautomator dump` fallback, label ranking that prefers clickable targets, tap/swipe/key/text injection through `GuestShell` (ASCII typing, Unicode clipboard paste), payment-risk checks with confirmation, and pure helpers for activity/app/geometry parsing. |
+| `app/src/main/assets/uiautomator/nestpilot-uiautomator.jar` | Tiny dex helper shipped in the APK. Run inside the guest through `app_process` and the device's UIAutomator classes; reads `UiDevice.dumpWindowHierarchy` without waiting for idle and retries a null active root for up to about 1.8 s. |
+| `tools/uiautomator-helper/` | Java test source, compile-time stubs, rebuild script and notes for the UI dump helper; stubs are not packaged. |
 | `InstalledAppLabels.kt` | Reads Chinese, English and current-locale application labels from guest APKs under `/data/app` without installing them on the host; parses `pm list packages -f -3` paths and matches a spoken app name to a package. |
 | `PhoneActionRisk.kt` | Pure best-effort detection of payment, purchase, order, checkout, transfer and subscription actions from button labels, checkout-like page cues and currency amounts; excludes navigation-like rows and also evaluates raw-tap locations. |
 | `PhoneActionGate.kt` | Thread-safe confirmation bridge for blocking tool calls: publishes the pending request as a flow, releases the tool thread on an explicit confirm, and denies cancel, timeout, nested requests and lifecycle cancellation. |
@@ -306,10 +308,22 @@ mandatory:
   success with `needs_user_action=permission_prompt` and an explanatory message
   instead of claiming the app reached the foreground; it never grants or denies
   the permission. Models are instructed to relay that prompt to the user.
-  `read_screen` runs `uiautomator dump --compressed` and returns visible labels
-  with centers. `tap_text` ranks exact/clickable/enabled text or
-  content-description matches and taps the chosen node center; both text and
-  coordinate taps accept a long-press flag. `swipe` sends guest `input` events.
+  `read_screen` reads the active accessibility window through a bundled
+  no-idle UIAutomator helper and returns visible labels with centers. The
+  stock `uiautomator dump --compressed` command waits up to ten seconds for the
+  UI to become idle; on continuously animated screens it reports `could not
+  get idle state`, writes no XML, and blocked every tool that depended on the
+  screen tree. The helper runs a small JUnit 3 test in the guest via
+  `app_process`, calls `UiDevice.dumpWindowHierarchy` directly (which only
+  reads the current root), and retries for about 1.8 s if a window transition
+  leaves the root momentarily null. `loadScreen` tries this helper first, then
+  falls back to the stock command with its error output captured. The bundled
+  helper is copied into the guest's `/data/local/tmp` from the host-side
+  container root and refreshed when its asset changes.
+  `tap_text` ranks exact, clickable, enabled, then text-versus-description
+  matches before choosing the closest tie, so a clickable tab container beats
+  its decorative child label; both text and coordinate taps accept a long-press
+  flag. `swipe` sends guest `input` events.
   `input_text` requires a focused EditText
   and accepts printable ASCII directly; other text, including Chinese and
   emoji, is placed in the guest clipboard with `nb-run clip set` and pasted
@@ -362,6 +376,24 @@ mandatory:
   the button's result. In the real chat UI the confirmation dialog appeared for
   **BUY NOW** and the final reply arrived only after confirming. That temporary
   sample app is not part of the repository.
+- The no-idle reader was exercised against the installed NetEase Cloud Music
+  app on Android 13. Stock `uiautomator dump` failed with `ERROR: could not
+  get idle state` after waiting; the helper returned the home, search-input,
+  results and player windows, with reads taking roughly 0.6–1.2 s. Direct tool
+  calls then tapped the search control, entered `知我` through clipboard paste,
+  submitted the search, and tapped the first matching song. NetEase started a
+  VIP trial of 《知我》 and presented its own “VIP 歌曲，正在试听中 / 去登录”
+  dialog. Full playback requires that app's login/VIP entitlement; the test did
+  not log in or attempt to bypass it. The temporary probe used for this check
+  is not part of the repository.
+- A temporary real-agent run through `LocalChat.complete` with Gemma 4 E4B
+  followed the same task from chat: its progress was open app, read, tap,
+  read, input, read, tap, read. It took about 212 seconds including loading
+  the model, ended on NetEase's VIP trial prompt and replied that the song was
+  a VIP trial and full playback needs the app's “去登录” flow. The dialog at
+  completion named another VIP song, so local-model accuracy on the last screen
+  is still imperfect. The fix makes the actions possible; it does not make
+  local inference fast.
 - The chat now has a real live virtual-phone preview instead of only the seeded
   task prototype's drawing. When the visible chat has messages and the selected
   virtual phone is running, `PilotPhonePreview` puts a small draggable window at
@@ -514,7 +546,11 @@ mandatory:
   through `GuestShell` and can change the virtual phone's data; a successful
   input event only means the command was accepted, not that the intended screen
   changed. Small local models can choose the wrong control, fail a multi-step
-  task or reach the runtime's tool-call limit.
+  task or reach the runtime's tool-call limit. Screen reading still depends on
+  the guest exposing an accessibility tree: protected windows or apps with no
+  accessible hierarchy cannot be inspected, and very fast animations can leave
+  a snapshot one moment behind. The stock-command fallback can still cost about
+  ten seconds on a continuously animating screen.
 - Local downloads are in-process (no WorkManager/foreground service), so a
   download pauses if the app process is killed and resumes from its `.part`
   file when restarted. Local chat/trial use text input and allow GPU or CPU

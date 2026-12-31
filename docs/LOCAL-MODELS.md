@@ -162,9 +162,14 @@ through the app's root guest shell inside the selected virtual phone.
 read from installed third-party APKs, resolves the launcher component and
 verifies the foreground package. `close_app` force-stops the current or named
 non-critical app and refuses launchers, SystemUI and other critical system
-components. `read_screen` returns the compressed
-UIAutomator hierarchy as text labels, content descriptions and tap centers;
-`tap_text` ranks exact, clickable and enabled matches before tapping; text and
+components. `read_screen` returns the active accessibility window as text
+labels, content descriptions and tap centers using a bundled no-idle
+UIAutomator helper, with stock `uiautomator dump` as fallback. The stock
+command waits for the UI to go idle and fails on continuously animated screens
+(including NetEase Cloud Music); the helper reads the root directly and
+briefly retries a temporarily null root during transitions. `tap_text` ranks
+exact, clickable, enabled and then text-versus-description matches before
+tapping, so clickable containers win over their child labels; text and
 coordinate taps accept an optional long-press flag.
 `input_text` requires a focused EditText, types printable ASCII directly, and
 handles Chinese, other scripts and emoji through guest clipboard paste; line
@@ -258,3 +263,17 @@ Additional check on the Samsung SM-F926N test device on 2026-12-31:
   `local_inference_speculative_decoding=true` in `pilot_model_prefs`.
 - The GPU-initialization fallback path, Gemma 4 E2B, NPU backends and
   non-text local input were not exercised by this check.
+
+- The phone-tool suite opened Settings and then tested the no-idle reader
+  against the installed NetEase Cloud Music app. The stock UI dump timed out
+  waiting for idle; the helper returned the home, search and player windows in
+  about 0.6–1.2 s. Tool calls tapped the search control, pasted `知我`, pressed
+  Enter and tapped the first song result. NetEase began a VIP trial and showed
+  its own login prompt; full playback requires the app's login/VIP entitlement.
+
+- A temporary real-agent run with Gemma 4 E4B completed the same NetEase task
+  through `LocalChat.complete` in about 212 seconds including model load. Its
+  progress sequence was open app, read, tap, read, input, read, tap, read and it
+  reported the VIP trial login requirement. The final VIP prompt named a
+  different song, so the local model's last-screen reading remains imperfect;
+  local inference itself is still slow.

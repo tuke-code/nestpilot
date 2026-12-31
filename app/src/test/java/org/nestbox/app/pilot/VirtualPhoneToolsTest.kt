@@ -77,6 +77,24 @@ class VirtualPhoneToolsTest {
     }
 
     @Test
+    fun prefersClickableContainerOverNonClickableChildLabel() {
+        val screen = UiScreen(
+            packageName = "com.example.tabs",
+            width = 720,
+            height = 1280,
+            nodes = listOf(
+                node(text = "", desc = "搜索", clickable = true, top = 1076),
+                node(text = "搜索", clickable = false, top = 1095),
+            ),
+        )
+        val chosen = findTapNode(screen, "搜索")!!
+        assertTrue(chosen.clickable)
+        assertEquals("搜索", chosen.contentDesc)
+        assertEquals(360, chosen.centerX)
+        assertEquals(1136, chosen.centerY)
+    }
+
+    @Test
     fun prefersEnabledNodesWhenTextMatches() {
         val screen = UiScreen(
             packageName = "com.android.settings",

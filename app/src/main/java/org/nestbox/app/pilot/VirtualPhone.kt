@@ -340,9 +340,9 @@ internal fun findTapNode(screen: UiScreen, query: String): UiNode? {
             if (!exact && !contains) return@mapNotNull null
             val rank = listOf(
                 if (exact) 0 else 1,
-                if (text.contains(normalizedQuery)) 0 else 1,
                 if (node.clickable) 0 else 1,
                 if (node.enabled) 0 else 1,
+                if (text.contains(normalizedQuery)) 0 else 1,
             )
             Ranked(node, rank, node.width.toLong() * node.height.toLong())
         }
@@ -964,26 +964,79 @@ internal class VirtualPhone(
     }
 
     private fun loadScreen(): UiScreen {
-        var detail = ""
-        repeat(2) { attempt ->
-            val result = guest(
-                listOf(
-                    "/system/bin/sh",
-                    "-c",
-                    "rm -f /data/local/tmp/nestpilot-ui.xml; uiautomator dump --compressed /data/local/tmp/nestpilot-ui.xml >/dev/null 2>&1; cat /data/local/tmp/nestpilot-ui.xml 2>/dev/null",
-                ),
-                25,
+        // The stock `uiautomator dump` command waits up to ten seconds for the
+        // UI to become idle and then gives up on apps with continuous
+        // animations (NetEase Cloud Music, for example). That also blocked
+        // every tap/input that depends on this tree. The bundled helper reads
+        // the active accessibility root directly, without the idle wait.
+        val fastDetail: String
+        if (ensureUiDumpHelper()) {
+            val (screen, detail) = runScreenDump(
+                command = "rm -f /data/local/tmp/nestpilot-ui.xml /data/local/tmp/nestpilot-ui-dump.log; " +
+                "CLASSPATH=/system/framework/android.test.base.jar:/system/framework/android.test.runner.jar:" +
+                "/system/framework/android.test.mock.jar:/system/framework/uiautomator.jar:" +
+                "/data/local/tmp/nestpilot-uiautomator.jar " +
+                "/system/bin/app_process /system/bin com.android.commands.uiautomator.Launcher runtest " +
+                "-e class org.nestbox.app.pilot.NestPilotUiDumpTest " +
+                "-e output nestpilot-ui.xml " +
+                "-e jars /data/local/tmp/nestpilot-uiautomator.jar " +
+                ">/data/local/tmp/nestpilot-ui-dump.log 2>&1; " +
+                "if [ -s /data/local/tmp/nestpilot-ui.xml ]; then cat /data/local/tmp/nestpilot-ui.xml; " +
+                "else tail -n 12 /data/local/tmp/nestpilot-ui-dump.log 2>/dev/null; fi",
+                timeoutSeconds = 25,
+                failurePrefix = "快速读取失败",
             )
-            val start = result.output.indexOf("<hierarchy")
-            if (start >= 0) {
-                parseUiScreen(result.output.substring(start))?.let { return it }
-                detail = "界面层级为空"
-            } else {
-                detail = outputSummary(result.output)
-            }
-            if (attempt == 0) Thread.sleep(350)
+            if (screen != null) return screen
+            fastDetail = detail
+        } else {
+            fastDetail = "快速读取组件不可用"
         }
-        throw PhoneToolException("无法读取虚拟手机当前界面（可能正在动画、黑屏或锁屏）。$detail")
+        val (stock, stockDetail) = runScreenDump(
+            command = "rm -f /data/local/tmp/nestpilot-ui.xml; " +
+                "uiautomator dump --compressed /data/local/tmp/nestpilot-ui.xml " +
+                ">/data/local/tmp/nestpilot-ui-stock.log 2>&1; " +
+                "if [ -s /data/local/tmp/nestpilot-ui.xml ]; then cat /data/local/tmp/nestpilot-ui.xml; " +
+                "else tail -n 6 /data/local/tmp/nestpilot-ui-stock.log 2>/dev/null; fi",
+            timeoutSeconds = 25,
+            failurePrefix = "系统读取失败",
+        )
+        if (stock != null) return stock
+        val detail = listOf(fastDetail, stockDetail).filter { it.isNotBlank() }.joinToString("；")
+        throw PhoneToolException("无法读取虚拟手机当前界面（可能正在动画、黑屏或锁屏）。${detail.ifEmpty { "没有返回错误信息。" }}")
+    }
+
+    private fun runScreenDump(
+        command: String,
+        timeoutSeconds: Long,
+        failurePrefix: String,
+    ): Pair<UiScreen?, String> {
+        val result = guest(listOf("/system/bin/sh", "-c", command), timeoutSeconds)
+        val start = result.output.indexOf("<hierarchy")
+        if (start >= 0) {
+            parseUiScreen(result.output.substring(start))?.let { return it to "" }
+            return null to "$failurePrefix：界面层级为空"
+        }
+        return null to "$failurePrefix：${outputSummary(result.output)}"
+    }
+
+    /**
+     * The helper is a tiny dex jar run with the guest's UiAutomator test
+     * runner via app_process. The container root is shared with the guest
+     * filesystem, so the asset can be copied directly into the guest's
+     * /data/local/tmp. It is re-copied when the bundled asset changes.
+     */
+    private fun ensureUiDumpHelper(): Boolean {
+        return try {
+            val bytes = appContext.assets.open("uiautomator/nestpilot-uiautomator.jar").use { it.readBytes() }
+            val helper = File(Vm.containerDir(appContext, containerId), "root/data/local/tmp/nestpilot-uiautomator.jar")
+            if (!helper.isFile || !helper.readBytes().contentEquals(bytes)) {
+                helper.parentFile?.mkdirs()
+                helper.writeBytes(bytes)
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun installedPackages(): Set<String> {
