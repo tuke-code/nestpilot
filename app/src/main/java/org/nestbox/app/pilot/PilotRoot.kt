@@ -371,6 +371,11 @@ fun PilotRoot() {
         }
     }
 
+    val targetVmStatus = targetVm?.let { VmClient.statusOf(slots, it.id) }
+    val phonePreviewVisible = backStack.lastOrNull() == PilotScreen.ChatHome &&
+        state.chatMessages.isNotEmpty() &&
+        targetVmStatus?.state == VmState.RUNNING
+
     Box(modifier = Modifier.fillMaxSize().pilotBackground()) {
         Box(
             modifier = Modifier
@@ -419,6 +424,7 @@ fun PilotRoot() {
                     state = state,
                     targetVmLabel = targetVm?.let { androidLabel(it.androidApi) },
                     targetVmId = targetVm?.id,
+                    reservePreviewSpace = phonePreviewVisible,
                     onOpenMenu = { menuOpen = true },
                     onChooseVm = { vmPickerOpen = true },
                     onSelfOperate = {
@@ -542,6 +548,12 @@ fun PilotRoot() {
             }
         }
 
+        ChatPhonePreview(
+            visible = phonePreviewVisible,
+            status = targetVmStatus,
+            onOpen = { targetVm?.let { openDisplayOrStart(it.id) } },
+        )
+
         if (vmPickerOpen) {
             PilotVmPickerSheet(
                 containers = containers,
@@ -617,7 +629,7 @@ fun PilotRoot() {
                 Text("原型说明", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5C7367))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件；API Key 加密保存在本机。虚拟手机自动操作与任务演示仍是后续功能。",
+                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件；API Key 加密保存在本机。支持工具调用的本地模型可以真实打开应用、点击、滑动和输入虚拟手机；云端工具调用、危险操作确认和停止控制仍在后续。",
                     fontSize = 10.5.sp,
                     lineHeight = 16.sp,
                     color = Color(0xFF7C9085),

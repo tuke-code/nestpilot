@@ -56,8 +56,12 @@ private data class OnboardingSlide(
 private val onboardingSlides = listOf(
     OnboardingSlide(
         title = "把虚拟手机的事，\n交给 AI 操作员",
-        body = "说出你的目标，它会在选中的虚拟机里看屏幕、点按、输入，并把每一步告诉你。",
-        bullets = listOf("只操作虚拟机，不碰宿主 App 和账号", "任务期间悬浮窗一直在右上角", "危险操作先停下来问你"),
+        body = "说出你的目标，它会用支持工具调用的本地模型，在选中的虚拟机里打开应用、点按、输入并读取屏幕。",
+        bullets = listOf(
+            "只操作虚拟机，不碰宿主 App 和账号",
+            "对话开始后，左上角显示可拖动的实时小窗",
+            "点一下小窗即可查看完整虚拟机画面",
+        ),
         art = 0,
     ),
     OnboardingSlide(

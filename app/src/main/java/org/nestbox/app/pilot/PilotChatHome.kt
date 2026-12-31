@@ -84,6 +84,7 @@ fun PilotChatHomeScreen(
     state: PilotAppState,
     targetVmLabel: String?,
     targetVmId: String?,
+    reservePreviewSpace: Boolean,
     onOpenMenu: () -> Unit,
     onChooseVm: () -> Unit,
     onSelfOperate: () -> Unit,
@@ -277,6 +278,9 @@ fun PilotChatHomeScreen(
                 .fillMaxWidth()
                 .verticalScroll(scroll),
         ) {
+            if (reservePreviewSpace && state.chatMessages.isNotEmpty()) {
+                Spacer(Modifier.height(ChatPreviewReservedHeight))
+            }
             if (state.chatMessages.isEmpty()) {
                 Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                     HomeHero()
@@ -309,14 +313,14 @@ fun PilotChatHomeScreen(
                         modifier = Modifier.padding(top = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        SuggestionChip(PilotIcons.Cart, "看看购物车有没有降价商品") {
-                            draft = "看看购物车有没有降价商品"
+                        SuggestionChip(PilotIcons.Sparkle, "看看虚拟手机当前显示什么") {
+                            draft = "看看虚拟手机当前显示什么"
                         }
                         SuggestionChip(PilotIcons.Sliders, "在 Android 13 里打开设置") {
                             draft = "在 Android 13 里打开设置"
                         }
-                        SuggestionChip(PilotIcons.Clock, "每 30 分钟帮我检查一次") {
-                            draft = "每 30 分钟帮我检查一次购物车有没有降价"
+                        SuggestionChip(PilotIcons.Clock, "打开虚拟手机上的时钟") {
+                            draft = "打开虚拟手机上的时钟"
                         }
                     }
                     Spacer(Modifier.height(24.dp))

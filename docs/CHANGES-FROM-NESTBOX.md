@@ -102,6 +102,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `CloudApi.kt` | Direct HTTP clients for OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Gemini generateContent; provider model-list fetching/discovery, connection checks that confirm the selected model, image/text attachments, response parsing, error redaction. |
 | `PilotCloudScreens.kt` | Cloud model list with visible delete, provider picker, per-provider configuration form with auto-fetched searchable model selector and confirm dialogs. |
 | `PilotChatHome.kt` | Real chat home: welcome/thread states, model picker sheet, attachment picker sheet (camera/album/file), composer model chip, draft previews and message rendering. |
+| `PilotPhonePreview.kt` | Draggable in-app live preview of the selected running virtual phone, placed in the upper-left of an active chat and layered under the drawer/modal scrims. Uses the inherited `GuestPreview` surface path; tapping opens the full display, the header strip drags the card, and offsets are clamped to the visible safe area. |
 | `PilotComponents.kt` | Shared cards, pills, inputs, switches, progress bars and brand mark. |
 | `PilotChatScreens.kt` | Shared home illustration/VM row helpers and the retained seeded task-preview screen (no longer launched by chat home). |
 | `PilotOnboarding.kt` | Skippable three-page introduction and the mandatory preparation checklist, including the embedded live device-check card. |
@@ -311,6 +312,25 @@ mandatory:
   Gemma 4 E4B loops and separately exercised all seven tools against Android
   13. Those model runs took about 19 s and 51 s respectively, including loading
   the model, so shell transport was not the dominant cost.
+- The chat now has a real live virtual-phone preview instead of only the seeded
+  task prototype's drawing. When the visible chat has messages and the selected
+  virtual phone is running, `PilotPhonePreview` puts a small draggable window at
+  the upper left. Its header strip drags (clamped to the safe drawing area) and
+  tapping the picture opens the full display. It reuses the inherited
+  `GuestPreview` surface path, including software rendering and guest rotation,
+  and the existing lifecycle observer releases its surface when the activity is
+  stopped, so the full display and the preview can hand the renderer over. The
+  chat reserves top space for the card's default position, so a short newly
+  started thread begins below it; scrolling longer threads can still pass
+  underneath it. The preview is composited only on the chat screen; it is not
+  persisted and not a system picture-in-picture window. It does not feed pixels
+  to the model; phone tools still read the accessibility hierarchy.
+- The onboarding copy now describes the implemented behavior (tool-capable
+  local models, the draggable upper-left live preview, and tapping it for full
+  screen) instead of promising a right-corner preview or automatic
+  dangerous-action confirmation. The drawer's prototype note, the model
+  picker's capability labels and the empty-chat examples were updated to match
+  the tools that are actually available.
 - **+** opens 拍照 / 相册 / 文件. Images from the camera or picker are decoded
   with EXIF orientation, reduced to at most 1280 px, JPEG-compressed and kept
   in private `files/chat_attachments`; text files up to 256 KiB are read as
@@ -430,10 +450,12 @@ mandatory:
   Distill does not). Cloud tool calling and the retained seeded
   `PilotTaskScreen` preview are not wired. There is no dangerous-action
   confirmation, stop control, agent memory, screenshot/vision observation or
-  task picture-in-picture. `input_text` accepts printable ASCII only. The tools
-  run as guest root through `GuestShell` and can change the virtual phone's
-  data; a successful input event only means the command was accepted, not that
-  the intended screen changed. Small local models can choose the wrong control,
+  Android system picture-in-picture. A live preview of the running target is
+  shown inside chat (upper left, draggable) but is not persisted and is not a
+  system PiP window. `input_text` accepts printable ASCII only. The tools run
+  as guest root through `GuestShell` and can change the virtual phone's data;
+  a successful input event only means the command was accepted, not that the
+  intended screen changed. Small local models can choose the wrong control,
   fail a multi-step task or reach the runtime's tool-call limit.
 - Local downloads are in-process (no WorkManager/foreground service), so a
   download pauses if the app process is killed and resumes from its `.part`
