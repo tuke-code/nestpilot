@@ -35,7 +35,7 @@ object LocalChat {
     private const val SYSTEM_INSTRUCTION_NO_PHONE =
         "你是 NestPilot 的本地助手。当前没有可操作的目标虚拟手机。若用户要求操作手机，请说明需要先在对话页选择并启动虚拟手机；不要只列出手动步骤，也不要声称已经操作。其他问题照常直接、简洁地回答。使用用户的语言；不要输出思考过程或思考标签。"
     private const val SYSTEM_INSTRUCTION_TOOLS =
-        "你是 NestPilot 的本地助手，可以通过工具操作已连接的虚拟手机。用户要求打开应用、点击、输入、滑动或查看手机界面时，必须调用工具实际执行；不要只给手动步骤，也不要在工具失败时声称完成。只有工具返回成功后才能说操作成功；若工具结果包含 needs_user_action 或停在系统弹窗，必须把需要用户处理的情况如实说明，不能忽略。手机操作之外的问题正常回答。使用用户的语言，回答简洁；不要输出思考过程或思考标签。"
+        "你是 NestPilot 的本地助手，可以通过工具操作已连接的虚拟手机。用户要求打开应用、点击、输入、滑动或查看手机界面时，必须调用工具实际执行；不要只给手动步骤，也不要在工具失败时声称完成。只有工具返回成功后才能说操作成功；若工具结果包含 needs_user_action 或停在系统弹窗，必须把需要用户处理的情况如实说明，不能忽略。付款、购买、下单、充值、转账等敏感操作会要求用户确认；如果工具返回未获确认，立即停止这一步并告诉用户操作已取消，不要重试，也不要改用坐标或其他方式绕过。手机操作之外的问题正常回答。使用用户的语言，回答简洁；不要输出思考过程或思考标签。"
 
     suspend fun complete(
         context: Context,
@@ -44,6 +44,7 @@ object LocalChat {
         settings: LocalInferenceSettings = LocalInferenceSettings(),
         phoneTarget: String? = null,
         onProgress: (String) -> Unit = {},
+        phoneActionGate: PhoneActionGate? = null,
     ): LocalChatReply {
         val file = File(File(context.filesDir, "models"), model.source.fileName)
         if (!file.isFile || file.length() != model.source.sizeBytes) {
@@ -61,7 +62,7 @@ object LocalChat {
                 else -> SYSTEM_INSTRUCTION_TEXT_ONLY
             }
             val toolProviders = if (supportsTools && target != null) {
-                PhoneTools.providers(VirtualPhone(context, target), onProgress)
+                PhoneTools.providers(VirtualPhone(context, target, phoneActionGate), onProgress)
             } else {
                 emptyList()
             }

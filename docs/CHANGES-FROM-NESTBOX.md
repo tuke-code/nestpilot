@@ -90,7 +90,11 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `LocalChat.kt` | Multi-turn chat for an installed local model through LiteRT-LM with GPU/CPU selection and capability-gated sampler, context, thinking and speculative-decoding settings; compact transcript, engine released after each reply. Adds native phone tools when the model metadata advertises function calling and a target guest is supplied. |
 | `LocalReplyText.kt` | Pure helper that strips inline XML-style think blocks, closing-only think terminators, and unterminated reasoning tags before a local reply is displayed. |
 | `PhoneTools.kt` | Seven OpenAPI/LiteRT-LM tool definitions for the virtual phone (`open_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text`, `press`), argument helpers, JSON results, progress labels and error containment. |
-| `VirtualPhone.kt` | Guest-side execution and parsing for the phone tools: readiness polling, foreground checks, `pm list packages` app resolution, `uiautomator` XML parsing and label ranking, tap/swipe/key/text injection through `GuestShell`, and pure helpers for activity/app/geometry parsing. |
+| `VirtualPhone.kt` | Guest-side execution and parsing for the phone tools: readiness polling, foreground checks, package/alias/label app resolution with an explicit launcher component, `uiautomator` XML parsing and label ranking, tap/swipe/key/text injection through `GuestShell` (ASCII typing, Unicode clipboard paste), payment-risk checks with confirmation, and pure helpers for activity/app/geometry parsing. |
+| `InstalledAppLabels.kt` | Reads Chinese, English and current-locale application labels from guest APKs under `/data/app` without installing them on the host; parses `pm list packages -f -3` paths and matches a spoken app name to a package. |
+| `PhoneActionRisk.kt` | Pure best-effort detection of payment, purchase, order, checkout, transfer and subscription actions from button labels, checkout-like page cues and currency amounts; excludes navigation-like rows and also evaluates raw-tap locations. |
+| `PhoneActionGate.kt` | Thread-safe confirmation bridge for blocking tool calls: publishes the pending request as a flow, releases the tool thread on an explicit confirm, and denies cancel, timeout, nested requests and lifecycle cancellation. |
+| `PilotPhoneConfirmation.kt` | In-app confirmation dialog for risky phone actions, showing what the AI wants to tap and requiring the explicit **确认执行** button. |
 | `LocalInferenceSettings.kt` | Local inference preferences (backend, sampling, context, thinking budget, speculative decoding) with defaults and range normalization. |
 | `LocalRuntime.kt` | Reads LiteRT-LM `ModelInfo` capabilities including function calling, constructs engine/conversation configs with optional tool providers, gates unsupported options, and falls back from GPU to CPU or from speculative to plain decoding with a user-visible notice. |
 | `PilotLocalModelRun.kt` | New on-device trial screen reachable from an installed model's play button; shows the actual GPU/CPU backend, opens the performance sheet and displays runtime fallback notices. |
@@ -120,7 +124,9 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/CloudEndpointCodecTest.kt` | Tests for encrypted endpoint JSON round-trip, skipping undecryptable records, and HTTPS/HTTP validity rules. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalInferenceSettingsTest.kt` | Tests for local inference defaults and clamping of sampler, context and thinking ranges. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalReplyTextTest.kt` | Tests for stripping local chain-of-thought variants while preserving plain answers. |
-| `app/src/test/java/org/nestbox/app/pilot/VirtualPhoneToolsTest.kt` | JVM tests for UI-hierarchy parsing, XML entities, text-match ranking, activity parsing, app aliases, key/swipe mappings, tool JSON and JSON result helpers. |
+| `app/src/test/java/org/nestbox/app/pilot/VirtualPhoneToolsTest.kt` | JVM tests for UI-hierarchy and launcher-component parsing, XML entities, text-match ranking, activity parsing, bilingual app labels, app aliases, key/swipe mappings, payment-risk decisions, tool JSON and JSON result helpers. |
+| `app/src/test/java/org/nestbox/app/pilot/PhoneActionGateTest.kt` | Concurrency tests for confirmation blocking, explicit approval, cancel, timeout, stale request IDs, nested-request rejection and lifecycle cancellation. |
+| `app/src/androidTest/java/org/nestbox/app/InstalledAppLabelsTest.kt` | Manual device check that Chinese and English labels can be read from a guest APK; skips when the target container is absent. |
 | `app/src/test/java/org/nestbox/app/pilot/PilotSetupGateTest.kt` | Tests for onboarding/setup/chat start routing and the ordered readiness gate (checks, created virtual phone, model). |
 | `app/src/androidTest/java/org/nestbox/app/PhoneAgentE2ETest.kt` | Manual device checks (skipped unless the target phone and named model files are installed) for direct open/read/tap/swipe/input/back/home actions and for Qwen2.5/Gemma 4 opening Settings through the full LiteRT-LM tool loop. |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
@@ -289,8 +295,12 @@ mandatory:
   `PhoneTools.kt` wraps each tool as an `OpenApiTool` whose result is a small
   JSON object; `VirtualPhone.kt` performs the action through `GuestShell.run`
   in the selected guest, never on the host phone's UI.
-- `open_app` resolves Chinese/English aliases or a package name against
-  `pm list packages`, launches it, and verifies the resumed foreground package.
+- `open_app` resolves built-in Chinese/English aliases, a package name, or
+  Chinese/English labels read from installed third-party APKs under the
+  guest's `/data/app`. It resolves the launcher component with
+  `cmd package resolve-activity --brief` and starts that component explicitly
+  with `am start -n` (an implicit `-p` launch failed for some side-loaded
+  packages), then verifies the resumed foreground package.
   If a system permission controller is in front after the launch, it returns
   success with `needs_user_action=permission_prompt` and an explanatory message
   instead of claiming the app reached the foreground; it never grants or denies
@@ -299,7 +309,10 @@ mandatory:
   with centers. `tap_text` ranks exact/clickable/enabled text or
   content-description matches and taps the chosen node center. `tap` and
   `swipe` send guest `input` events. `input_text` requires a focused EditText
-  and accepts printable ASCII only. `press` supports
+  and accepts printable ASCII directly; other text, including Chinese and
+  emoji, is placed in the guest clipboard with `nb-run clip set` and pasted
+  into the focused field, with content verification on normal text fields.
+  Line breaks, tabs and other control characters are rejected. `press` supports
   back/home/recents/enter/delete/wake. The pending reply bubble shows the
   current tool operation instead of the generic thinking label while a tool is
   running. Tool success is JSON with `ok:true` and a message; errors return
@@ -312,6 +325,25 @@ mandatory:
   Gemma 4 E4B loops and separately exercised all seven tools against Android
   13. Those model runs took about 19 s and 51 s respectively, including loading
   the model, so shell transport was not the dominant cost.
+- Payment-like actions now pass through `PhoneActionGate` before execution.
+  The detector covers pay/buy/order/checkout/transfer/subscribe labels in
+  Chinese or English, confirm-like labels on pages with prices, totals or
+  payment-method cues, raw coordinate taps on such pages, and Enter on such
+  pages. A blocking dialog shows the app and action and requires an explicit
+  **确认执行**; cancel, Back, outside-tap, ON_STOP and a 90-second timeout deny
+  it. The model receives an instruction and error text telling it not to retry
+  or bypass a cancelled action. Detection is best-effort and cannot see
+  unlabeled custom-drawn buttons; this is not a general confirmation system for
+  other destructive actions.
+- Additional device checks on Android 13 covered Unicode input: `input_text`
+  placed `中文测试` into the focused Settings search field through the guest
+  clipboard and verified the resulting field text. A temporary bilingual
+  checkout sample (label **Demo Shop** / **演示商店**, with **立即支付** and
+  **Buy now** buttons) was installed only for testing. Both labels opened it;
+  a cancelled pay tap did not change the page, while an approved tap produced
+  the button's result. In the real chat UI the confirmation dialog appeared for
+  **BUY NOW** and the final reply arrived only after confirming. That temporary
+  sample app is not part of the repository.
 - The chat now has a real live virtual-phone preview instead of only the seeded
   task prototype's drawing. When the visible chat has messages and the selected
   virtual phone is running, `PilotPhonePreview` puts a small draggable window at
@@ -448,15 +480,23 @@ mandatory:
 - Phone operation is local-only and only for models whose metadata advertises
   function calling (the installed Qwen2.5 1.5B and Gemma 4 E4B do; DeepSeek-R1
   Distill does not). Cloud tool calling and the retained seeded
-  `PilotTaskScreen` preview are not wired. There is no dangerous-action
-  confirmation, stop control, agent memory, screenshot/vision observation or
-  Android system picture-in-picture. A live preview of the running target is
-  shown inside chat (upper left, draggable) but is not persisted and is not a
-  system PiP window. `input_text` accepts printable ASCII only. The tools run
-  as guest root through `GuestShell` and can change the virtual phone's data;
-  a successful input event only means the command was accepted, not that the
-  intended screen changed. Small local models can choose the wrong control,
-  fail a multi-step task or reach the runtime's tool-call limit.
+  `PilotTaskScreen` preview are not wired. Payment-like taps have a
+  best-effort confirmation gate, but there is no general confirmation for other
+  destructive actions, no stop control, no agent memory, no screenshot/vision
+  observation and no Android system picture-in-picture. The gate can miss
+  unlabeled custom-drawn controls or unusual wording and can show false
+  positives for navigation rows; it is not a security boundary. A live preview
+  of the running target is shown inside chat (upper left, draggable) but is not
+  persisted and is not a system PiP window. `input_text` accepts ASCII directly
+  and Unicode via clipboard paste; line breaks and control characters are
+  rejected, and masked password fields cannot be content-verified. App-name
+  lookup relies on built-in aliases for system apps and labels read from
+  third-party APKs; split-only localizations or apps not installed in the guest
+  may fall back to requiring a package name. The tools run as guest root
+  through `GuestShell` and can change the virtual phone's data; a successful
+  input event only means the command was accepted, not that the intended screen
+  changed. Small local models can choose the wrong control, fail a multi-step
+  task or reach the runtime's tool-call limit.
 - Local downloads are in-process (no WorkManager/foreground service), so a
   download pauses if the app process is killed and resumes from its `.part`
   file when restarted. Local chat/trial use text input and allow GPU or CPU

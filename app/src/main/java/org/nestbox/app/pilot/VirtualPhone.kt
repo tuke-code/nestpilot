@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.nestbox.app.GuestShell
 import org.nestbox.app.Vm
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -34,6 +35,7 @@ internal data class UiNode(
     val focused: Boolean,
     val editable: Boolean,
     val enabled: Boolean,
+    val password: Boolean = false,
     val left: Int,
     val top: Int,
     val right: Int,
@@ -67,6 +69,7 @@ private val BOUNDS = Regex("\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]")
 private val XML_ENTITY = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|lt|gt|amp|quot|apos);")
 private val TOP_ACTIVITY = Regex("""([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/([^\s}]+)""")
 private val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+")
+private val LAUNCHER_COMPONENT = Regex("""([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/([A-Za-z0-9_.$]+)""")
 private val WHITESPACE = Regex("\\s+")
 private val APP_NAME_KEY_SEPARATORS = Regex("[\\s_-]+")
 
@@ -134,6 +137,7 @@ internal fun parseUiScreen(xml: String): UiScreen? {
             focused = attrs["focused"] == "true",
             editable = className.contains("EditText") || className.contains("AutoCompleteTextView"),
             enabled = attrs["enabled"] != "false",
+            password = attrs["password"] == "true",
             left = left,
             top = top,
             right = right,
@@ -158,6 +162,13 @@ internal fun parseTopActivity(output: String): ForegroundApp? {
         ?: return null
     val match = TOP_ACTIVITY.find(line) ?: return null
     return ForegroundApp(match.groupValues[1], match.groupValues[2])
+}
+
+/** Picks the component from `cmd package resolve-activity --brief`. */
+internal fun parseLauncherComponent(output: String): String? {
+    return output.lineSequence()
+        .map { it.trim() }
+        .firstOrNull { LAUNCHER_COMPONENT.matches(it) }
 }
 
 /** True when a system permission dialog is in front of the launched app. */
@@ -217,9 +228,79 @@ internal val APP_ALIASES: Map<String, List<String>> = mapOf(
     "启动器" to listOf("com.android.launcher3"),
     "桌面" to listOf("com.android.launcher3"),
     "launcher" to listOf("com.android.launcher3"),
+    "微信" to listOf("com.tencent.mm"),
+    "wechat" to listOf("com.tencent.mm"),
+    "weixin" to listOf("com.tencent.mm"),
+    "qq" to listOf("com.tencent.mobileqq"),
+    "腾讯qq" to listOf("com.tencent.mobileqq"),
+    "淘宝" to listOf("com.taobao.taobao"),
+    "taobao" to listOf("com.taobao.taobao"),
+    "支付宝" to listOf("com.eg.android.AlipayGphone"),
+    "alipay" to listOf("com.eg.android.AlipayGphone"),
+    "抖音" to listOf("com.ss.android.ugc.aweme"),
+    "douyin" to listOf("com.ss.android.ugc.aweme"),
+    "tiktok" to listOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill"),
+    "京东" to listOf("com.jingdong.app.mall"),
+    "jd" to listOf("com.jingdong.app.mall"),
+    "拼多多" to listOf("com.xunmeng.pinduoduo"),
+    "pinduoduo" to listOf("com.xunmeng.pinduoduo"),
+    "小红书" to listOf("com.xingin.xhs"),
+    "xiaohongshu" to listOf("com.xingin.xhs"),
+    "rednote" to listOf("com.xingin.xhs"),
+    "哔哩哔哩" to listOf("tv.danmaku.bili"),
+    "bilibili" to listOf("tv.danmaku.bili"),
+    "b站" to listOf("tv.danmaku.bili"),
+    "微博" to listOf("com.sina.weibo"),
+    "weibo" to listOf("com.sina.weibo"),
+    "钉钉" to listOf("com.alibaba.android.rimet"),
+    "dingtalk" to listOf("com.alibaba.android.rimet"),
+    "美团" to listOf("com.sankuai.meituan"),
+    "meituan" to listOf("com.sankuai.meituan"),
+    "饿了么" to listOf("me.ele"),
+    "eleme" to listOf("me.ele"),
+    "大众点评" to listOf("com.dianping.v1"),
+    "dianping" to listOf("com.dianping.v1"),
+    "高德地图" to listOf("com.autonavi.minimap"),
+    "高德" to listOf("com.autonavi.minimap"),
+    "amap" to listOf("com.autonavi.minimap"),
+    "gaode" to listOf("com.autonavi.minimap"),
+    "百度地图" to listOf("com.baidu.BaiduMap"),
+    "baidumap" to listOf("com.baidu.BaiduMap"),
+    "百度" to listOf("com.baidu.searchbox"),
+    "baidu" to listOf("com.baidu.searchbox"),
+    "网易云音乐" to listOf("com.netease.cloudmusic"),
+    "neteasecloudmusic" to listOf("com.netease.cloudmusic"),
+    "qq音乐" to listOf("com.tencent.qqmusic"),
+    "qqmusic" to listOf("com.tencent.qqmusic"),
+    "腾讯视频" to listOf("com.tencent.qqlive"),
+    "tencentvideo" to listOf("com.tencent.qqlive"),
+    "爱奇艺" to listOf("com.qiyi.video"),
+    "iqiyi" to listOf("com.qiyi.video"),
+    "优酷" to listOf("com.youku.phone"),
+    "youku" to listOf("com.youku.phone"),
+    "闲鱼" to listOf("com.taobao.idlefish"),
+    "xianyu" to listOf("com.taobao.idlefish"),
+    "goofish" to listOf("com.taobao.idlefish"),
+    "携程" to listOf("ctrip.android.view"),
+    "ctrip" to listOf("ctrip.android.view"),
+    "wps" to listOf("cn.wps.moffice_eng"),
+    "wpsoffice" to listOf("cn.wps.moffice_eng"),
+    "telegram" to listOf("org.telegram.messenger"),
+    "电报" to listOf("org.telegram.messenger"),
+    "whatsapp" to listOf("com.whatsapp"),
+    "gmail" to listOf("com.google.android.gm"),
+    "youtube" to listOf("com.google.android.youtube"),
+    "instagram" to listOf("com.instagram.android"),
+    "facebook" to listOf("com.facebook.katana"),
+    "twitter" to listOf("com.twitter.android"),
+    "googlemaps" to listOf("com.google.android.apps.maps"),
+    "谷歌地图" to listOf("com.google.android.apps.maps"),
+    "playstore" to listOf("com.android.vending"),
+    "谷歌商店" to listOf("com.android.vending"),
+    "应用商店" to listOf("com.android.vending"),
 )
 
-private fun normalizeAppName(raw: String): String =
+internal fun normalizeAppName(raw: String): String =
     raw.trim().lowercase(Locale.ROOT).replace(APP_NAME_KEY_SEPARATORS, "")
 
 /**
@@ -363,8 +444,10 @@ private val KEY_LABELS = mapOf(
 internal class VirtualPhone(
     context: Context,
     val containerId: String,
+    private val confirmationGate: PhoneActionGate? = null,
 ) {
     private val appContext = context.applicationContext
+    private var thirdPartyLabelCache: List<InstalledAppLabels>? = null
 
     fun openApp(app: String): String {
         ensureReady()
@@ -372,23 +455,19 @@ internal class VirtualPhone(
         if (query.isEmpty()) return phoneJson(false, "缺少应用名称。")
         val installed = installedPackages()
         val packageName = resolveInstalledApp(query, installed)
+            ?: (if (!PACKAGE_NAME.matches(query)) resolveThirdPartyApp(query) else null)
             ?: return phoneJson(
                 false,
-                "找不到已安装的应用「${compactLabel(query)}」。请直接使用包名，或使用名称：设置、相机、时钟、联系人、电话、信息、音乐、相册、文件、浏览器、日历、计算器。",
+                "在虚拟手机里没有找到匹配「${compactLabel(query)}」的已安装应用。请确认它已经安装在这台虚拟手机里，或者直接使用应用包名（例如 com.android.settings）。",
             )
         val launch = if (packageName == SETTINGS_PACKAGE) {
             guest(listOf("/system/bin/sh", "-c", "am start -W -a android.settings.SETTINGS"), 20)
         } else {
-            guest(
-                listOf(
-                    "/system/bin/sh",
-                    "-c",
-                    "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p \"\$1\"",
-                    "sh",
-                    packageName,
-                ),
-                20,
-            )
+            val component = resolveLauncherComponent(packageName)
+                ?: return phoneJson(false, "应用 $packageName 没有可启动的界面。", {
+                    put("app", packageName)
+                })
+            guest(listOf("/system/bin/sh", "-c", "am start -W -n \"\$1\"", "sh", component), 20)
         }
         if (commandFailed(launch)) {
             return phoneJson(false, "启动应用失败：${outputSummary(launch.output)}", {
@@ -447,6 +526,14 @@ internal class VirtualPhone(
             ?: return phoneJson(false, "没有找到文字「${compactLabel(query)}」。", {
                 put("visible", JSONArray(visibleLabels(screen)))
             })
+        val risk = tapRiskReason(node.label, screen)
+        if (risk != null) {
+            val denied = requireConfirmationOrDeny(
+                "AI 想在虚拟手机（${screen.packageName}）上点击「${compactLabel(node.label)}」。$risk。\n" +
+                    "这可能会产生真实订单、扣款或资金变动。只有点「确认执行」后才会点击；取消不会执行。",
+            )
+            if (denied != null) return phoneJson(false, denied)
+        }
         val result = inputTap(node.centerX, node.centerY)
         if (commandFailed(result)) {
             return phoneJson(false, "点击失败：${outputSummary(result.output)}")
@@ -466,6 +553,14 @@ internal class VirtualPhone(
         val screen = loadScreen()
         if (x !in 0 until screen.width || y !in 0 until screen.height) {
             return phoneJson(false, "坐标 ($x, $y) 超出虚拟手机屏幕范围 ${screen.width}x${screen.height}。")
+        }
+        val risk = rawTapRiskReason(screen, x, y)
+        if (risk != null) {
+            val denied = requireConfirmationOrDeny(
+                "AI 想在虚拟手机（${screen.packageName}）上点击屏幕坐标 ($x, $y)。$risk。\n" +
+                    "这可能会产生真实订单、扣款或资金变动。只有点「确认执行」后才会点击；取消不会执行。",
+            )
+            if (denied != null) return phoneJson(false, denied)
         }
         val result = inputTap(x, y)
         if (commandFailed(result)) {
@@ -508,23 +603,27 @@ internal class VirtualPhone(
         ensureReady()
         if (text.isEmpty()) return phoneJson(false, "缺少要输入的文本。")
         if (text.length > 500) return phoneJson(false, "一次最多输入 500 个字符。")
-        if (text.any { it.code < 0x20 || it.code > 0x7E }) {
-            return phoneJson(false, "当前输入工具只支持英文、数字和英文标点，不支持中文、emoji 或换行。")
+        if (text.any { it.isISOControl() }) {
+            return phoneJson(false, "换行、制表符和其他控制字符暂不支持。")
         }
         val screen = loadScreen()
-        val focusedInput = screen.nodes.any { it.editable && it.focused }
-        if (!focusedInput) {
+        val focusedInput = screen.nodes.firstOrNull { it.editable && it.focused }
+        if (focusedInput == null) {
             return phoneJson(false, "没有检测到已聚焦的输入框。请先用 tap_text 点击要输入的输入框，再调用 input_text。", {
                 put("visible", JSONArray(visibleLabels(screen)))
             })
         }
-        val result = guest(
-            listOf("/system/bin/sh", "-c", "input text \"\$1\"", "sh", text),
-            15,
-        )
-        if (commandFailed(result)) {
-            return phoneJson(false, "输入失败：${outputSummary(result.output)}")
+        val printableAscii = text.all { it.code in 0x20..0x7E }
+        val failure = if (printableAscii) {
+            val result = guest(
+                listOf("/system/bin/sh", "-c", "input text \"\$1\"", "sh", text),
+                15,
+            )
+            if (commandFailed(result)) "输入失败：${outputSummary(result.output)}" else null
+        } else {
+            pasteUnicodeText(text, focusedInput)
         }
+        if (failure != null) return phoneJson(false, failure)
         Thread.sleep(350)
         val foreground = foregroundApp()
         return phoneJson(true, "已输入文本。", {
@@ -533,11 +632,112 @@ internal class VirtualPhone(
         })
     }
 
+    private fun pasteUnicodeText(text: String, focusedInput: UiNode): String? {
+        val guestDir = Vm.containerDir(appContext, containerId)
+        val clip = runHostGuestTool(
+            listOf("clip", guestDir.absolutePath, "set", text),
+            8,
+        )
+        if (clip.exitCode != 0) {
+            return "无法把文字送到虚拟手机剪贴板：${outputSummary(clip.output)}"
+        }
+        Thread.sleep(150)
+        val before = focusedInput.text
+        if (
+            tryPastedText(
+                target = text,
+                before = before,
+                masked = focusedInput.password,
+                command = listOf(
+                    "/system/bin/sh",
+                    "-c",
+                    "input keycombination KEYCODE_CTRL_LEFT KEYCODE_V",
+                ),
+            )
+        ) {
+            return null
+        }
+        if (
+            tryPastedText(
+                target = text,
+                before = before,
+                masked = focusedInput.password,
+                command = listOf("/system/bin/sh", "-c", "input keyevent KEYCODE_PASTE"),
+            )
+        ) {
+            return null
+        }
+        return "文字已经送到剪贴板，但虚拟手机没有确认粘贴成功。请检查输入框是否仍聚焦，或在虚拟机里手动粘贴。"
+    }
+
+    private fun tryPastedText(
+        target: String,
+        before: String,
+        masked: Boolean,
+        command: List<String>,
+    ): Boolean {
+        val result = guest(command, 15)
+        val output = result.output
+        if (commandFailed(result) || output.contains("Unknown command", ignoreCase = true)) return false
+        if (masked) return true
+        Thread.sleep(250)
+        val normalizedBefore = singleLine(before)
+        val normalizedTarget = singleLine(target)
+        repeat(3) {
+            val after = try {
+                loadScreen().nodes.firstOrNull { it.editable && it.focused }?.text
+            } catch (_: Throwable) {
+                null
+            }
+            if (after != null) {
+                val normalizedAfter = singleLine(after)
+                if (
+                    normalizedAfter.contains(normalizedTarget) ||
+                    (normalizedAfter.isNotEmpty() && normalizedAfter != normalizedBefore)
+                ) {
+                    return true
+                }
+            }
+            Thread.sleep(200)
+        }
+        return false
+    }
+
+    private fun runHostGuestTool(args: List<String>, timeoutSeconds: Long): GuestShell.Result {
+        val out = File.createTempFile("guest-tool-", ".out", appContext.cacheDir)
+        return try {
+            val process = GuestShell.builder(appContext, args)
+                .redirectErrorStream(true)
+                .redirectOutput(out)
+                .start()
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                GuestShell.Result(-1, "(timed out after $timeoutSeconds s)")
+            } else {
+                GuestShell.Result(process.exitValue(), out.readText())
+            }
+        } catch (t: Throwable) {
+            GuestShell.Result(-1, t.message ?: t.javaClass.simpleName)
+        } finally {
+            out.delete()
+        }
+    }
+
     fun press(key: String): String {
         ensureReady()
         val normalized = key.trim().lowercase(Locale.ROOT)
         val code = keyCodeFor(normalized)
             ?: return phoneJson(false, "不支持的按键「${compactLabel(key)}」。请使用 back、home、recents、enter、delete 或 wake。")
+        if (normalized == "enter") {
+            val screen = loadScreen()
+            if (isPaymentPage(screen)) {
+                val denied = requireConfirmationOrDeny(
+                    "AI 想在虚拟手机（${screen.packageName}）的付款或订单页面按下回车键。\n" +
+                        "这可能提交订单或付款；只有点「确认执行」后才会按下；取消不会执行。",
+                )
+                if (denied != null) return phoneJson(false, denied)
+            }
+        }
         val result = guest(listOf("/system/bin/sh", "-c", "input keyevent $code"), 15)
         if (commandFailed(result)) {
             return phoneJson(false, "发送按键失败：${outputSummary(result.output)}")
@@ -566,6 +766,13 @@ internal class VirtualPhone(
             }
             Thread.sleep(500)
         }
+    }
+
+    private fun requireConfirmationOrDeny(message: String): String? {
+        val gate = confirmationGate
+            ?: return "这一步需要用户确认，但当前没有确认通道，所以没有执行。请告诉用户操作未执行。"
+        if (gate.requestConfirmation(message, risk = "payment")) return null
+        return "用户没有确认这次操作，因此没有执行。不要重试，也不要改用坐标、脚本或其他方式绕过；请直接告诉用户操作已取消。"
     }
 
     private fun isReady(): Boolean {
@@ -621,6 +828,22 @@ internal class VirtualPhone(
         return packages
     }
 
+    private fun resolveThirdPartyApp(query: String): String? {
+        val catalog = thirdPartyLabelCache ?: loadThirdPartyAppLabels().also { thirdPartyLabelCache = it }
+        return matchInstalledAppLabel(query, catalog)
+    }
+
+    private fun loadThirdPartyAppLabels(): List<InstalledAppLabels> {
+        val result = guest(listOf("/system/bin/sh", "-c", "pm list packages -f -3"), 15)
+        val root = File(Vm.containerDir(appContext, containerId), "root")
+        return parsePackagePathLines(result.output).mapNotNull { (packageName, guestPath) ->
+            val hostApk = File(root, guestPath.removePrefix("/"))
+            if (!hostApk.isFile) return@mapNotNull null
+            val labels = appLabelsFromArchive(appContext, hostApk)
+            if (labels.isEmpty()) null else InstalledAppLabels(packageName, labels)
+        }
+    }
+
     private fun foregroundApp(): ForegroundApp? {
         val result = guest(
             listOf(
@@ -643,6 +866,20 @@ internal class VirtualPhone(
             if (System.nanoTime() >= deadline) return latest
             Thread.sleep(300)
         }
+    }
+
+    private fun resolveLauncherComponent(packageName: String): String? {
+        val result = guest(
+            listOf(
+                "/system/bin/sh",
+                "-c",
+                "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \"\$1\"",
+                "sh",
+                packageName,
+            ),
+            15,
+        )
+        return parseLauncherComponent(result.output)
     }
 
     private fun inputTap(x: Int, y: Int): GuestShell.Result =

@@ -157,16 +157,25 @@ exists, local chat also gives the model seven native LiteRT-LM tools:
 LiteRT-LM executes the tool calls and feeds their JSON results back inside the
 same `Conversation.sendMessage` call. `VirtualPhone.kt` performs each action
 through the app's root guest shell inside the selected virtual phone.
-`read_screen` returns the compressed UIAutomator hierarchy as text labels,
-content descriptions and tap centers; `tap_text` ranks exact, clickable and
-enabled matches before tapping. `input_text` requires a focused EditText and
-accepts printable ASCII only. Models whose metadata lacks function calling
-(DeepSeek-R1 Distill in the checked files) receive no tools and are told to
-explain that they cannot operate the phone. When an app launches into a system
-permission dialog, the tool reports `needs_user_action=permission_prompt` and
-does not grant or deny the permission itself. Cloud endpoints do not use these
-tools. There is not yet a confirmation step for consequential actions, a stop
-button, or a screenshot/vision fallback; those limits and the app-level
+`open_app` resolves built-in aliases, package names, or Chinese/English labels
+read from installed third-party APKs, resolves the launcher component and
+verifies the foreground package. `read_screen` returns the compressed
+UIAutomator hierarchy as text labels, content descriptions and tap centers;
+`tap_text` ranks exact, clickable and enabled matches before tapping.
+`input_text` requires a focused EditText, types printable ASCII directly, and
+handles Chinese, other scripts and emoji through guest clipboard paste; line
+breaks and control characters are rejected. Models whose metadata lacks
+function calling (DeepSeek-R1 Distill in the checked files) receive no tools
+and are told to explain that they cannot operate the phone. When an app
+launches into a system permission dialog, the tool reports
+`needs_user_action=permission_prompt` and does not grant or deny the permission
+itself. Pay/buy/order/checkout/transfer/subscribe taps, confirm-like taps on
+checkout-like pages, raw taps on such pages and Enter on such pages pause for a
+blocking in-app confirmation; only an explicit 确认执行 releases the tool, and
+cancel/back/backgrounding/timeout deny it. This detector is best-effort and
+cannot see unlabeled custom-drawn controls. Cloud endpoints do not use these
+tools. There is no stop button, no general confirmation for other destructive
+actions, and no screenshot/vision fallback; those limits and the app-level
 behaviour are listed in the README and the change log.
 
 Each assistant reply records total elapsed time (including the model load for

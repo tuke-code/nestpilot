@@ -123,6 +123,21 @@ class VirtualPhoneToolsTest {
     }
 
     @Test
+    fun parsesLauncherComponentFromResolveActivity() {
+        val output = """
+            priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false
+            org.nestbox.test.hello/.HelloActivity
+        """.trimIndent()
+        assertEquals("org.nestbox.test.hello/.HelloActivity", parseLauncherComponent(output))
+        assertEquals(
+            "com.example.app/com.example.app.MainActivity",
+            parseLauncherComponent("No activity found\ncom.example.app/com.example.app.MainActivity\n"),
+        )
+        assertNull(parseLauncherComponent("priority=0 preferredOrder=0"))
+        assertNull(parseLauncherComponent(""))
+    }
+
+    @Test
     fun detectsSystemPermissionPromptsInFrontOfApps() {
         assertTrue(
             isPermissionPrompt(
@@ -146,6 +161,60 @@ class VirtualPhoneToolsTest {
     }
 
     @Test
+    fun recognisesPaymentButtonsWhileSkippingNavigationRows() {
+        val empty = screenOf()
+        assertTrue(tapRiskReason("立即支付", empty) != null)
+        assertTrue(tapRiskReason("Buy now", empty) != null)
+        assertTrue(isPaymentActionLabel("提交订单"))
+        assertTrue(isPaymentActionLabel("Checkout"))
+        assertFalse(isPaymentActionLabel("支付方式"))
+        assertFalse(isPaymentActionLabel("Payment methods"))
+        assertFalse(isPaymentActionLabel("Payment history"))
+        assertFalse(isPaymentActionLabel("Settings"))
+        assertFalse(isPaymentActionLabel("Confirm"))
+        assertTrue(isConfirmActionLabel("Confirm"))
+        assertTrue(isConfirmActionLabel("确认"))
+        assertFalse(isPaymentPage(empty))
+    }
+
+    @Test
+    fun confirmationIsRequiredForConfirmButtonsOnCheckoutPages() {
+        val checkout = screenOf(
+            node(text = "合计 ¥99.00", top = 100),
+            node(text = "Confirm", clickable = true, top = 300),
+        )
+        assertTrue(isPaymentPage(checkout))
+        assertTrue(tapRiskReason("Confirm", checkout) != null)
+        assertTrue(tapRiskReason("继续", checkout) != null)
+
+        val orderSummary = screenOf(node(text = "Order total $12.50", top = 100))
+        assertTrue(isPaymentPage(orderSummary))
+        assertTrue(tapRiskReason("Proceed", orderSummary) != null)
+
+        val safe = screenOf(node(text = "Search settings", top = 100))
+        assertFalse(isPaymentPage(safe))
+        assertNull(tapRiskReason("Confirm", safe))
+        assertNull(tapRiskReason("Settings", safe))
+    }
+
+    @Test
+    fun rawTapsOnCheckoutPagesOrPayButtonsNeedConfirmation() {
+        val checkout = screenOf(
+            node(text = "合计 ¥99.00", top = 100),
+            node(text = "确认", top = 300),
+        )
+        assertTrue(rawTapRiskReason(checkout, 360, 360) != null)
+
+        val labeledPay = screenOf(node(text = "Buy now", clickable = true, top = 300))
+        assertTrue(rawTapRiskReason(labeledPay, 360, 360) != null)
+
+        val safe = screenOf(node(text = "Settings", clickable = true, top = 100))
+        assertNull(rawTapRiskReason(safe, 360, 160))
+        assertNull(rawTapRiskReason(safe, -1, 160))
+        assertNull(rawTapRiskReason(safe, 360, 2000))
+    }
+
+    @Test
     fun resolvesAliasesAndPackagesOnlyWhenInstalled() {
         val installed = setOf(
             "com.android.settings",
@@ -162,6 +231,57 @@ class VirtualPhoneToolsTest {
         assertNull(resolveInstalledApp("camera", installed))
         assertNull(resolveInstalledApp("Notes", installed))
         assertNull(resolveInstalledApp("", installed))
+    }
+
+    @Test
+    fun parsesPackagePathsThatContainEqualsSigns() {
+        val out = """
+            Warning: something
+            package:/data/app/~~abc==/com.example.shop-xyz==/base.apk=com.example.shop
+            package:/data/app/~~foo==/com.example.notes-bar==/base.apk=com.example.notes
+        """.trimIndent()
+        assertEquals(
+            listOf(
+                "com.example.shop" to "/data/app/~~abc==/com.example.shop-xyz==/base.apk",
+                "com.example.notes" to "/data/app/~~foo==/com.example.notes-bar==/base.apk",
+            ),
+            parsePackagePathLines(out),
+        )
+    }
+
+    @Test
+    fun matchesInstalledAppsByChineseOrEnglishLabels() {
+        val catalog = listOf(
+            InstalledAppLabels("com.tencent.mm", listOf("微信", "WeChat")),
+            InstalledAppLabels("com.example.wechathelper", listOf("WeChat Helper")),
+            InstalledAppLabels("com.example.onlyzh", listOf("测试购物")),
+        )
+        assertEquals("com.tencent.mm", matchInstalledAppLabel("微信", catalog))
+        assertEquals("com.tencent.mm", matchInstalledAppLabel("WeChat", catalog))
+        assertEquals("com.tencent.mm", matchInstalledAppLabel(" we chat ", catalog))
+        assertEquals("com.example.onlyzh", matchInstalledAppLabel("测试购物", catalog))
+        assertNull(matchInstalledAppLabel("不存在", catalog))
+        assertNull(matchInstalledAppLabel("", catalog))
+    }
+
+    @Test
+    fun resolvesCommonChineseAndEnglishThirdPartyAliases() {
+        val installed = setOf(
+            "com.tencent.mm",
+            "com.taobao.taobao",
+            "com.eg.android.AlipayGphone",
+            "com.ss.android.ugc.aweme",
+            "com.xingin.xhs",
+            "tv.danmaku.bili",
+        )
+        assertEquals("com.tencent.mm", resolveInstalledApp("微信", installed))
+        assertEquals("com.tencent.mm", resolveInstalledApp("WeChat", installed))
+        assertEquals("com.taobao.taobao", resolveInstalledApp("淘宝", installed))
+        assertEquals("com.eg.android.AlipayGphone", resolveInstalledApp("Alipay", installed))
+        assertEquals("com.ss.android.ugc.aweme", resolveInstalledApp("抖音", installed))
+        assertEquals("com.xingin.xhs", resolveInstalledApp("RedNote", installed))
+        assertEquals("tv.danmaku.bili", resolveInstalledApp("B 站", installed))
+        assertNull(resolveInstalledApp("淘宝", setOf("com.example.other")))
     }
 
     @Test
@@ -245,5 +365,12 @@ class VirtualPhoneToolsTest {
         top = top,
         right = 620,
         bottom = top + 120,
+    )
+
+    private fun screenOf(vararg nodes: UiNode) = UiScreen(
+        packageName = "com.example.shop",
+        width = 720,
+        height = 1280,
+        nodes = nodes.toList(),
     )
 }

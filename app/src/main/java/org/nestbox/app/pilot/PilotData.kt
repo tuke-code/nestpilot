@@ -111,6 +111,8 @@ class PilotAppState(context: Context) {
         private set
     val chatMessages = mutableStateListOf<ChatMessage>()
     val chatConversations = mutableStateListOf<ChatConversation>()
+    /** Blocks risky phone tools until the visible chat dialog gets an explicit answer. */
+    val phoneActionGate = PhoneActionGate()
     var activeConversationId by mutableStateOf(1L)
         private set
     var chatSending by mutableStateOf(false)
@@ -899,6 +901,7 @@ class PilotAppState(context: Context) {
                             settings = localInference,
                             phoneTarget = phoneTarget,
                             onProgress = onProgress,
+                            phoneActionGate = phoneActionGate,
                         )
                         outputTokens = reply.outputTokens
                         backendLabel = reply.backend?.label

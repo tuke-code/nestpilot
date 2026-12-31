@@ -111,6 +111,7 @@ private sealed interface PilotScreen {
 fun PilotRoot() {
     val context = LocalContext.current
     val state = remember { PilotAppState(context.applicationContext) }
+    val pendingPhoneConfirmation by state.phoneActionGate.pending.collectAsState()
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     val onboardingSeen = prefs.getBoolean(KEY_ONBOARDING_SEEN, false)
@@ -154,6 +155,8 @@ fun PilotRoot() {
             if (event == Lifecycle.Event.ON_RESUME) {
                 checksRefresh += 1
                 notificationsAllowed = hasNotificationPermission(context)
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                state.phoneActionGate.cancelAll()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -629,7 +632,7 @@ fun PilotRoot() {
                 Text("原型说明", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5C7367))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件；API Key 加密保存在本机。支持工具调用的本地模型可以真实打开应用、点击、滑动和输入虚拟手机；云端工具调用、危险操作确认和停止控制仍在后续。",
+                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件；API Key 加密保存在本机。支持工具调用的本地模型可以真实打开应用、点击、滑动和输入虚拟手机（中英文应用名与文字）；购买、下单、付款、转账等动作会先弹出确认。云端工具调用、通用危险操作确认、视觉读取和停止控制仍在后续。",
                     fontSize = 10.5.sp,
                     lineHeight = 16.sp,
                     color = Color(0xFF7C9085),
@@ -652,6 +655,14 @@ fun PilotRoot() {
                 )
             }
         }
+    }
+
+    pendingPhoneConfirmation?.let { request ->
+        PhoneConfirmationDialog(
+            request = request,
+            onConfirm = { state.phoneActionGate.confirm(request.id) },
+            onCancel = { state.phoneActionGate.cancel(request.id) },
+        )
     }
 }
 

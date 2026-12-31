@@ -138,6 +138,31 @@ class PhoneAgentE2ETest {
         awaitForeground("com.android.settings")
     }
 
+    @Test(timeout = 120_000)
+    fun unicodeInputWorksInFocusedField() {
+        val phone = VirtualPhone(app, containerId)
+        val open = JSONObject(phone.openApp("设置"))
+        log.append("open=").append(open).append('\n')
+        assertTrue("open settings: $open", open.optBoolean("ok"))
+        val search = JSONObject(phone.tapText("Search settings"))
+        log.append("search=").append(search).append('\n')
+        assertTrue("open settings search: $search", search.optBoolean("ok"))
+        Thread.sleep(700)
+        val before = JSONObject(phone.readScreen())
+        log.append("before=").append(before).append('\n')
+        val text = "中文测试"
+        val result = JSONObject(phone.inputText(text))
+        log.append("input_text=").append(result).append('\n')
+        Thread.sleep(800)
+        val after = JSONObject(phone.readScreen())
+        log.append("after=").append(after).append('\n')
+        assertTrue("unicode input: $result", result.optBoolean("ok"))
+        assertTrue(
+            "field did not contain $text after paste: $after",
+            after.optJSONArray("elements")?.toString()?.contains(text) == true,
+        )
+    }
+
     @Test(timeout = 360_000)
     fun qwenOpensSettings() {
         modelOpensSettings("qwen2.5-1.5b-instruct")

@@ -16,7 +16,7 @@ import org.json.JSONObject
  * definitions, screen reads and generated tokens.
  */
 internal val OPEN_APP_TOOL_JSON = """
-{"name":"open_app","description":"打开虚拟手机上的应用，支持包名（如 com.android.settings）或名称：设置、相机、时钟、联系人、电话、信息、音乐、相册、文件、浏览器、日历、计算器。","parameters":{"type":"object","properties":{"app":{"type":"string","description":"应用名称或包名，例如 设置"}},"required":["app"]}}
+{"name":"open_app","description":"打开虚拟手机上的应用。可传中文名、英文名或包名（如 设置 / Settings、微信 / WeChat、com.android.settings）；应用必须已安装在虚拟手机里。","parameters":{"type":"object","properties":{"app":{"type":"string","description":"应用中文名、英文名或包名，例如 设置 或 Settings"}},"required":["app"]}}
 """.trim()
 
 internal val READ_SCREEN_TOOL_JSON = """
@@ -36,7 +36,7 @@ internal val SWIPE_TOOL_JSON = """
 """.trim()
 
 internal val INPUT_TEXT_TOOL_JSON = """
-{"name":"input_text","description":"向虚拟手机当前已聚焦的输入框键入文字。当前只支持英文、数字和英文标点；必须先点击输入框。","parameters":{"type":"object","properties":{"text":{"type":"string","description":"要输入的文本"}},"required":["text"]}}
+{"name":"input_text","description":"向虚拟手机当前已聚焦的输入框输入中文、英文、数字和表情等文字，不支持换行或控制字符。必须先点击输入框。","parameters":{"type":"object","properties":{"text":{"type":"string","description":"要输入的文本，例如 你好或 hello"}},"required":["text"]}}
 """.trim()
 
 internal val PRESS_TOOL_JSON = """
