@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,8 +44,15 @@ import org.nestbox.app.R
 internal fun SetupDeviceChecksCard(
     checks: List<DeviceChecks.Check>,
     loaded: Boolean,
+    rootAvailable: Boolean,
+    shizukuReady: Boolean,
+    fixBusy: Boolean,
+    fixMessage: String?,
     onRecheck: () -> Unit,
     onOpenChecks: () -> Unit,
+    onFixBatteryExemption: () -> Unit,
+    onFixPhantomWithRoot: () -> Unit,
+    onFixPhantomWithShizuku: () -> Unit,
 ) {
     val canRun = loaded && checks.isNotEmpty() && DeviceChecks.canRun(checks)
     val failed = checks.count { it.state == DeviceChecks.State.FAIL }
@@ -142,15 +150,74 @@ internal fun SetupDeviceChecksCard(
                     .padding(horizontal = 10.dp),
             ) {
                 checks.forEachIndexed { index, check ->
-                    PilotCheckSummaryRow(
-                        check = check,
-                        modifier = Modifier.padding(vertical = 9.dp),
-                        badgeSize = 30.dp,
-                    )
+                    Column(modifier = Modifier.padding(vertical = 9.dp)) {
+                        PilotCheckSummaryRow(
+                            check = check,
+                            badgeSize = 30.dp,
+                        )
+                        val batteryNeedsFix = check.id == DeviceChecks.Id.BATTERY &&
+                            check.fix == DeviceChecks.Fix.BATTERY_DIALOG &&
+                            check.state != DeviceChecks.State.PASS
+                        val phantomNeedsFix = check.id == DeviceChecks.Id.PHANTOM &&
+                            check.fix == DeviceChecks.Fix.SHELL &&
+                            check.state != DeviceChecks.State.PASS
+                        if (batteryNeedsFix) {
+                            Spacer(Modifier.height(7.dp))
+                            SetupPillAction(
+                                label = "允许电池优化豁免",
+                                icon = PilotIcons.Shield,
+                                emphasized = true,
+                                enabled = !fixBusy,
+                                onClick = onFixBatteryExemption,
+                            )
+                        }
+                        if (phantomNeedsFix && (rootAvailable || shizukuReady)) {
+                            Spacer(Modifier.height(7.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (rootAvailable) {
+                                    SetupPillAction(
+                                        label = "用 root 修复",
+                                        icon = PilotIcons.Shield,
+                                        emphasized = true,
+                                        enabled = !fixBusy,
+                                        onClick = onFixPhantomWithRoot,
+                                    )
+                                }
+                                if (shizukuReady) {
+                                    SetupPillAction(
+                                        label = "用 Shizuku 修复",
+                                        icon = PilotIcons.Layers,
+                                        emphasized = !rootAvailable,
+                                        enabled = !fixBusy,
+                                        onClick = onFixPhantomWithShizuku,
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (index != checks.lastIndex) {
                         PilotDivider(color = Color(0xFFE8F0EB))
                     }
                 }
+            }
+        }
+        if (fixMessage != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (fixBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        color = PilotColors.Primary,
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    fixMessage,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.5.sp,
+                    color = Color(0xFF556E62),
+                )
             }
         }
         Spacer(Modifier.height(11.dp))
@@ -159,12 +226,14 @@ internal fun SetupDeviceChecksCard(
                 label = "打开手机检查",
                 icon = PilotIcons.Shield,
                 emphasized = loaded && failed > 0,
+                enabled = !fixBusy,
                 onClick = onOpenChecks,
             )
             SetupPillAction(
                 label = "重新检查",
                 icon = PilotIcons.Refresh,
                 emphasized = false,
+                enabled = !fixBusy,
                 onClick = onRecheck,
             )
         }
@@ -176,22 +245,85 @@ private fun SetupPillAction(
     label: String,
     icon: ImageVector,
     emphasized: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val background = if (emphasized) PilotColors.Ink else PilotColors.MintSoft
-    val foreground = if (emphasized) PilotColors.White else PilotColors.PrimaryDeep
-    val borderColor = if (emphasized) PilotColors.Ink else Color(0xFFCDE9DE)
+    val background = when {
+        !enabled -> PilotColors.SurfaceSoft
+        emphasized -> PilotColors.Ink
+        else -> PilotColors.MintSoft
+    }
+    val foreground = when {
+        !enabled -> PilotColors.Faint
+        emphasized -> PilotColors.White
+        else -> PilotColors.PrimaryDeep
+    }
+    val borderColor = when {
+        !enabled -> PilotColors.Line
+        emphasized -> PilotColors.Ink
+        else -> Color(0xFFCDE9DE)
+    }
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(background)
             .border(1.dp, borderColor, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PIcon(icon, 12.dp, foreground)
         Spacer(Modifier.width(4.dp))
         Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = foreground)
+    }
+}
+
+@Composable
+internal fun SetupNotificationPermissionCard(onOpenNotificationSettings: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pilotCard(
+                RoundedCornerShape(18.dp),
+                background = PilotColors.AmberSoft,
+                borderColor = Color(0xFFEEDDBE),
+                elevation = 0.dp,
+            )
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(PilotColors.White),
+            contentAlignment = Alignment.Center,
+        ) {
+            PIcon(PilotIcons.Bell, 16.dp, Color(0xFF916019))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "通知权限未开启",
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = PilotColors.Ink,
+            )
+            Text(
+                "无线调试配对时，配对码需要在通知栏里输入；虚拟手机的状态通知也需要它。",
+                fontSize = 10.5.sp,
+                lineHeight = 15.5.sp,
+                color = Color(0xFF6B5A3C),
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Spacer(Modifier.height(7.dp))
+            SetupPillAction(
+                label = "开启通知",
+                icon = PilotIcons.Bell,
+                emphasized = true,
+                onClick = onOpenNotificationSettings,
+            )
+        }
     }
 }

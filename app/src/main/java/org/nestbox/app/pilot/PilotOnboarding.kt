@@ -409,8 +409,17 @@ fun PilotSetupScreen(
     state: PilotAppState,
     checks: List<DeviceChecks.Check>,
     checksLoaded: Boolean,
+    notificationsGranted: Boolean,
+    fixBusy: Boolean,
+    fixMessage: String?,
+    rootAvailable: Boolean,
+    shizukuReady: Boolean,
     onRecheck: () -> Unit,
     onOpenChecks: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onFixBatteryExemption: () -> Unit,
+    onFixPhantomWithRoot: () -> Unit,
+    onFixPhantomWithShizuku: () -> Unit,
     onOpenPhones: () -> Unit,
     onOpenRoms: () -> Unit,
     onOpenModels: () -> Unit,
@@ -464,11 +473,22 @@ fun PilotSetupScreen(
                 style = PilotType.Body.copy(color = Color(0xFF50685D)),
             )
             Spacer(Modifier.height(18.dp))
+            if (!notificationsGranted) {
+                SetupNotificationPermissionCard(onOpenNotificationSettings)
+                Spacer(Modifier.height(12.dp))
+            }
             SetupDeviceChecksCard(
                 checks = checks,
                 loaded = checksLoaded,
+                rootAvailable = rootAvailable,
+                shizukuReady = shizukuReady,
+                fixBusy = fixBusy,
+                fixMessage = fixMessage,
                 onRecheck = onRecheck,
                 onOpenChecks = onOpenChecks,
+                onFixBatteryExemption = onFixBatteryExemption,
+                onFixPhantomWithRoot = onFixPhantomWithRoot,
+                onFixPhantomWithShizuku = onFixPhantomWithShizuku,
             )
             Spacer(Modifier.height(12.dp))
             SetupStepCard(

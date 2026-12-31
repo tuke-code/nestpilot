@@ -48,7 +48,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | File | Purpose |
 | --- | --- |
 | `app/src/main/java/org/nestbox/app/pilot/PilotActivity.kt` | New launcher activity; edge-to-edge light system bars; binds the inherited `VmClient`. |
-| `PilotRoot.kt` | In-memory navigation, runtime state bridge (`VmClient`, `Library`), model state, drawer, onboarding/setup flags, lifecycle-aware device-check state, mandatory setup routing, VM picker, provider picker/config routes and local-model trial route. The legacy manager drawer entry was removed. |
+| `PilotRoot.kt` | In-memory navigation, runtime state bridge (`VmClient`, `Library`), model state, drawer, onboarding/setup flags, lifecycle-aware device-check state, notification-permission state, inline check-repair state, mandatory setup routing, VM picker, provider picker/config routes and local-model trial route. The legacy manager drawer entry was removed. |
 | `PilotTheme.kt` | NestPilot light palette and typography. |
 | `PilotIcons.kt` | Line icon set used by the new screens (generated from the design's SVG paths). |
 | `PilotData.kt` | App state: real local-model download manager (mirror fallback, Range resume, SHA-256 verification, persistent files/default/deletion), encrypted persistent cloud endpoints, real chat and in-memory conversation branches, persisted local-inference performance settings, local/cloud default selection. |
@@ -70,10 +70,11 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PilotChatScreens.kt` | Shared home illustration/VM row helpers and the retained seeded task-preview screen (no longer launched by chat home). |
 | `PilotOnboarding.kt` | Skippable three-page introduction and the mandatory preparation checklist, including the embedded live device-check card. |
 | `PilotSetupGate.kt` | Pure start-routing and ordered setup-readiness helpers (`PilotStart`, `PilotSetupGate`). |
-| `PilotSetupChecks.kt` | Inline **设备检查** card on the preparation page: summary, all five check results and retry/open-check actions. |
+| `PilotSetupChecks.kt` | Inline **设备检查** card on the preparation page: summary, all five check results, direct battery/root/Shizuku repair actions, repair progress/messages, retry/open-check actions and the notification-permission banner. |
 | `PilotDeviceCheckUi.kt` | Shared NestPilot-style check badges, status pills and compact check result row used by setup and the check page. |
 | `ChecksScreen.kt` | Redesigned full-page **手机检查** in the NestPilot visual system: status hero, compact check cards, styled fix panel and fixed footer. Detection, state/actions contracts, strings and test tags are preserved. |
-| `ChecksActivity.kt` | Existing phone-check activity now hosts the redesigned page in `PilotTheme`; root/Shizuku fixes, battery exemption request and wireless-debugging pairing logic are unchanged. |
+| `ChecksActivity.kt` | Existing phone-check activity hosts the redesigned page in `PilotTheme`. Before wireless-debugging pairing it now requires `POST_NOTIFICATIONS` on Android 13+, asks for it when needed, opens notification settings if denied, and resumes pairing when permission is granted. Root/Shizuku fixes and battery exemption request remain as before. |
+| `PilotDeviceRepair.kt` | Direct root/Shizuku repair helper for the background-process check on the preparation page; runs the same fixed commands as the full check page, refreshes the remembered privileged read and returns a user-facing result. |
 | `PilotModelScreens.kt` | Local model page with real download/verify/error states, installed-model delete confirmation, trial entry and **性能调节** card. Shared model cards/tabs/top bar are internal so the new cloud screens can use them. |
 | `OpenAiModelList.kt` | Real `GET {baseUrl}/models` client for OpenAI-compatible endpoints, JSON parsing and friendly error mapping. |
 | `PilotVmScreens.kt` | Real virtual-phone management (list/create/start/stop/open/delete) and ROM management (list/import/download/delete), plus the chat VM picker. |
@@ -123,6 +124,31 @@ mandatory:
 - Rendering the inline checks requires no privileged access; UNKNOWN states
   stay visible and can be resolved on the full check page. A privileged read
   remembered by the page is picked up by the next setup refresh.
+- On first reaching setup (Android 13+), NestPilot asks once for
+  `POST_NOTIFICATIONS`; the asked flag is stored in `pilot_prefs`. A denied
+  permission stays visible as an amber **通知权限未开启** banner with an
+  **开启通知** action that opens the app's notification settings. Permission
+  state is refreshed on lifecycle resume.
+- Fixable check results now have direct actions inside the setup card:
+  **允许电池优化豁免** opens the system battery-exemption request, and
+  **用 root 修复** / **用 Shizuku 修复** appear for the background-process
+  check when `su` is present or Shizuku is already authorised. These actions
+  run the same fixed `DeviceChecks.phantomCommands` through
+  `PilotDeviceRepair.kt`, then refresh the checks. Root and Shizuku are
+  privileged grants: the root manager's prompt or Shizuku's own permission
+  dialog is raised by that action and cannot be auto-granted at install.
+  Battery optimization exemption likewise requires the user to confirm the
+  system dialog. The full **手机检查** page remains available for wireless
+  debugging and detailed diagnostics.
+- Wireless-debugging pairing requires notification permission on Android 13+:
+  the Settings pairing dialog closes when the user leaves Settings, so the
+  6-digit code is entered through the pairing notification's reply field.
+  `ChecksActivity` now checks `POST_NOTIFICATIONS` before starting
+  `PairingService`. If missing, it requests it at that point; if denied, it
+  shows a clear message and opens the app notification settings, then starts
+  pairing when the user returns with permission granted. This fixes the case
+  where a pairing code was displayed by Settings but no NestPilot notification
+  appeared to enter it.
 
 ### Virtual phones and ROMs (real Nestbox runtime)
 

@@ -414,6 +414,7 @@
     <string name="vm_title_running">%1$s is running</string>
     <string name="vm_title_stopping">%1$s is stopping</string>
     <string name="checks_with_wireless">%1$s with Wireless debugging</string>
+    <string name="checks_pairing_notifications_needed">Wireless-debugging pairing needs notification permission: the code is entered from the notification shade. Allow NestPilot to send notifications, then try wireless pairing again.</string>
     <string name="setup_pairing_title">Background process limit</string>
     <string name="setup_pairing_body">One virtual phone runs more than 32 background processes, so Android would stop it. Nestbox turns this limit off through the phone\'s own Wireless debugging, with no computer.</string>
     <string name="setup_step_wifi">Connect to Wi-Fi.</string>

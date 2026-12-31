@@ -4,10 +4,14 @@
 // NestPilot is based on Nestbox by BrainCluster and contributors.
 package org.nestbox.app.pilot
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,6 +58,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -65,6 +70,8 @@ import org.nestbox.app.DeviceChecks
 import org.nestbox.app.DeviceProbe
 import org.nestbox.app.DisplayActivity
 import org.nestbox.app.Library
+import org.nestbox.app.RootShell
+import org.nestbox.app.ShizukuShell
 import org.nestbox.app.Vm
 import org.nestbox.app.VmClient
 import org.nestbox.app.VmSlots
@@ -74,6 +81,12 @@ import org.nestbox.app.VmStateMachine
 private const val PREFS_NAME = "pilot_prefs"
 private const val KEY_ONBOARDING_SEEN = "onboarding_seen"
 private const val KEY_SETUP_COMPLETE = "setup_complete"
+private const val KEY_NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
+
+private fun hasNotificationPermission(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
 
 private sealed interface PilotScreen {
     data object Onboarding : PilotScreen
@@ -121,6 +134,18 @@ fun PilotRoot() {
     var deviceChecks by remember { mutableStateOf<List<DeviceChecks.Check>>(emptyList()) }
     var deviceChecksLoaded by remember { mutableStateOf(false) }
     var checksRefresh by remember { mutableStateOf(0) }
+    var notificationsAllowed by remember { mutableStateOf(hasNotificationPermission(context)) }
+    var rootAvailable by remember { mutableStateOf(RootShell.available()) }
+    var shizukuReady by remember {
+        mutableStateOf(ShizukuShell.state(context) == ShizukuShell.State.READY)
+    }
+    var repairBusy by remember { mutableStateOf(false) }
+    var repairMessage by remember { mutableStateOf<String?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notificationsAllowed = granted
+    }
 
     // Real Nestbox runtime state.
     val slots by VmClient.slots.collectAsState()
@@ -136,6 +161,9 @@ fun PilotRoot() {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 checksRefresh += 1
+                notificationsAllowed = hasNotificationPermission(context)
+                rootAvailable = RootShell.available()
+                shizukuReady = ShizukuShell.state(context) == ShizukuShell.State.READY
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -157,6 +185,19 @@ fun PilotRoot() {
         }
         deviceChecks = evaluated
         deviceChecksLoaded = true
+    }
+
+    // A fresh install asks once for notifications when it reaches preparation:
+    // wireless-debugging pairing and virtual-phone status both need them.
+    LaunchedEffect(backStack.lastOrNull(), notificationsAllowed) {
+        if (backStack.lastOrNull() == PilotScreen.Setup &&
+            !notificationsAllowed &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !prefs.getBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, false)
+        ) {
+            prefs.edit().putBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, true).apply()
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     LaunchedEffect(job.state, job.kind, reloadKey) {
@@ -197,6 +238,68 @@ fun PilotRoot() {
     fun markSetupComplete() {
         setupComplete = true
         prefs.edit().putBoolean(KEY_SETUP_COMPLETE, true).apply()
+    }
+
+    fun openNotificationSettings() {
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+            )
+        } catch (_: Exception) {
+            try {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}"),
+                    ),
+                )
+            } catch (_: Exception) {
+                toast("无法打开系统通知设置")
+            }
+        }
+    }
+
+    fun requestBatteryOptimizationExemption() {
+        try {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${context.packageName}"),
+                ),
+            )
+        } catch (_: Exception) {
+            try {
+                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                toast("无法打开电池优化设置")
+            }
+        }
+    }
+
+    fun repairPhantom(viaShizuku: Boolean) {
+        if (repairBusy) return
+        repairBusy = true
+        repairMessage = if (viaShizuku) {
+            "正在通过 Shizuku 修复后台进程限制…"
+        } else {
+            "正在请求 root 授权并修复后台进程限制；如出现授权弹窗，请选择允许。"
+        }
+        val appContext = context.applicationContext
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                if (viaShizuku) {
+                    PilotDeviceRepair.fixPhantomWithShizuku(appContext)
+                } else {
+                    PilotDeviceRepair.fixPhantomWithRoot(appContext)
+                }
+            }
+            repairBusy = false
+            repairMessage = result.message
+            shizukuReady = ShizukuShell.state(context) == ShizukuShell.State.READY
+            rootAvailable = RootShell.available()
+            checksRefresh += 1
+        }
     }
 
     /** Asks the Nestbox runtime to start a container. Returns false if it could not start. */
@@ -323,8 +426,23 @@ fun PilotRoot() {
                     state = state,
                     checks = deviceChecks,
                     checksLoaded = deviceChecksLoaded,
-                    onRecheck = { checksRefresh += 1 },
-                    onOpenChecks = { context.startActivity(Intent(context, ChecksActivity::class.java)) },
+                    notificationsGranted = notificationsAllowed,
+                    fixBusy = repairBusy,
+                    fixMessage = repairMessage,
+                    rootAvailable = rootAvailable,
+                    shizukuReady = shizukuReady,
+                    onRecheck = {
+                        repairMessage = null
+                        checksRefresh += 1
+                    },
+                    onOpenChecks = {
+                        repairMessage = null
+                        context.startActivity(Intent(context, ChecksActivity::class.java))
+                    },
+                    onOpenNotificationSettings = { openNotificationSettings() },
+                    onFixBatteryExemption = { requestBatteryOptimizationExemption() },
+                    onFixPhantomWithRoot = { repairPhantom(false) },
+                    onFixPhantomWithShizuku = { repairPhantom(true) },
                     onOpenPhones = { backStack = listOf(PilotScreen.Setup, PilotScreen.Phones) },
                     onOpenRoms = { backStack = backStack + PilotScreen.Roms },
                     onOpenModels = { backStack = listOf(PilotScreen.Setup, PilotScreen.ModelsLocal) },
