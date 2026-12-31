@@ -10,9 +10,9 @@
 
 Jiqiao (机巧, “clever/ingenious”) is a **separate project** built on the [Nestbox](https://github.com/BrainCluster/nestbox) codebase. It is not a feature of Nestbox itself. The split and credit terms were discussed with the Nestbox maintainer in [BrainCluster/nestbox#35](https://github.com/BrainCluster/nestbox/issues/35).
 
-**Status: 1.0.0** — first public release, usable, but still early. See [Known limitations](#known-limitations).
+**Status: 1.0.1** — first public release series, usable, but still early. See [Known limitations](#known-limitations).
 
-[中文说明](README.zh-CN.md) · [Download the latest APK](https://github.com/tuke-code/nestpilot/releases/latest) · [Release notes](docs/releases/1.0.0.md)
+[中文说明](README.zh-CN.md) · [Download the latest APK](https://github.com/tuke-code/nestpilot/releases/latest) · [Release notes](docs/releases/1.0.1.md)
 
 ## Demo: play a song on the virtual phone
 
@@ -55,11 +55,11 @@ The agent opened NetEase Cloud Music (网易云音乐) inside the Android 13 vir
 
 ## Download and install
 
-1. Download the latest APK from the [Releases page](https://github.com/tuke-code/nestpilot/releases/latest). The 1.0.0 asset is `jiqiao-1.0.0.apk`.
+1. Download the latest APK from the [Releases page](https://github.com/tuke-code/nestpilot/releases/latest). The 1.0.1 asset is `jiqiao-1.0.1.apk`.
 2. The APK targets Android 10+ (API 29, arm64-v8a). The first-run phone check tells you whether this device can run Nestbox virtual phones. Local models need additional free storage and RAM.
 3. Official ROMs are not bundled. Use **Virtual phones → ROM management** to download an official Nestbox ROM or import a `.nbrom` file, then create a virtual phone. Entering chat starts the prepared virtual phone automatically if it is stopped.
 
-The package ID is `org.nestpilot.app`, so Jiqiao can be installed beside Nestbox (`org.nestbox.app`). The 1.0.0 release is signed with the Jiqiao release key, SHA-256 fingerprint `7b46213d0ba586ea7459519186a29a7b2cd9c394dda1c4023b635c34d1031be2`. Earlier local builds signed with a debug key must be uninstalled once before installing this release; uninstalling removes app data. Future Jiqiao releases will use the same release key so updates keep data.
+The package ID is `org.nestpilot.app`, so Jiqiao can be installed beside Nestbox (`org.nestbox.app`). Jiqiao releases are signed with the Jiqiao release key, SHA-256 fingerprint `7b46213d0ba586ea7459519186a29a7b2cd9c394dda1c4023b635c34d1031be2`. Earlier local builds signed with a debug key must be uninstalled once before installing a release; uninstalling removes app data. Future Jiqiao releases will use the same release key so updates keep data.
 
 APK checksums are published beside each release. See [docs/RELEASE.md](docs/RELEASE.md) for signing and release details.
 

@@ -10,9 +10,9 @@
 
 机巧（Jiqiao）是基于 [Nestbox](https://github.com/BrainCluster/nestbox) 代码库的**独立项目**，不是 Nestbox 的功能。拆分与署名事宜已和 Nestbox 维护者在 [BrainCluster/nestbox#35](https://github.com/BrainCluster/nestbox/issues/35) 中沟通。
 
-**状态：1.0.0** — 首个公开版本，基本可用，但仍处于早期。详见[已知限制](#已知限制)。
+**状态：1.0.1** — 首个公开版本系列，基本可用，但仍处于早期。详见[已知限制](#已知限制)。
 
-[English](README.md) · [下载最新 APK](https://github.com/tuke-code/nestpilot/releases/latest) · [1.0.0 更新说明](docs/releases/1.0.0.md)
+[English](README.md) · [下载最新 APK](https://github.com/tuke-code/nestpilot/releases/latest) · [1.0.1 更新说明](docs/releases/1.0.1.md)
 
 ## 演示：让 AI 在虚拟手机里点歌
 
@@ -55,11 +55,11 @@
 
 ## 下载安装
 
-1. 从 [Releases 页面](https://github.com/tuke-code/nestpilot/releases/latest)下载最新 APK；1.0.0 的文件名是 `jiqiao-1.0.0.apk`。
+1. 从 [Releases 页面](https://github.com/tuke-code/nestpilot/releases/latest)下载最新 APK；1.0.1 的文件名是 `jiqiao-1.0.1.apk`。
 2. APK 支持 Android 10 及以上（API 29）的 arm64-v8a 设备。首次启动的手机检查会判断这台手机能否运行 Nestbox 虚拟手机；本地模型还需要额外的存储空间和内存。
 3. 官方 ROM 不随 APK 打包。进入 **虚拟手机 → ROM 管理** 下载官方 Nestbox ROM 或导入 `.nbrom` 文件，然后创建虚拟手机。进入对话时，如果准备好的目标虚拟手机处于停止状态，应用会自动启动它。
 
-包名是 `org.nestpilot.app`，所以机巧可以和 Nestbox（`org.nestbox.app`）同时安装。1.0.0 使用机巧自己的发布签名，证书 SHA-256 指纹为 `7b46213d0ba586ea7459519186a29a7b2cd9c394dda1c4023b635c34d1031be2`。之前的本地调试版签名不同，安装这个正式版前需要先卸载一次；卸载会清除应用数据。以后的机巧版本会继续使用同一把发布密钥，升级可保留数据。每个发布页会附 APK 的校验值，签名与发布细节见 [docs/RELEASE.md](docs/RELEASE.md)。
+包名是 `org.nestpilot.app`，所以机巧可以和 Nestbox（`org.nestbox.app`）同时安装。机巧正式版使用机巧自己的发布签名，证书 SHA-256 指纹为 `7b46213d0ba586ea7459519186a29a7b2cd9c394dda1c4023b635c34d1031be2`。之前的本地调试版签名不同，安装正式版前需要先卸载一次；卸载会清除应用数据。以后的机巧版本会继续使用同一把发布密钥，升级可保留数据。每个发布页会附 APK 的校验值，签名与发布细节见 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ## 语言
 

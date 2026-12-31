@@ -16,7 +16,7 @@ base it was started from, as requested in
   `1a34242a053c5362f35a4b7c2a8abec01fb61a4f` (parents: NestPilot
   `8546ae7…` and upstream `ecde4c0…`). The only conflict was the release
   version block in `app/build.gradle.kts`; NestPilot keeps its own
-  NestPilot identity (now `versionCode = 10000` / `versionName = "1.0.0"`).
+  NestPilot identity (now `versionCode = 10001` / `versionName = "1.0.1"`).
 
 ### What Nestbox 0.7.1 adds
 
@@ -60,7 +60,7 @@ activities/services in `app` (`VmService*`, `DisplayActivity`,
 
 | File | Change |
 | --- | --- |
-| `app/build.gradle.kts` | `applicationId` is `org.nestpilot.app` (namespace stays `org.nestbox.app`); the 1.0.0 release uses `versionCode` 10000, `versionName` `1.0.0`. The legacy `kotlinOptions` block was migrated to `compilerOptions` for Kotlin 2.4.0, and the official `com.google.ai.edge.litertlm:litertlm-android:0.21.0` runtime was added for local models. |
+| `app/build.gradle.kts` | `applicationId` is `org.nestpilot.app` (namespace stays `org.nestbox.app`); the 1.0.1 release uses `versionCode` 10001, `versionName` `1.0.1`. The legacy `kotlinOptions` block was migrated to `compilerOptions` for Kotlin 2.4.0, and the official `com.google.ai.edge.litertlm:litertlm-android:0.21.0` runtime was added for local models. |
 | `gradle/libs.versions.toml` | Kotlin plugin version raised from 2.2.20 to 2.4.0, required by the LiteRT-LM Kotlin metadata. |
 | `app/src/main/AndroidManifest.xml` | Added `.pilot.PilotActivity` as the MAIN/LAUNCHER activity with `adjustResize`; `MainActivity` no longer has a launcher filter and is not exported. It remains in the source for compatibility. `usesCleartextTraffic="true"` lets explicitly configured custom HTTP endpoints work; built-in providers and connection checks still require HTTPS. |
 | `app/src/main/res/values/strings.xml`, `values-zh/strings.xml` | `app_name` is `机巧` / `Jiqiao`; pairing notifications, checks and the in-phone menu use the new brand. Upstream signing, licence and project attribution text remains Nestbox. |
@@ -157,8 +157,8 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/androidTest/java/org/nestbox/app/PilotLanguageUiTest.kt` | Compose/device tests for the three language choices, English detection from localized resources and wrapper translation with raw user-text bypass. |
 | `app/src/androidTest/java/org/nestbox/app/ScreenHostTest.kt` | Device check that the host-screen helper matches the real display and returns a valid guest screen; the JVM `ScreenTest` also covers the phone's 1080×1920@420 shape. |
 | `.github/workflows/ci.yml` | Push/PR CI: `rust` runs cargo fmt/clippy/tests; `apk` builds the native runtime and debug APK with the pinned upstream toolchain. |
-| `.github/workflows/release.yml` | Tag-triggered `Release / apk`: builds the 1.0.0 release APK, signs it with the Jiqiao keystore in Actions secrets, records `SHA256SUMS` and publishes the GitHub Release. |
-| `docs/RELEASE.md`, `docs/releases/1.0.0.md` | Jiqiao release workflow, signing key/secret handling, and the 1.0.0 release notes. |
+| `.github/workflows/release.yml` | Tag-triggered `Release / apk`: builds the tagged release APK, signs it with the Jiqiao keystore in Actions secrets, records `SHA256SUMS` and publishes the GitHub Release. |
+| `docs/RELEASE.md`, `docs/releases/` | Jiqiao release workflow, signing key/secret handling, and the 1.0.0 / 1.0.1 release notes. |
 | `docs/assets/jiqiao/` | English UI screenshots, the demo GIF and the 29.8-second NetEase Cloud Music control video. |
 | `keys/jiqiao-release-cert.pem`, `keys/jiqiao-apk-signing.sha256` | Public release certificate and SHA-256 fingerprint used by the Actions signing step. |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
@@ -877,6 +877,6 @@ mandatory:
 - The legacy Nestbox manager source remains, but its drawer entry was removed
   and its launcher filter is gone. Display and VM notification home actions
   route to `PilotActivity`. The inherited update check points at this
-  repository; the 1.0.0 GitHub Release carries the signed APK, while official
-  ROM downloads continue through the new ROM management and the upstream
-  Nestbox release pages.
+  repository; GitHub Releases carry the signed APK, while official ROM
+  downloads continue through the new ROM management and the upstream Nestbox
+  release pages.
