@@ -16,7 +16,7 @@ base it was started from, as requested in
   `1a34242a053c5362f35a4b7c2a8abec01fb61a4f` (parents: NestPilot
   `8546ae7…` and upstream `ecde4c0…`). The only conflict was the release
   version block in `app/build.gradle.kts`; NestPilot keeps its own
-  `versionCode = 1000` / `versionName = "0.1.0-alpha.1"` identity.
+  NestPilot identity (now `versionCode = 10000` / `versionName = "1.0.0"`).
 
 ### What Nestbox 0.7.1 adds
 
@@ -60,7 +60,7 @@ activities/services in `app` (`VmService*`, `DisplayActivity`,
 
 | File | Change |
 | --- | --- |
-| `app/build.gradle.kts` | `applicationId` is `org.nestpilot.app` (namespace stays `org.nestbox.app`); `versionCode` 1000, `versionName` `0.1.0-alpha.1`. The legacy `kotlinOptions` block was migrated to `compilerOptions` for Kotlin 2.4.0, and the official `com.google.ai.edge.litertlm:litertlm-android:0.21.0` runtime was added for local models. |
+| `app/build.gradle.kts` | `applicationId` is `org.nestpilot.app` (namespace stays `org.nestbox.app`); the 1.0.0 release uses `versionCode` 10000, `versionName` `1.0.0`. The legacy `kotlinOptions` block was migrated to `compilerOptions` for Kotlin 2.4.0, and the official `com.google.ai.edge.litertlm:litertlm-android:0.21.0` runtime was added for local models. |
 | `gradle/libs.versions.toml` | Kotlin plugin version raised from 2.2.20 to 2.4.0, required by the LiteRT-LM Kotlin metadata. |
 | `app/src/main/AndroidManifest.xml` | Added `.pilot.PilotActivity` as the MAIN/LAUNCHER activity with `adjustResize`; `MainActivity` no longer has a launcher filter and is not exported. It remains in the source for compatibility. `usesCleartextTraffic="true"` lets explicitly configured custom HTTP endpoints work; built-in providers and connection checks still require HTTPS. |
 | `app/src/main/res/values/strings.xml`, `values-zh/strings.xml` | `app_name` is `机巧` / `Jiqiao`; pairing notifications, checks and the in-phone menu use the new brand. Upstream signing, licence and project attribution text remains Nestbox. |
@@ -70,8 +70,8 @@ activities/services in `app` (`VmService*`, `DisplayActivity`,
 | `app/src/test/java/org/nestbox/app/UpdatesTest.kt` | The update-check test now expects the fork's repository URL used by `Updates.REPO`; ROM URL tests continue to expect the upstream BrainCluster/nestbox release page. |
 | `app/src/main/java/org/nestbox/app/DisplayActivity.kt` | `showHome()` returns to `PilotActivity` instead of the legacy `MainActivity`, so “back to home” from a virtual phone's display lands in the 机巧 UI. |
 | `app/src/main/java/org/nestbox/app/VmService.kt` | Notification fallback home intent points at `PilotActivity` rather than `MainActivity`. The legacy manager UI is no longer linked from the drawer. |
-| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Removed the upstream release/CI workflows for this first preview. The upstream release pipeline is specific to Nestbox's signing and release process; 机巧 will add its own CI. |
-| `README.md` | Replaced with the 机巧 README; the upstream README was renamed to `README.nestbox.md`. |
+| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Upstream-style `CI / rust`, `CI / apk` and `Release / apk` checks. The release workflow builds the unsigned APK with the pinned toolchain, signs it with the Jiqiao release key held in repository secrets, and publishes the GitHub Release. |
+| `README.md`, `README.zh-CN.md` | Replaced with English and Chinese Jiqiao READMEs with English UI screenshots, CI badges, the demo GIF/MP4 and release links. The upstream README remains verbatim in `README.nestbox.md`. |
 
 ## New files
 
@@ -155,6 +155,11 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PilotLanguageDialog.kt` | The **跟随系统 / 简体中文 / English** chooser shown from the drawer and from onboarding/setup headers. |
 | `app/src/test/java/org/nestbox/app/pilot/PilotEnglishCopyTest.kt` | JVM tests for static labels, interpolated progress/error text and the full payment-confirmation dialog bodies. |
 | `app/src/androidTest/java/org/nestbox/app/PilotLanguageUiTest.kt` | Compose/device tests for the three language choices, English detection from localized resources and wrapper translation with raw user-text bypass. |
+| `.github/workflows/ci.yml` | Push/PR CI: `rust` runs cargo fmt/clippy/tests; `apk` builds the native runtime and debug APK with the pinned upstream toolchain. |
+| `.github/workflows/release.yml` | Tag-triggered `Release / apk`: builds the 1.0.0 release APK, signs it with the Jiqiao keystore in Actions secrets, records `SHA256SUMS` and publishes the GitHub Release. |
+| `docs/RELEASE.md`, `docs/releases/1.0.0.md` | Jiqiao release workflow, signing key/secret handling, and the 1.0.0 release notes. |
+| `docs/assets/jiqiao/` | English UI screenshots, the demo GIF and the 29.8-second NetEase Cloud Music control video. |
+| `keys/jiqiao-release-cert.pem`, `keys/jiqiao-apk-signing.sha256` | Public release certificate and SHA-256 fingerprint used by the Actions signing step. |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
 | `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
 | `licenses/Apache-2.0.txt` | Apache-2.0 licence text for the bundled LiteRT-LM runtime and public Gemma 4/Qwen2.5 models. |
@@ -204,6 +209,31 @@ say they are part of the separate NestPilot project based on Nestbox.
 - Model-facing system prompts and tool descriptions remain unchanged and
   continue to instruct the model to answer in the user's language; they are
   not part of the visible interface copy.
+
+### 1.0.0 packaging, CI and demo
+
+- The app version is **1.0.0** (`versionCode` 10000, `PILOT_VERSION` 1.0.0).
+  A dedicated Jiqiao release key was created (RSA 4096, PKCS#12, alias
+  `jiqiao`, valid until 2054); its private half is stored only in the
+  maintainer backup and GitHub Actions secrets, while the certificate and
+  fingerprint are in `keys/`. Installing 1.0.0 over an earlier local debug
+  build requires one uninstall; future Jiqiao releases keep update
+  compatibility.
+- CI mirrors the upstream pipeline with `CI / rust`, `CI / apk` and the
+  tag-triggered `Release / apk`. The release job pins the same JDK, Rust,
+  Android SDK/NDK, CMake and depot_tools versions as CI, uses the ANGLE cache
+  keyed by its exact commit/arguments, signs the APK with the project key, and
+  publishes `jiqiao-<version>.apk` plus `SHA256SUMS`. See `docs/RELEASE.md`.
+- README coverage was rebuilt around the English UI. A real 1.0.0 task was
+  recorded: the English prompt asked Jiqiao to open NetEase Cloud Music and
+  play “Shape of You” by Ed Sheeran on the Android 13 virtual phone. In 34
+  seconds the model opened the app, searched, tapped the result and play, and
+  verified the playback timer advanced; the final English reply confirmed
+  playback. The recording was sped up 1.5× with no audio; the GIF preview,
+  MP4, poster-style screen states and eight English screenshots live in
+  `docs/assets/jiqiao/`. Phone-action progress copy used by the task card
+  (`Operating the virtual phone: …`, `Reading the virtual phone screen`, etc.)
+  was added to the English catalogue during this check.
 
 ### Onboarding and preparation
 
@@ -606,6 +636,13 @@ mandatory:
   in those views. Switching back via the onboarding globe or the drawer
   restored the system Chinese UI. The action wording (“Take over”) and model
   page titles now match across these screens.
+- Jiqiao 1.0.0 (versionName 1.0.0, versionCode 10000) was exercised on the
+  same SM-F926N. In the English UI the real NetEase Cloud Music demo task
+  completed in 34.0 s: it opened the app, searched for “Shape of You”, tapped
+  the result and play, and reported that the playback timer advanced from
+  00:00 to 00:02 of 03:53. The final English reply and the live player preview
+  were captured in the demo video and screenshots. The 21 selected device
+  tests and all 213 JVM tests pass on this build.
 - The chat now has a real live virtual-phone preview instead of only the seeded
   task prototype's drawing. When the visible chat has messages and the selected
   virtual phone is running, `PilotPhonePreview` puts a small draggable window at
@@ -824,5 +861,6 @@ mandatory:
 - The legacy Nestbox manager source remains, but its drawer entry was removed
   and its launcher filter is gone. Display and VM notification home actions
   route to `PilotActivity`. The inherited update check points at this
-  repository and there are no NestPilot releases yet; use the new ROM
-  management for official ROM downloads.
+  repository; the 1.0.0 GitHub Release carries the signed APK, while official
+  ROM downloads continue through the new ROM management and the upstream
+  Nestbox release pages.

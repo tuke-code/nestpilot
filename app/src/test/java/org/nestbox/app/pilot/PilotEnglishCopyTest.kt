@@ -29,6 +29,22 @@ class PilotEnglishCopyTest {
             "Up to 3 at once · 1 running · ROMs: 1",
             PilotEnglishCopy.translate("最多同时运行 3 台 · 1 台运行中 · 1 个 ROM"),
         )
+        assertEquals(
+            "Operating the virtual phone: opening “com.luna.music”",
+            PilotEnglishCopy.translate("正在操作虚拟手机：打开「com.luna.music」"),
+        )
+        assertEquals(
+            "Operating the virtual phone: tapping “搜索”",
+            PilotEnglishCopy.translate("正在操作虚拟手机：点击「搜索」"),
+        )
+        assertEquals(
+            "Operating the virtual phone: typing",
+            PilotEnglishCopy.translate("正在操作虚拟手机：输入文字"),
+        )
+        assertEquals(
+            "Reading the virtual phone screen",
+            PilotEnglishCopy.translate("正在读取虚拟手机界面"),
+        )
     }
 
     @Test

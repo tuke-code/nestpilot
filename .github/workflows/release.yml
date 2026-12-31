@@ -1,0 +1,124 @@
+name: Release
+
+# A pushed v<version> tag builds the release APK, signs it with the project
+# release key held in repository secrets, and publishes the GitHub Release.
+# The heavy native toolchain is pinned to the same versions as CI; the ANGLE
+# cache is keyed by its exact commit and GN arguments.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (for example v1.0.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      DEPOT_TOOLS_UPDATE: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true  # nb-a32's Dynarmic and Boost
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: runtime
+      - run: cargo install cargo-ndk --version 4.1.2 --locked
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 ndk;29.0.14206865 cmake;3.31.6"
+      - uses: gradle/actions/setup-gradle@v4
+      # ANGLE's Android build needs Chromium's toolchain. Pin everything so a
+      # tag rebuild uses the same inputs as CI.
+      - name: Install depot_tools
+        run: |
+          git init "$HOME/depot_tools"
+          git -C "$HOME/depot_tools" remote add origin https://chromium.googlesource.com/chromium/tools/depot_tools.git
+          git -C "$HOME/depot_tools" fetch --depth 1 origin f16280dcfa3b87960a46ddd57f019f0f6a66c683
+          git -C "$HOME/depot_tools" checkout -q FETCH_HEAD
+          DEPOT_TOOLS_UPDATE=0 "$HOME/depot_tools/ensure_bootstrap"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+      - name: ANGLE cache key
+        id: angle-key
+        run: |
+          key=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import nb; print(nb.angle_cache_key())')
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: build/angle-arm64
+          key: ${{ steps.angle-key.outputs.key }}
+      - name: Build the unsigned release APK
+        run: python3 tools/nb.py release build "${TAG#v}"
+      - name: Sign the release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.JIQIAO_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.JIQIAO_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.JIQIAO_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.JIQIAO_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "Release signing secrets are not configured." >&2
+            exit 1
+          fi
+          v="${TAG#v}"
+          dir="build/release/$v"
+          unsigned="$dir/nestbox-$v-unsigned.apk"
+          signed="$dir/jiqiao-$v.apk"
+          ks="$RUNNER_TEMP/jiqiao-release.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ks"
+          bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$bt/apksigner" sign \
+            --ks "$ks" \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass "pass:$KEY_PASSWORD" \
+            --alignment-preserved \
+            --v1-signing-enabled false \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$signed" \
+            "$unsigned"
+          "$bt/apksigner" verify --verbose --print-certs "$signed"
+          (cd "$dir" && sha256sum "jiqiao-$v.apk" > SHA256SUMS)
+          {
+            echo "APK: jiqiao-$v.apk"
+            echo "APK SHA-256: $(cut -d' ' -f1 "$dir/SHA256SUMS")"
+            "$bt/apksigner" verify --print-certs "$signed" | grep 'SHA-256 digest'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v="${TAG#v}"
+          dir="build/release/$v"
+          apk="$dir/jiqiao-$v.apk"
+          sums="$dir/SHA256SUMS"
+          notes="docs/releases/$v.md"
+          test -f "$apk"
+          test -f "$notes"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$apk" "$sums" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$apk" "$sums" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Jiqiao $v" \
+              --notes-file "$notes" \
+              --verify-tag
+          fi
