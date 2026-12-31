@@ -293,8 +293,44 @@ class VirtualPhoneToolsTest {
         assertEquals(66, keyCodeFor("enter"))
         assertEquals(67, keyCodeFor("delete"))
         assertEquals(224, keyCodeFor("wake"))
+        assertEquals(223, keyCodeFor("sleep"))
+        assertEquals(24, keyCodeFor("volume_up"))
+        assertEquals(25, keyCodeFor("volume_down"))
+        assertEquals(164, keyCodeFor("volume_mute"))
+        assertEquals(85, keyCodeFor("media_play_pause"))
+        assertEquals(87, keyCodeFor("media_next"))
+        assertEquals(88, keyCodeFor("media_previous"))
         assertNull(keyCodeFor("power"))
         assertNull(keyCodeFor(""))
+    }
+
+    @Test
+    fun mapsCommonSettingsSectionsInChineseAndEnglish() {
+        assertEquals("android.settings.WIFI_SETTINGS", settingsActionFor("Wi-Fi"))
+        assertEquals("android.settings.WIFI_SETTINGS", settingsActionFor("无线网络设置"))
+        assertEquals("android.settings.WIFI_SETTINGS", settingsActionFor("WLAN settings"))
+        assertEquals("android.settings.BLUETOOTH_SETTINGS", settingsActionFor("蓝牙"))
+        assertEquals("android.settings.SOUND_SETTINGS", settingsActionFor("Sound settings"))
+        assertEquals("android.settings.DISPLAY_SETTINGS", settingsActionFor("显示和亮度"))
+        assertEquals("android.settings.SETTINGS", settingsActionFor("系统设置"))
+        assertEquals("android.settings.APPLICATION_SETTINGS", settingsActionFor("应用管理"))
+        assertEquals("android.settings.APPLICATION_SETTINGS", settingsActionFor("Apps settings"))
+        assertEquals("android.settings.APPLICATION_DEVELOPMENT_SETTINGS", settingsActionFor("开发者选项"))
+        assertEquals("android.settings.DATE_SETTINGS", settingsActionFor("Date & time"))
+        assertEquals("android.settings.SETTINGS", settingsActionFor(""))
+        assertNull(settingsActionFor("totally unknown section"))
+    }
+
+    @Test
+    fun protectsCriticalGuestComponentsFromForceStop() {
+        assertTrue(isProtectedGuestPackage("com.android.systemui"))
+        assertTrue(isProtectedGuestPackage("com.android.launcher3"))
+        assertTrue(isProtectedGuestPackage("com.android.providers.media"))
+        assertTrue(isProtectedGuestPackage("com.android.phone"))
+        assertTrue(isProtectedGuestPackage("com.android.permissioncontroller"))
+        assertFalse(isProtectedGuestPackage("com.android.settings"))
+        assertFalse(isProtectedGuestPackage("org.nestbox.test.hello"))
+        assertFalse(isProtectedGuestPackage("com.tencent.mm"))
     }
 
     @Test
@@ -329,8 +365,30 @@ class VirtualPhoneToolsTest {
             assertEquals("object", json.optJSONObject("parameters")?.optString("type"))
         }
         assertEquals(
-            setOf("open_app", "read_screen", "tap_text", "tap", "swipe", "input_text", "press"),
+            setOf(
+                "open_app",
+                "close_app",
+                "read_screen",
+                "tap_text",
+                "tap",
+                "swipe",
+                "input_text",
+                "press",
+                "open_settings",
+            ),
             names,
+        )
+        assertTrue(
+            JSONObject(TAP_TEXT_TOOL_JSON)
+                .getJSONObject("parameters")
+                .getJSONObject("properties")
+                .has("long_press"),
+        )
+        assertTrue(
+            JSONObject(CLOSE_APP_TOOL_JSON)
+                .getJSONObject("parameters")
+                .getJSONObject("properties")
+                .has("app"),
         )
     }
 

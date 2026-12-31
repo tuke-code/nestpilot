@@ -152,19 +152,31 @@ ordinary messages work. The chat statistics sheet records the backend actually
 used and any fallback notice for local replies.
 
 When the installed file advertises function calling and a target virtual phone
-exists, local chat also gives the model seven native LiteRT-LM tools:
-`open_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text` and `press`.
+exists, local chat also gives the model nine native LiteRT-LM tools:
+`open_app`, `close_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text`,
+`press` and `open_settings`.
 LiteRT-LM executes the tool calls and feeds their JSON results back inside the
 same `Conversation.sendMessage` call. `VirtualPhone.kt` performs each action
 through the app's root guest shell inside the selected virtual phone.
 `open_app` resolves built-in aliases, package names, or Chinese/English labels
 read from installed third-party APKs, resolves the launcher component and
-verifies the foreground package. `read_screen` returns the compressed
+verifies the foreground package. `close_app` force-stops the current or named
+non-critical app and refuses launchers, SystemUI and other critical system
+components. `read_screen` returns the compressed
 UIAutomator hierarchy as text labels, content descriptions and tap centers;
-`tap_text` ranks exact, clickable and enabled matches before tapping.
+`tap_text` ranks exact, clickable and enabled matches before tapping; text and
+coordinate taps accept an optional long-press flag.
 `input_text` requires a focused EditText, types printable ASCII directly, and
 handles Chinese, other scripts and emoji through guest clipboard paste; line
-breaks and control characters are rejected. Models whose metadata lacks
+breaks and control characters are rejected. `press` handles back/home/recents,
+enter, delete, wake/sleep, volume up/down/mute and media
+play/pause/next/previous; volume up/down uses `cmd media_session volume` to
+read and set the media stream's index because a single injected volume-up key
+was not always applied. `open_settings` opens common stock Settings sections by
+Chinese or English name (Wi-Fi, Bluetooth, sound, display, notifications, apps,
+storage, battery, location, security, privacy, accessibility, language, date,
+about-phone, default apps, home, accounts, VPN, cast, print, NFC, input method
+and developer options). Models whose metadata lacks
 function calling (DeepSeek-R1 Distill in the checked files) receive no tools
 and are told to explain that they cannot operate the phone. When an app
 launches into a system permission dialog, the tool reports

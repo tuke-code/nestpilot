@@ -89,7 +89,8 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `LocalLiteRtRunner.kt` | Official LiteRT-LM trial runner for installed `.litertlm` files using the selected GPU or CPU backend; capability-aware settings, single short text prompt, native engine released afterwards. |
 | `LocalChat.kt` | Multi-turn chat for an installed local model through LiteRT-LM with GPU/CPU selection and capability-gated sampler, context, thinking and speculative-decoding settings; compact transcript, engine released after each reply. Adds native phone tools when the model metadata advertises function calling and a target guest is supplied. |
 | `LocalReplyText.kt` | Pure helper that strips inline XML-style think blocks, closing-only think terminators, and unterminated reasoning tags before a local reply is displayed. |
-| `PhoneTools.kt` | Seven OpenAPI/LiteRT-LM tool definitions for the virtual phone (`open_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text`, `press`), argument helpers, JSON results, progress labels and error containment. |
+| `PhoneTools.kt` | Nine OpenAPI/LiteRT-LM tool definitions for the virtual phone (`open_app`, `close_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text`, `press`, `open_settings`), argument helpers, JSON results, progress labels and error containment. |
+| `PhoneSystem.kt` | Compact Chinese/English settings-section to Settings-action mapping and the critical-package guard used by close_app. |
 | `VirtualPhone.kt` | Guest-side execution and parsing for the phone tools: readiness polling, foreground checks, package/alias/label app resolution with an explicit launcher component, `uiautomator` XML parsing and label ranking, tap/swipe/key/text injection through `GuestShell` (ASCII typing, Unicode clipboard paste), payment-risk checks with confirmation, and pure helpers for activity/app/geometry parsing. |
 | `InstalledAppLabels.kt` | Reads Chinese, English and current-locale application labels from guest APKs under `/data/app` without installing them on the host; parses `pm list packages -f -3` paths and matches a spoken app name to a package. |
 | `PhoneActionRisk.kt` | Pure best-effort detection of payment, purchase, order, checkout, transfer and subscription actions from button labels, checkout-like page cues and currency amounts; excludes navigation-like rows and also evaluates raw-tap locations. |
@@ -286,8 +287,8 @@ mandatory:
   text-only. Each local model row now shows whether its metadata supports
   phone operation.
 - **Local phone operation** uses LiteRT-LM's native function calling.
-  `LocalChat` passes seven OpenAPI tools (`open_app`, `read_screen`, `tap_text`,
-  `tap`, `swipe`, `input_text`, `press`) and a tool-oriented system instruction
+  `LocalChat` passes nine OpenAPI tools (`open_app`, `close_app`, `read_screen`,
+  `tap_text`, `tap`, `swipe`, `input_text`, `press`, `open_settings`) and a tool-oriented system instruction
   only when `ModelInfo.Llm.supportsFunctionCalling()` is true and a target
   container is available. LiteRT-LM executes each tool and feeds its result
   back inside the same `Conversation.sendMessage` call until the model returns
@@ -307,13 +308,25 @@ mandatory:
   the permission. Models are instructed to relay that prompt to the user.
   `read_screen` runs `uiautomator dump --compressed` and returns visible labels
   with centers. `tap_text` ranks exact/clickable/enabled text or
-  content-description matches and taps the chosen node center. `tap` and
-  `swipe` send guest `input` events. `input_text` requires a focused EditText
+  content-description matches and taps the chosen node center; both text and
+  coordinate taps accept a long-press flag. `swipe` sends guest `input` events.
+  `input_text` requires a focused EditText
   and accepts printable ASCII directly; other text, including Chinese and
   emoji, is placed in the guest clipboard with `nb-run clip set` and pasted
   into the focused field, with content verification on normal text fields.
   Line breaks, tabs and other control characters are rejected. `press` supports
-  back/home/recents/enter/delete/wake. The pending reply bubble shows the
+  back/home/recents/enter/delete/wake/sleep plus volume up/down/mute and
+  media play/pause/next/previous. Volume up/down reads the media stream's
+  current/max index with `cmd media_session volume` and sets the next index,
+  because a single injected volume-up key was sometimes ignored. `close_app`
+  force-stops the current or named app, resolving names through the same
+  alias/package/label paths, and refuses launchers, SystemUI, providers,
+  permission/installer/IME components and other critical packages.
+  `open_settings` maps Chinese/English section names to stock Settings actions
+  (Wi-Fi, Bluetooth, sound, display, notifications, apps, storage, battery,
+  location, security, privacy, accessibility, language, date, about, default
+  apps, home, accounts, VPN, cast, print, NFC, input, developer options, etc.).
+  The pending reply bubble shows the
   current tool operation instead of the generic thinking label while a tool is
   running. Tool success is JSON with `ok:true` and a message; errors return
   `ok:false` with a readable reason so the model can retry or explain.
@@ -322,9 +335,14 @@ mandatory:
   calling receive no tools and a system instruction saying they cannot operate
   the virtual phone; models with function calling but no target also get no
   tools. On-device tests opened Settings through the full Qwen2.5 1.5B and
-  Gemma 4 E4B loops and separately exercised all seven tools against Android
+  Gemma 4 E4B loops and separately exercised all nine tools against Android
   13. Those model runs took about 19 s and 51 s respectively, including loading
-  the model, so shell transport was not the dominant cost.
+  the model, so shell transport was not the dominant cost. After expanding to
+  nine tools, Qwen2.5 and Gemma 4 E4B still opened Settings; the Gemma run took
+  about 55 s. Device checks for the new controls opened the Demo Shop sample,
+  raised/lowered media volume (2 → 3 → 2), closed the sample app, opened the
+  Wi-Fi settings page, closed Settings itself, and refused to force-stop the
+  launcher.
 - Payment-like actions now pass through `PhoneActionGate` before execution.
   The detector covers pay/buy/order/checkout/transfer/subscribe labels in
   Chinese or English, confirm-like labels on pages with prices, totals or

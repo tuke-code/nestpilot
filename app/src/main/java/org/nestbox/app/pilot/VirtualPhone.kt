@@ -70,6 +70,7 @@ private val XML_ENTITY = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|lt|gt|amp|quot|apos);")
 private val TOP_ACTIVITY = Regex("""([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/([^\s}]+)""")
 private val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+")
 private val LAUNCHER_COMPONENT = Regex("""([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/([A-Za-z0-9_.$]+)""")
+private val MEDIA_VOLUME = Regex("volume is (\\d+) in range \\[0\\.\\.(\\d+)]")
 private val WHITESPACE = Regex("\\s+")
 private val APP_NAME_KEY_SEPARATORS = Regex("[\\s_-]+")
 
@@ -411,6 +412,13 @@ internal fun keyCodeFor(input: String): Int? = when (input.trim().lowercase(Loca
     "enter", "回车", "确定" -> 66
     "delete", "backspace", "删除" -> 67
     "wake", "唤醒", "亮屏" -> 224
+    "sleep", "锁屏", "息屏" -> 223
+    "volume_up", "volumeup", "volup", "音量加", "加大音量", "增大音量" -> 24
+    "volume_down", "volumedown", "voldown", "音量减", "减小音量", "降低音量" -> 25
+    "volume_mute", "volumemute", "mute", "静音" -> 164
+    "media_play_pause", "mediaplaypause", "play_pause", "播放暂停", "播放/暂停" -> 85
+    "media_next", "medianext", "next_track", "下一首" -> 87
+    "media_previous", "mediaprevious", "previous_track", "上一首" -> 88
     else -> null
 }
 
@@ -435,6 +443,18 @@ private val KEY_LABELS = mapOf(
     "enter" to "回车",
     "delete" to "删除",
     "wake" to "唤醒屏幕",
+    "sleep" to "锁屏",
+    "volume_up" to "音量加",
+    "volume_down" to "音量减",
+    "volume_mute" to "静音",
+    "media_play_pause" to "播放/暂停",
+    "media_next" to "下一首",
+    "media_previous" to "上一首",
+)
+
+private val CURRENT_APP_QUERY_KEYS = setOf(
+    "当前应用", "当前app", "当前前台", "当前前台应用", "前台应用", "thisapp", "current", "currentapp",
+    "foreground", "foregroundapp",
 )
 
 /**
@@ -453,9 +473,7 @@ internal class VirtualPhone(
         ensureReady()
         val query = singleLine(app)
         if (query.isEmpty()) return phoneJson(false, "缺少应用名称。")
-        val installed = installedPackages()
-        val packageName = resolveInstalledApp(query, installed)
-            ?: (if (!PACKAGE_NAME.matches(query)) resolveThirdPartyApp(query) else null)
+        val packageName = resolveRequestedApp(query)
             ?: return phoneJson(
                 false,
                 "在虚拟手机里没有找到匹配「${compactLabel(query)}」的已安装应用。请确认它已经安装在这台虚拟手机里，或者直接使用应用包名（例如 com.android.settings）。",
@@ -503,6 +521,101 @@ internal class VirtualPhone(
         })
     }
 
+    fun closeApp(app: String? = null): String {
+        ensureReady()
+        val query = app?.let(::singleLine).orEmpty()
+        val closeCurrent = query.isEmpty() || normalizeAppName(query) in CURRENT_APP_QUERY_KEYS
+        val before = foregroundApp()?.packageName
+        val packageName = if (closeCurrent) {
+            before ?: loadScreen().packageName
+        } else {
+            resolveRequestedApp(query)
+                ?: return phoneJson(
+                    false,
+                    "在虚拟手机里没有找到匹配「${compactLabel(query)}」的已安装应用。",
+                )
+        }
+        if (packageName.isBlank()) return phoneJson(false, "没有当前前台应用可以关闭。")
+        if (isProtectedGuestPackage(packageName)) {
+            return phoneJson(
+                false,
+                "「$packageName」是虚拟手机的系统组件或桌面，不能强制关闭。可以使用 press 的 home 或 back 返回。",
+                { put("app", packageName) },
+            )
+        }
+        val wasForeground = before == packageName
+        val stopped = guest(
+            listOf("/system/bin/sh", "-c", "am force-stop \"\$1\"", "sh", packageName),
+            20,
+        )
+        if (commandFailed(stopped)) {
+            return phoneJson(false, "关闭应用失败：${outputSummary(stopped.output)}", {
+                put("app", packageName)
+            })
+        }
+        if (wasForeground) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            var current = foregroundApp()
+            while (current?.packageName == packageName && System.nanoTime() < deadline) {
+                Thread.sleep(250)
+                current = foregroundApp()
+            }
+            if (current?.packageName == packageName) {
+                return phoneJson(false, "已发送关闭请求，但虚拟手机前台仍是 $packageName。", {
+                    put("app", packageName)
+                })
+            }
+        }
+        Thread.sleep(200)
+        val foreground = foregroundApp()
+        val shown = if (!closeCurrent && query.isNotEmpty()) compactLabel(query) else packageName
+        return phoneJson(true, "已关闭「$shown」。", {
+            put("app", packageName)
+            if (foreground != null) put("foreground", foreground.toString())
+        })
+    }
+
+    fun openSettings(section: String? = null): String {
+        ensureReady()
+        val query = section?.let(::singleLine).orEmpty()
+        val action = settingsActionFor(query)
+            ?: return phoneJson(
+                false,
+                "不认识的设置栏目「${compactLabel(query)}」。可以试 wifi、蓝牙、网络、声音、显示、通知、应用、存储、电池、位置、安全、隐私、无障碍、语言、日期和时间、关于手机、默认应用、主屏幕、流量、账户、VPN、投屏、打印、NFC、输入法、开发者选项。",
+            )
+        val launch = guest(
+            listOf("/system/bin/sh", "-c", "am start -W -a \"\$1\"", "sh", action),
+            20,
+        )
+        if (commandFailed(launch)) {
+            return phoneJson(false, "打开设置栏目失败：${outputSummary(launch.output)}")
+        }
+        Thread.sleep(650)
+        val foreground = waitForForegroundOrPrompt(SETTINGS_PACKAGE, 5_000)
+        if (foreground != null && isPermissionPrompt(foreground)) {
+            return phoneJson(
+                true,
+                "已请求打开设置栏目「${compactLabel(query)}」，但虚拟手机当前停在系统权限弹窗。",
+                {
+                    put("foreground", foreground.toString())
+                    put("needs_user_action", "permission_prompt")
+                },
+            )
+        }
+        if (foreground?.packageName != SETTINGS_PACKAGE) {
+            return phoneJson(
+                false,
+                "已发送打开设置栏目请求，但虚拟手机前台是 ${foreground?.toString() ?: "未知界面"}。",
+                { if (foreground != null) put("foreground", foreground.toString()) },
+            )
+        }
+        val label = if (query.isEmpty()) "设置" else compactLabel(query)
+        return phoneJson(true, "已打开设置栏目「$label」。", {
+            put("action", action)
+            put("foreground", foreground.toString())
+        })
+    }
+
     fun readScreen(): String {
         ensureReady()
         val screen = loadScreen()
@@ -517,7 +630,7 @@ internal class VirtualPhone(
         })
     }
 
-    fun tapText(text: String): String {
+    fun tapText(text: String, longPress: Boolean = false): String {
         ensureReady()
         val query = singleLine(text)
         if (query.isEmpty()) return phoneJson(false, "缺少要点击的文字。")
@@ -534,21 +647,26 @@ internal class VirtualPhone(
             )
             if (denied != null) return phoneJson(false, denied)
         }
-        val result = inputTap(node.centerX, node.centerY)
+        val result = if (longPress) {
+            inputLongPress(node.centerX, node.centerY)
+        } else {
+            inputTap(node.centerX, node.centerY)
+        }
         if (commandFailed(result)) {
-            return phoneJson(false, "点击失败：${outputSummary(result.output)}")
+            return phoneJson(false, if (longPress) "长按失败：${outputSummary(result.output)}" else "点击失败：${outputSummary(result.output)}")
         }
         Thread.sleep(700)
         val foreground = foregroundApp()
-        return phoneJson(true, "已点击「${compactLabel(node.label)}」。", {
+        return phoneJson(true, if (longPress) "已长按「${compactLabel(node.label)}」。" else "已点击「${compactLabel(node.label)}」。", {
             put("text", compactLabel(node.label))
             put("x", node.centerX)
             put("y", node.centerY)
+            if (longPress) put("long_press", true)
             if (foreground != null) put("foreground", foreground.toString())
         })
     }
 
-    fun tap(x: Int, y: Int): String {
+    fun tap(x: Int, y: Int, longPress: Boolean = false): String {
         ensureReady()
         val screen = loadScreen()
         if (x !in 0 until screen.width || y !in 0 until screen.height) {
@@ -562,15 +680,16 @@ internal class VirtualPhone(
             )
             if (denied != null) return phoneJson(false, denied)
         }
-        val result = inputTap(x, y)
+        val result = if (longPress) inputLongPress(x, y) else inputTap(x, y)
         if (commandFailed(result)) {
-            return phoneJson(false, "点击失败：${outputSummary(result.output)}")
+            return phoneJson(false, if (longPress) "长按失败：${outputSummary(result.output)}" else "点击失败：${outputSummary(result.output)}")
         }
         Thread.sleep(650)
         val foreground = foregroundApp()
-        return phoneJson(true, "已点击屏幕坐标 ($x, $y)。", {
+        return phoneJson(true, if (longPress) "已长按屏幕坐标 ($x, $y)。" else "已点击屏幕坐标 ($x, $y)。", {
             put("x", x)
             put("y", y)
+            if (longPress) put("long_press", true)
             if (foreground != null) put("foreground", foreground.toString())
         })
     }
@@ -727,7 +846,9 @@ internal class VirtualPhone(
         ensureReady()
         val normalized = key.trim().lowercase(Locale.ROOT)
         val code = keyCodeFor(normalized)
-            ?: return phoneJson(false, "不支持的按键「${compactLabel(key)}」。请使用 back、home、recents、enter、delete 或 wake。")
+            ?: return phoneJson(false, "不支持的按键「${compactLabel(key)}」。支持 back、home、recents、enter、delete、wake、sleep、volume_up、volume_down、volume_mute、media_play_pause、media_next、media_previous。")
+        if (code == 24) return adjustMediaVolume(up = true)
+        if (code == 25) return adjustMediaVolume(up = false)
         if (normalized == "enter") {
             val screen = loadScreen()
             if (isPaymentPage(screen)) {
@@ -746,6 +867,57 @@ internal class VirtualPhone(
         val foreground = foregroundApp()
         return phoneJson(true, "已发送「${KEY_LABELS[normalized] ?: normalized}」按键。", {
             put("key", normalized)
+            if (foreground != null) put("foreground", foreground.toString())
+        })
+    }
+
+    /**
+     * The guest's volume-up key sometimes needs a second press before the
+     * level changes. Use the media stream directly so "turn it up" is reliable
+     * and report the resulting index.
+     */
+    private fun adjustMediaVolume(up: Boolean): String {
+        val get = guest(
+            listOf("/system/bin/sh", "-c", "cmd media_session volume --stream 3 --get 2>&1"),
+            15,
+        )
+        val match = MEDIA_VOLUME.find(get.output)
+        if (commandFailed(get) || match == null) {
+            val fallbackCode = if (up) 24 else 25
+            val result = guest(listOf("/system/bin/sh", "-c", "input keyevent $fallbackCode"), 15)
+            if (commandFailed(result)) {
+                return phoneJson(false, "调整媒体音量失败：${outputSummary(result.output)}")
+            }
+            Thread.sleep(350)
+            val foreground = foregroundApp()
+            return phoneJson(true, "已发送「${if (up) "音量加" else "音量减"}」按键。", {
+                put("key", if (up) "volume_up" else "volume_down")
+                if (foreground != null) put("foreground", foreground.toString())
+            })
+        }
+        val current = match.groupValues[1].toInt()
+        val max = match.groupValues[2].toInt()
+        val target = (current + if (up) 1 else -1).coerceIn(0, max)
+        val set = guest(
+            listOf(
+                "/system/bin/sh",
+                "-c",
+                "cmd media_session volume --stream 3 --set $target --show 2>&1",
+            ),
+            15,
+        )
+        if (commandFailed(set)) return phoneJson(false, "调整媒体音量失败：${outputSummary(set.output)}")
+        Thread.sleep(450)
+        val foreground = foregroundApp()
+        val message = if (target == current) {
+            "媒体音量已是${if (up) "最大" else "最小"}（$current/$max）。"
+        } else {
+            "已把媒体音量调到 $target/$max。"
+        }
+        return phoneJson(true, message, {
+            put("key", if (up) "volume_up" else "volume_down")
+            put("volume", target)
+            put("max_volume", max)
             if (foreground != null) put("foreground", foreground.toString())
         })
     }
@@ -828,6 +1000,12 @@ internal class VirtualPhone(
         return packages
     }
 
+    private fun resolveRequestedApp(query: String): String? {
+        val installed = installedPackages()
+        return resolveInstalledApp(query, installed)
+            ?: (if (!PACKAGE_NAME.matches(query)) resolveThirdPartyApp(query) else null)
+    }
+
     private fun resolveThirdPartyApp(query: String): String? {
         val catalog = thirdPartyLabelCache ?: loadThirdPartyAppLabels().also { thirdPartyLabelCache = it }
         return matchInstalledAppLabel(query, catalog)
@@ -884,6 +1062,9 @@ internal class VirtualPhone(
 
     private fun inputTap(x: Int, y: Int): GuestShell.Result =
         guest(listOf("/system/bin/sh", "-c", "input tap $x $y"), 15)
+
+    private fun inputLongPress(x: Int, y: Int): GuestShell.Result =
+        guest(listOf("/system/bin/sh", "-c", "input swipe $x $y $x $y 800"), 15)
 
     private fun guest(command: List<String>, timeoutSeconds: Long = 15): GuestShell.Result =
         GuestShell.run(appContext, command, timeoutSeconds, containerId)
