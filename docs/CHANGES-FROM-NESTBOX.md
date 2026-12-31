@@ -6,12 +6,45 @@ base it was started from, as requested in
 
 ## Upstream base
 
-- Project: **Nestbox 0.7.0** — <https://github.com/BrainCluster/nestbox>
-- Base commit: `5dc8d690a618d6a150c296583a3ff1a016429f6b`
-  (`Release 0.7.0: Simplified Chinese, new builds of all seven ROMs`)
+- Project: **Nestbox 0.7.1** — <https://github.com/BrainCluster/nestbox>
+- Base commit: `ecde4c09891976db539dd98f9cc45b49f4053cc0`
+  (`Release 0.7.1: smoother Android 9 to 13`, tag `v0.7.1`)
 - Credit line used in the app drawer and documentation:
   **“Based on Nestbox by BrainCluster and contributors”**
 - Licence: **GPL-3.0-or-later** (as agreed in issue #35)
+- Merged into NestPilot main by merge commit
+  `1a34242a053c5362f35a4b7c2a8abec01fb61a4f` (parents: NestPilot
+  `8546ae7…` and upstream `ecde4c0…`). The only conflict was the release
+  version block in `app/build.gradle.kts`; NestPilot keeps its own
+  `versionCode = 1000` / `versionName = "0.1.0-alpha.1"` identity.
+
+### What Nestbox 0.7.1 adds
+
+- `runtime/nb-shim/src/gfpipe.rs`: the graphics pipe ignores `O_NONBLOCK`.
+  Android 11–13 guests no longer spin waiting for the renderer, removing the
+  roughly once-per-second stalls. This is an app-runtime fix (it applies after
+  restarting an existing virtual phone) and ships in the updated native
+  runtime libraries.
+- Android 9, 11, 12 and 13 composer frame-time fixes
+  (`guest/patches/device_goldfish/hwcvsync.py`,
+  `guest/patches/frameworks_native/keeplistening.py`,
+  `guest/patches/frameworks_native/vsync.py`, guest `build.sh` and the
+  Android 9 `BoardConfig.mk`). Together with the pipe fix, late frames in the
+  animation test drop from about one a second to none.
+- Upstream publishes rebuilt Android 9, 11, 12 and 13 ROMs in the `v0.7.1`
+  release; Android 4.4, 5.1 and 7.1 ROMs are unchanged from 0.7.0. NestPilot's
+  ROM screen downloads from `BrainCluster/nestbox` `releases/latest/download`,
+  so newly downloaded ROMs pick up these builds. Existing virtual phones keep
+  their original ROM build and must be recreated to receive the guest-side
+  composer fix.
+- Upstream docs (`docs/releases/0.7.1.md` and the display/ROM/release specs)
+  and the upstream version bump were merged unchanged apart from the version
+  conflict resolution above.
+- `app/src/main/jniLibs/` is ignored by Git. Local quick-build runtime
+  libraries were refreshed from the official `v0.7.1` APK (SHA-256 verified);
+  a full `python tools/nb.py build` from this merged source produces the same
+  0.7.1 native runtime. Source-only `./gradlew` builds with stale 0.7.0
+  libraries do not include the pipe fix.
 
 ## Kept from Nestbox
 

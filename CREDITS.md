@@ -3,8 +3,8 @@
 **NestPilot is based on Nestbox by BrainCluster and contributors.**
 
 - Upstream project: [BrainCluster/nestbox](https://github.com/BrainCluster/nestbox)
-- Base used for this repository: **Nestbox 0.7.0**, upstream commit
-  `5dc8d690a618d6a150c296583a3ff1a016429f6b`
+- Base used for this repository: **Nestbox 0.7.1** (upstream tag `v0.7.1`),
+  upstream commit `ecde4c09891976db539dd98f9cc45b49f4053cc0`
 - Separate-project discussion and approval: [BrainCluster/nestbox#35](https://github.com/BrainCluster/nestbox/issues/35).
   The maintainer approved building this separate project on Nestbox and asked for the
   credit line above.

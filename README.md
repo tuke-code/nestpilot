@@ -43,7 +43,7 @@ python tools/nb.py build
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-A plain `./gradlew :app:assembleDebug` is only a quick UI build: without the native runtime programs packaged by `tools/nb.py build`, virtual phones cannot start. Both commands assume the Android SDK/NDK and Rust toolchain are installed; on this machine the SDK is under `%LOCALAPPDATA%\Android\Sdk`.
+A plain `./gradlew :app:assembleDebug` is only a quick UI build: without the native runtime programs packaged by `tools/nb.py build`, virtual phones cannot start. Both commands assume the Android SDK/NDK and Rust toolchain are installed; on this machine the SDK is under `%LOCALAPPDATA%\Android\Sdk`. If you supply prebuilt `app/src/main/jniLibs` for a quick build instead of running `tools/nb.py build`, use the Nestbox **0.7.1** runtime libraries: the loader from 0.7.0 or earlier lacks the graphics-pipe busy-wait fix and the smoother display behaviour on Android 11–13.
 
 To run the unit tests (including the cloud protocol, mock-HTTP provider, encrypted-store codec, OpenAI model-list and local catalogue tests):
 
