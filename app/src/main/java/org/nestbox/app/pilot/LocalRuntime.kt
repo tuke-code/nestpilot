@@ -159,6 +159,7 @@ object LocalRuntime {
         settings: LocalInferenceSettings,
         capabilities: LocalModelCapabilities?,
         tools: List<ToolProvider> = emptyList(),
+        manualToolLoop: Boolean = false,
     ): ConversationConfig {
         val normalized = settings.normalized()
         val limit = dynamicContextLimit(normalized, capabilities)
@@ -177,6 +178,7 @@ object LocalRuntime {
                 temperature = normalized.temperature,
             ),
             tools = tools,
+            automaticToolCalling = !manualToolLoop,
             maxOutputToken = maxOutput,
             thinkingConfig = if (supportsThinking) {
                 ThinkingConfig(

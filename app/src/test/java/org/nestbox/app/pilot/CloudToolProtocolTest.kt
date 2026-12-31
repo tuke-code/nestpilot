@@ -44,7 +44,7 @@ class CloudToolProtocolTest {
         assertEquals(okResult, toolMessage.getString("content"))
 
         val tools = body.getJSONArray("tools")
-        assertEquals(9, tools.length())
+        assertEquals(10, tools.length())
         assertTrue(toolNames(tools).containsAll(PHONE_TOOL_NAMES))
         assertTrue(tools.getJSONObject(0).getJSONObject("function").has("parameters"))
     }
@@ -74,7 +74,7 @@ class CloudToolProtocolTest {
         assertEquals(okResult, functionResult.getString("output"))
 
         val tools = body.getJSONArray("tools")
-        assertEquals(9, tools.length())
+        assertEquals(10, tools.length())
         assertEquals("function", tools.getJSONObject(0).getString("type"))
         assertTrue(tools.getJSONObject(0).has("name"))
         assertTrue(tools.getJSONObject(0).has("parameters"))
@@ -107,7 +107,7 @@ class CloudToolProtocolTest {
         assertTrue(result.getBoolean("is_error"))
 
         val tools = body.getJSONArray("tools")
-        assertEquals(9, tools.length())
+        assertEquals(10, tools.length())
         assertEquals("open_app", tools.getJSONObject(0).getString("name"))
         assertTrue(tools.getJSONObject(0).has("input_schema"))
     }
@@ -140,7 +140,7 @@ class CloudToolProtocolTest {
         assertEquals(okResult, functionResponse.getJSONObject("response").getString("result"))
 
         val declarations = body.getJSONArray("tools").getJSONObject(0).getJSONArray("function_declarations")
-        assertEquals(9, declarations.length())
+        assertEquals(10, declarations.length())
         assertEquals("open_app", declarations.getJSONObject(0).getString("name"))
         assertTrue(declarations.getJSONObject(0).has("parameters"))
     }
@@ -263,7 +263,7 @@ class CloudToolProtocolTest {
     private companion object {
         val PHONE_TOOL_NAMES = setOf(
             "open_app", "close_app", "read_screen", "tap_text", "tap",
-            "swipe", "input_text", "press", "open_settings",
+            "swipe", "input_text", "press", "open_settings", "set_task_plan",
         )
 
         val openAiToolFixture = """

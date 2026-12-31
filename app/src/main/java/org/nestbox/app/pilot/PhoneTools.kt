@@ -65,9 +65,10 @@ internal val PHONE_TOOL_JSONS: List<String> = listOf(
 )
 
 /**
- * Native function-calling tools backed by [VirtualPhone]. LiteRT-LM executes
- * these callbacks itself; the cloud agent calls [execute] by tool name. Both
- * paths use the same argument coercion, progress labels and error handling.
+ * Phone-action tools backed by [VirtualPhone]. Their OpenAPI definitions are
+ * supplied to LiteRT-LM and cloud providers; the local manual loop and
+ * [CloudAgent] both execute actions through [execute], sharing argument
+ * coercion, progress labels and error handling.
  */
 internal object PhoneTools {
     private const val TAG = "NestPilotPhoneTool"

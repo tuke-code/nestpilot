@@ -11,9 +11,15 @@ package org.nestbox.app.pilot
 
 import android.content.Context
 import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.Message
+import com.google.gson.Gson
+import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -35,7 +41,7 @@ object LocalChat {
     private const val SYSTEM_INSTRUCTION_NO_PHONE =
         "你是 NestPilot 的本地助手。当前没有可操作的目标虚拟手机。若用户要求操作手机，请说明需要先在对话页选择并启动虚拟手机；不要只列出手动步骤，也不要声称已经操作。其他问题照常直接、简洁地回答。使用用户的语言；不要输出思考过程或思考标签。"
 
-    suspend fun complete(
+    internal suspend fun complete(
         context: Context,
         model: LocalModel,
         history: List<ChatMessage>,
@@ -43,6 +49,7 @@ object LocalChat {
         phoneTarget: String? = null,
         onProgress: (String) -> Unit = {},
         phoneActionGate: PhoneActionGate? = null,
+        taskProgress: PhoneTaskReporter? = null,
     ): LocalChatReply {
         val file = File(File(context.filesDir, "models"), model.source.fileName)
         if (!file.isFile || file.length() != model.source.sizeBytes) {
@@ -59,8 +66,13 @@ object LocalChat {
                 supportsTools -> SYSTEM_INSTRUCTION_NO_PHONE
                 else -> SYSTEM_INSTRUCTION_TEXT_ONLY
             }
-            val toolProviders = if (supportsTools && target != null) {
-                PhoneTools.providers(VirtualPhone(context, target, phoneActionGate), onProgress)
+            val phone = if (canOperatePhone) {
+                VirtualPhone(context, target!!, phoneActionGate)
+            } else {
+                null
+            }
+            val phoneToolProviders = if (phone != null) {
+                PhoneTools.providers(phone, onProgress) + TaskPlanTool.provider()
             } else {
                 emptyList()
             }
@@ -87,11 +99,36 @@ object LocalChat {
                         baseMaxOutputTokens = MAX_OUTPUT_TOKENS,
                         settings = settings,
                         capabilities = capabilities,
-                        tools = toolProviders,
+                        tools = phoneToolProviders,
+                        manualToolLoop = canOperatePhone,
                     ),
                 )
                 conversation = active
-                val message = active.sendMessage(prompt)
+                var message = active.sendMessage(prompt)
+                if (canOperatePhone && phone != null) {
+                    val gson = Gson()
+                    while (message.toolCalls.isNotEmpty()) {
+                        val contents = ArrayList<Content>()
+                        for (call in message.toolCalls) {
+                            currentCoroutineContext().ensureActive()
+                            val argsJson = gson.toJson(call.arguments)
+                            val resultJson = if (call.name == SET_TASK_PLAN_TOOL_NAME) {
+                                onProgress("正在规划任务步骤")
+                                TaskPlanTool.handle(argsJson, taskProgress)
+                            } else {
+                                executeTrackedPhoneTool(
+                                    phone = phone,
+                                    name = call.name,
+                                    argumentsJson = argsJson,
+                                    reporter = taskProgress,
+                                    onProgress = onProgress,
+                                )
+                            }
+                            contents += Content.ToolResponse(call.name, JsonParser.parseString(resultJson))
+                        }
+                        message = active.sendMessage(Message.tool(Contents.of(contents)))
+                    }
+                }
                 val rawText = message.contents.contents
                     .filterIsInstance<Content.Text>()
                     .joinToString("") { it.text }

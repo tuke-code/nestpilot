@@ -34,6 +34,7 @@ internal object CloudAgent {
         history: List<ChatMessage>,
         phoneTarget: String,
         phoneActionGate: PhoneActionGate? = null,
+        taskProgress: PhoneTaskReporter? = null,
         onProgress: (String) -> Unit = {},
     ): CloudChatResult = withContext(Dispatchers.IO) {
         if (!endpoint.isValid()) throw CloudApiException("云端模型配置不完整，请重新配置。")
@@ -82,9 +83,21 @@ internal object CloudAgent {
             val results = ArrayList<CloudToolResult>()
             for (call in assistant.toolCalls) {
                 currentCoroutineContext().ensureActive()
-                var resultJson = PhoneTools.execute(phone, call.name, call.arguments, onProgress)
-                loopHints.hint(call.name, call.arguments)?.let { hint ->
-                    resultJson = appendLoopHint(resultJson, hint)
+                val resultJson = if (call.name == SET_TASK_PLAN_TOOL_NAME) {
+                    onProgress("正在规划任务步骤")
+                    TaskPlanTool.handle(call.arguments, taskProgress)
+                } else {
+                    var actionResult = executeTrackedPhoneTool(
+                        phone = phone,
+                        name = call.name,
+                        argumentsJson = call.arguments,
+                        reporter = taskProgress,
+                        onProgress = onProgress,
+                    )
+                    loopHints.hint(call.name, call.arguments)?.let { hint ->
+                        actionResult = appendLoopHint(actionResult, hint)
+                    }
+                    actionResult
                 }
                 val isError = runCatching {
                     JSONObject(resultJson).optBoolean("ok", true).not()

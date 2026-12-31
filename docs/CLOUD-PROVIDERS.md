@@ -58,8 +58,9 @@ failed request.
 
 ## Phone tools and function calling
 
-When a target virtual phone is selected, cloud chat also sends the nine phone
-tool definitions from `PHONE_TOOL_JSONS`. Each protocol uses its native shape:
+When a target virtual phone is selected, cloud chat also sends the nine
+phone-action tool definitions from `PHONE_TOOL_JSONS` plus the `set_task_plan`
+tool. Each protocol uses its native shape:
 
 - **OpenAI-compatible Chat**: `tools: [{type:"function", function:{name,
   description, parameters}}]`. An assistant message's
@@ -77,9 +78,11 @@ tool definitions from `PHONE_TOOL_JSONS`. Each protocol uses its native shape:
   parts (including `functionCall` and `thoughtSignature`) are replayed, and
   results are sent back as user `functionResponse` parts.
 
-`CloudAgent` executes every requested call through the same `PhoneTools` and
-`VirtualPhone` path as local chat, so the same blocking payment confirmation
-dialog applies. There is no fixed model-request or tool-call budget; repeated
+`CloudAgent` executes every requested phone-action call through the same
+`PhoneTools` and `VirtualPhone` path as local chat, so the same blocking payment
+confirmation dialog applies. `set_task_plan` is intercepted by the agent and
+updates the shared `PhoneTaskReporter` for the floating HUD; it never touches
+the virtual phone. There is no fixed model-request or tool-call budget; repeated
 identical calls with the same arguments only add an advisory `loop_hint` to the
 tool result and still execute. It sums provider-reported output tokens over
 rounds, and stops with a readable error if a truncated response contains tool
@@ -92,8 +95,9 @@ from the selected model and relay.
 
 Tool results are sent to the selected cloud service. They include text read
 from the virtual phone's screen (`read_screen` elements), app names, errors and
-the other JSON results returned by the nine phone tools. The live preview's
-pixels are not uploaded by this path.
+the other JSON results returned by the nine phone-action tools. The
+`set_task_plan` result carries only the displayed plan and never reads the
+phone. The live preview's pixels are not uploaded by this path.
 
 When a response contains usage data, NestPilot reads output token counts for
 the chat statistics: OpenAI Chat `usage.completion_tokens` (or
@@ -224,19 +228,20 @@ On 2026-12-30 the following were checked:
   assistant blocks and the fallback classification for tool-related errors.
 - `CloudAgentE2ETest` exercised a tool round trip on the Samsung SM-F926N
   against a disposable local OpenAI-compatible server, with no real provider
-  key. The scripted first response requested `open_settings` with
-  `{"section":"wifi"}`; the agent ran it in the target Android 13 guest and
-  sent the result in a second request. The reply arrived in about 2.0 seconds,
-  reported 11 output tokens over two rounds, both requests carried the nine
-  tools, and the second carried a `role:"tool"` result. Wi-Fi Settings was
-  visible in the guest afterwards. A second scripted check then ran 13 tool
-  rounds with 26 `read_screen` calls across 14 HTTP requests without hitting
-  any fixed round or tool-call limit.
-- A real relay configured by the user was exercised from the chat UI: the
-  NetEase request “打开网易云，点歌卦卦都是她” opened the player and reported
-  the song, while a later “点歌囚鸟” request hit the old 12-round / 24-call cap
-  with the previous query still in the search box. The follow-up fix removed
-  the hard caps, made repeated identical calls advisory-only, and changed
-  `input_text` to replace the focused field by default (with multiline text and
-  up to 8000 characters). Device checks for that fix passed; a real retry of
-  “点歌囚鸟” with the user's relay after the fix remains for the user to confirm.
+  key. The scripted first response requested `set_task_plan` (two steps,
+  current 1), the second requested `open_settings` with `{"section":"wifi"}`,
+  and the third returned final text. The shared `PhoneTaskReporter` observed
+  the plan and the completed action; the reply arrived in about 1.9 seconds
+  with 16 output tokens over three rounds. All requests carried the ten agent
+  tools; the second carried the plan tool's `role:"tool"` result and the third
+  the open_settings result. Wi-Fi Settings was visible in the guest afterwards.
+  A second scripted check then ran 13 tool rounds with 26 `read_screen` calls
+  across 14 HTTP requests without hitting any fixed round or tool-call limit.
+- A real relay configured by the user was exercised from the chat UI. A
+  prompted task, “Use set_task_plan first with 3 steps, then open Settings and
+  open Wi-Fi settings.”, showed the HUD's “分身正在操作 / 任务进度 / 第 1 / 3 步”
+  with the three plan rows about 3 seconds after sending and completed in 7.6
+  seconds with a final reply about the Wi-Fi settings page. Earlier real tasks
+  through the same relay opened NetEase and played a requested song; a pre-fix
+  “点歌囚鸟” request hit the removed 12/24 caps. A real retry of that exact
+  prompt after the fix remains for the user to confirm.

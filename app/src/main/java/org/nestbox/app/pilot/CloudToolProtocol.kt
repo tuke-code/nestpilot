@@ -338,7 +338,7 @@ internal object CloudToolProtocol {
 
     private fun openAiTools(): JSONArray {
         val tools = JSONArray()
-        for (specJson in PHONE_TOOL_JSONS) {
+        for (specJson in AGENT_TOOL_JSONS) {
             val spec = JSONObject(specJson)
             tools.put(
                 JSONObject()
@@ -357,7 +357,7 @@ internal object CloudToolProtocol {
 
     private fun openAiResponsesTools(): JSONArray {
         val tools = JSONArray()
-        for (specJson in PHONE_TOOL_JSONS) {
+        for (specJson in AGENT_TOOL_JSONS) {
             val spec = JSONObject(specJson)
             tools.put(
                 JSONObject()
@@ -379,7 +379,7 @@ internal object CloudToolProtocol {
 
     private fun toolSpecs(parametersKey: String = "parameters"): JSONArray {
         val tools = JSONArray()
-        for (specJson in PHONE_TOOL_JSONS) {
+        for (specJson in AGENT_TOOL_JSONS) {
             val spec = JSONObject(specJson)
             val tool = JSONObject()
                 .put("name", spec.getString("name"))

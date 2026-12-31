@@ -117,6 +117,9 @@ class PilotAppState(context: Context) {
         private set
     var chatSending by mutableStateOf(false)
         private set
+    /** Live progress/plan for the floating agent HUD; null when no phone action is running. */
+    internal var phoneTask by mutableStateOf<PhoneTaskUiState?>(null)
+        private set
     private var nextChatMessageId = 1L
     private var nextConversationId = 2L
 
@@ -886,6 +889,10 @@ class PilotAppState(context: Context) {
                 }
             }
         }
+        phoneTask = null
+        val taskReporter = PhoneTaskReporter { task ->
+            mainHandler.post { phoneTask = task }
+        }
         chatScope.launch {
             val startedAt = SystemClock.elapsedRealtime()
             var outputTokens: Int? = null
@@ -902,6 +909,7 @@ class PilotAppState(context: Context) {
                             phoneTarget = phoneTarget,
                             onProgress = onProgress,
                             phoneActionGate = phoneActionGate,
+                            taskProgress = taskReporter,
                         )
                         outputTokens = reply.outputTokens
                         backendLabel = reply.backend?.label
@@ -916,6 +924,7 @@ class PilotAppState(context: Context) {
                                 history = history,
                                 phoneTarget = phoneTarget,
                                 phoneActionGate = phoneActionGate,
+                                taskProgress = taskReporter,
                                 onProgress = onProgress,
                             )
                         } else {
@@ -966,6 +975,7 @@ class PilotAppState(context: Context) {
                     )
                 }
             } finally {
+                taskReporter.finish()
                 chatSending = false
                 syncActiveConversation()
             }

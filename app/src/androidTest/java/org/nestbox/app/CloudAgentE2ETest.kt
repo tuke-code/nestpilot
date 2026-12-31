@@ -25,6 +25,8 @@ import org.nestbox.app.pilot.CloudAgent
 import org.nestbox.app.pilot.CloudEndpoint
 import org.nestbox.app.pilot.CloudProvider
 import org.nestbox.app.pilot.EndpointStatus
+import org.nestbox.app.pilot.PhoneTaskReporter
+import org.nestbox.app.pilot.PhoneTaskUiState
 import org.nestbox.app.pilot.VirtualPhone
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -92,6 +94,9 @@ class CloudAgentE2ETest {
         val serverErrors = Collections.synchronizedList(mutableListOf<String>())
         val responses = listOf(
             """
+            {"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_plan","type":"function","function":{"name":"set_task_plan","arguments":"{\"steps\":[\"打开 Wi-Fi 设置\",\"进入 Wi-Fi 页面\"],\"current\":1}"}}]}}],"usage":{"completion_tokens":5}}
+            """.trimIndent(),
+            """
             {"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"open_settings","arguments":"{\"section\":\"wifi\"}"}}]}}],"usage":{"completion_tokens":5}}
             """.trimIndent(),
             """
@@ -129,6 +134,8 @@ class CloudAgentE2ETest {
             status = EndpointStatus.CONNECTED,
         )
         val phone = VirtualPhone(app, containerId)
+        val taskStates = Collections.synchronizedList(mutableListOf<PhoneTaskUiState?>())
+        val taskReporter = PhoneTaskReporter { taskStates += it }
         phone.press("home")
         Thread.sleep(700)
         try {
@@ -141,6 +148,7 @@ class CloudAgentE2ETest {
                         ChatMessage(id = 1, role = ChatRole.USER, text = "打开 Wi-Fi 设置"),
                     ),
                     phoneTarget = containerId,
+                    taskProgress = taskReporter,
                     onProgress = { progress += it },
                 )
             }
@@ -148,8 +156,17 @@ class CloudAgentE2ETest {
             log.append("reply=").append(reply.text).append('\n')
             log.append("output_tokens=").append(reply.outputTokens).append('\n')
             assertEquals("已打开 Wi-Fi 设置。", reply.text)
-            assertEquals(11, reply.outputTokens)
+            assertEquals(16, reply.outputTokens)
             assertTrue(progress.any { it.contains("设置栏目") })
+            assertTrue(progress.any { it.contains("规划任务步骤") })
+            val withPlan = taskStates.filterNotNull().firstOrNull { it.plan.size == 2 }
+            assertEquals(1, withPlan?.currentStep)
+            assertTrue(
+                "HUD never received the phone action: $taskStates",
+                taskStates.any {
+                    it != null && it.action.contains("设置栏目") && it.completedActions >= 1
+                },
+            )
 
             Thread.sleep(800)
             val screen = JSONObject(phone.readScreen())
@@ -165,20 +182,27 @@ class CloudAgentE2ETest {
             )
 
             assertTrue("mock server error: $serverErrors", serverErrors.isEmpty())
-            assertEquals("requests", 2, requestBodies.size)
+            assertEquals("requests", 3, requestBodies.size)
             val firstRequest = JSONObject(requestBodies[0])
             assertEquals("mock-gpt", firstRequest.getString("model"))
-            assertEquals(9, firstRequest.getJSONArray("tools").length())
+            assertEquals(10, firstRequest.getJSONArray("tools").length())
             val firstMessages = firstRequest.getJSONArray("messages")
             assertEquals("system", firstMessages.getJSONObject(0).getString("role"))
             val secondRequest = JSONObject(requestBodies[1])
             val secondMessages = secondRequest.getJSONArray("messages")
-            val toolMessage = secondMessages.getJSONObject(secondMessages.length() - 1)
+            val planToolMessage = secondMessages.getJSONObject(secondMessages.length() - 1)
+            assertEquals("tool", planToolMessage.getString("role"))
+            assertEquals("call_plan", planToolMessage.getString("tool_call_id"))
+            assertTrue(planToolMessage.getString("content").contains("\"ok\":true"))
+            val thirdRequest = JSONObject(requestBodies[2])
+            val thirdMessages = thirdRequest.getJSONArray("messages")
+            val toolMessage = thirdMessages.getJSONObject(thirdMessages.length() - 1)
             assertEquals("tool", toolMessage.getString("role"))
             assertEquals("call_1", toolMessage.getString("tool_call_id"))
             assertTrue(toolMessage.getString("content").contains("\"ok\":true"))
-            log.append("requests=2\n")
+            log.append("requests=3\n")
         } finally {
+            taskReporter.finish()
             runCatching { server.close() }
             serverThread.join(3_000)
             runCatching { phone.press("home") }
