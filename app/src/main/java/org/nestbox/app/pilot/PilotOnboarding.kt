@@ -410,16 +410,8 @@ fun PilotSetupScreen(
     checks: List<DeviceChecks.Check>,
     checksLoaded: Boolean,
     notificationsGranted: Boolean,
-    fixBusy: Boolean,
-    fixMessage: String?,
-    rootAvailable: Boolean,
-    shizukuReady: Boolean,
-    onRecheck: () -> Unit,
     onOpenChecks: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
-    onFixBatteryExemption: () -> Unit,
-    onFixPhantomWithRoot: () -> Unit,
-    onFixPhantomWithShizuku: () -> Unit,
     onOpenPhones: () -> Unit,
     onOpenRoms: () -> Unit,
     onOpenModels: () -> Unit,
@@ -433,8 +425,8 @@ fun PilotSetupScreen(
         defaultCloud != null -> "${defaultCloud.name} · ${defaultCloud.modelId} · 云端"
         else -> "还没有可用的模型"
     }
-    val checksCanRun = checksLoaded && checks.isNotEmpty() && DeviceChecks.canRun(checks)
-    val gate = pilotSetupGate(checksLoaded, checksCanRun, vmRunning, modelReady)
+    val checksComplete = pilotChecksComplete(checksLoaded, checks)
+    val gate = pilotSetupGate(checksLoaded, checksComplete, vmRunning, modelReady)
     val ready = gate == PilotSetupGate.READY
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -480,15 +472,7 @@ fun PilotSetupScreen(
             SetupDeviceChecksCard(
                 checks = checks,
                 loaded = checksLoaded,
-                rootAvailable = rootAvailable,
-                shizukuReady = shizukuReady,
-                fixBusy = fixBusy,
-                fixMessage = fixMessage,
-                onRecheck = onRecheck,
                 onOpenChecks = onOpenChecks,
-                onFixBatteryExemption = onFixBatteryExemption,
-                onFixPhantomWithRoot = onFixPhantomWithRoot,
-                onFixPhantomWithShizuku = onFixPhantomWithShizuku,
             )
             Spacer(Modifier.height(12.dp))
             SetupStepCard(
@@ -574,7 +558,7 @@ fun PilotSetupScreen(
                 Text(
                     when (gate) {
                         PilotSetupGate.CHECKING -> "正在检查设备兼容性，检查完成后才能继续。"
-                        PilotSetupGate.CHECKS -> "请先处理设备检查中的问题，处理完成后才能继续。"
+                        PilotSetupGate.CHECKS -> "先进入手机检查，把全部项目处理为正常后才能继续。"
                         PilotSetupGate.VIRTUAL_PHONE -> "先启动一台虚拟手机，按钮就可以点了。"
                         PilotSetupGate.MODEL -> "配置一个模型后继续。"
                         PilotSetupGate.READY -> ""

@@ -4,6 +4,8 @@
 // NestPilot is based on Nestbox by BrainCluster and contributors.
 package org.nestbox.app.pilot
 
+import org.nestbox.app.DeviceChecks
+
 /** Where the assistant UI starts, given the persisted first-run flags. */
 internal enum class PilotStart { ONBOARDING, SETUP, CHAT }
 
@@ -13,17 +15,26 @@ internal fun pilotStart(onboardingSeen: Boolean, setupComplete: Boolean): PilotS
     else -> PilotStart.SETUP
 }
 
-/** The first unmet preparation item, or READY when chat may open. */
+/**
+ * The first unmet preparation item, or READY when chat may open. Checks are
+ * complete only when every check is PASS; WARN/UNKNOWN also hold setup back.
+ */
 internal enum class PilotSetupGate { CHECKING, CHECKS, VIRTUAL_PHONE, MODEL, READY }
+
+/** Preparation requires every check to be PASS; advice/unknown also holds it back. */
+internal fun pilotChecksComplete(
+    loaded: Boolean,
+    checks: List<DeviceChecks.Check>,
+): Boolean = loaded && checks.isNotEmpty() && checks.all { it.state == DeviceChecks.State.PASS }
 
 internal fun pilotSetupGate(
     checksLoaded: Boolean,
-    checksCanRun: Boolean,
+    checksComplete: Boolean,
     vmRunning: Boolean,
     modelReady: Boolean,
 ): PilotSetupGate = when {
     !checksLoaded -> PilotSetupGate.CHECKING
-    !checksCanRun -> PilotSetupGate.CHECKS
+    !checksComplete -> PilotSetupGate.CHECKS
     !vmRunning -> PilotSetupGate.VIRTUAL_PHONE
     !modelReady -> PilotSetupGate.MODEL
     else -> PilotSetupGate.READY

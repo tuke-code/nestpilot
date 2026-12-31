@@ -255,6 +255,15 @@ fun ChecksScreen(state: ChecksState, actions: ChecksActions, modifier: Modifier 
                     )
                 }
             }
+            if (failing == 0 && passed < state.checks.size) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "完成准备需要全部项目正常：还有 ${state.checks.size - passed} 项未完成。",
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                    color = Color(0xFF6B5A3C),
+                )
+            }
         }
     }
     if (state.pairing) PairingDialog(state, actions)

@@ -70,8 +70,6 @@ import org.nestbox.app.DeviceChecks
 import org.nestbox.app.DeviceProbe
 import org.nestbox.app.DisplayActivity
 import org.nestbox.app.Library
-import org.nestbox.app.RootShell
-import org.nestbox.app.ShizukuShell
 import org.nestbox.app.Vm
 import org.nestbox.app.VmClient
 import org.nestbox.app.VmSlots
@@ -135,12 +133,6 @@ fun PilotRoot() {
     var deviceChecksLoaded by remember { mutableStateOf(false) }
     var checksRefresh by remember { mutableStateOf(0) }
     var notificationsAllowed by remember { mutableStateOf(hasNotificationPermission(context)) }
-    var rootAvailable by remember { mutableStateOf(RootShell.available()) }
-    var shizukuReady by remember {
-        mutableStateOf(ShizukuShell.state(context) == ShizukuShell.State.READY)
-    }
-    var repairBusy by remember { mutableStateOf(false) }
-    var repairMessage by remember { mutableStateOf<String?>(null) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -162,8 +154,6 @@ fun PilotRoot() {
             if (event == Lifecycle.Event.ON_RESUME) {
                 checksRefresh += 1
                 notificationsAllowed = hasNotificationPermission(context)
-                rootAvailable = RootShell.available()
-                shizukuReady = ShizukuShell.state(context) == ShizukuShell.State.READY
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -223,9 +213,9 @@ fun PilotRoot() {
     val setupVm = containers.firstOrNull { vmStateOf(slots, it.id) == VmState.RUNNING } ?: targetVm
     val setupState = setupVm?.let { vmStateOf(slots, it.id) } ?: VmState.STOPPED
     val setupRunning = setupVm != null && setupState == VmState.RUNNING
-    val checksCanRun = deviceChecksLoaded && deviceChecks.isNotEmpty() && DeviceChecks.canRun(deviceChecks)
+    val checksComplete = pilotChecksComplete(deviceChecksLoaded, deviceChecks)
     val setupModelReady = state.defaultLocalModel() != null || state.defaultCloudEndpoint() != null
-    val setupGate = pilotSetupGate(deviceChecksLoaded, checksCanRun, setupRunning, setupModelReady)
+    val setupGate = pilotSetupGate(deviceChecksLoaded, checksComplete, setupRunning, setupModelReady)
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -257,48 +247,6 @@ fun PilotRoot() {
             } catch (_: Exception) {
                 toast("无法打开系统通知设置")
             }
-        }
-    }
-
-    fun requestBatteryOptimizationExemption() {
-        try {
-            context.startActivity(
-                Intent(
-                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:${context.packageName}"),
-                ),
-            )
-        } catch (_: Exception) {
-            try {
-                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-            } catch (_: Exception) {
-                toast("无法打开电池优化设置")
-            }
-        }
-    }
-
-    fun repairPhantom(viaShizuku: Boolean) {
-        if (repairBusy) return
-        repairBusy = true
-        repairMessage = if (viaShizuku) {
-            "正在通过 Shizuku 修复后台进程限制…"
-        } else {
-            "正在请求 root 授权并修复后台进程限制；如出现授权弹窗，请选择允许。"
-        }
-        val appContext = context.applicationContext
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                if (viaShizuku) {
-                    PilotDeviceRepair.fixPhantomWithShizuku(appContext)
-                } else {
-                    PilotDeviceRepair.fixPhantomWithRoot(appContext)
-                }
-            }
-            repairBusy = false
-            repairMessage = result.message
-            shizukuReady = ShizukuShell.state(context) == ShizukuShell.State.READY
-            rootAvailable = RootShell.available()
-            checksRefresh += 1
         }
     }
 
@@ -427,22 +375,8 @@ fun PilotRoot() {
                     checks = deviceChecks,
                     checksLoaded = deviceChecksLoaded,
                     notificationsGranted = notificationsAllowed,
-                    fixBusy = repairBusy,
-                    fixMessage = repairMessage,
-                    rootAvailable = rootAvailable,
-                    shizukuReady = shizukuReady,
-                    onRecheck = {
-                        repairMessage = null
-                        checksRefresh += 1
-                    },
-                    onOpenChecks = {
-                        repairMessage = null
-                        context.startActivity(Intent(context, ChecksActivity::class.java))
-                    },
+                    onOpenChecks = { context.startActivity(Intent(context, ChecksActivity::class.java)) },
                     onOpenNotificationSettings = { openNotificationSettings() },
-                    onFixBatteryExemption = { requestBatteryOptimizationExemption() },
-                    onFixPhantomWithRoot = { repairPhantom(false) },
-                    onFixPhantomWithShizuku = { repairPhantom(true) },
                     onOpenPhones = { backStack = listOf(PilotScreen.Setup, PilotScreen.Phones) },
                     onOpenRoms = { backStack = backStack + PilotScreen.Roms },
                     onOpenModels = { backStack = listOf(PilotScreen.Setup, PilotScreen.ModelsLocal) },
