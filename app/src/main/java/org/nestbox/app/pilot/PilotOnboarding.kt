@@ -66,7 +66,7 @@ private val onboardingSlides = listOf(
     ),
     OnboardingSlide(
         title = "先准备一台\n虚拟手机",
-        body = "用 Nestbox ROM 创建虚拟手机，再启动它。不同 Android 版本可以并存，最多同时运行 3 台。",
+        body = "用 Android 系统镜像创建虚拟手机，再启动它。不同 Android 版本可以并存，最多同时运行 3 台。",
         bullets = listOf("管理 ROM：导入文件或下载官方 ROM", "创建、启动、停止、删除虚拟机（对话页也可直接开关机）", "对话页可选目标，「自己操作」可启动并打开"),
         art = 1,
     ),
@@ -98,7 +98,7 @@ fun PilotOnboardingScreen(
         ) {
             PilotBrandMark(28.dp)
             Spacer(Modifier.width(8.dp))
-            Text("NestPilot", style = PilotType.Brand)
+            Text("机巧", style = PilotType.Brand)
             Spacer(Modifier.weight(1f))
             Box(
                 modifier = Modifier
@@ -253,7 +253,7 @@ private fun WelcomeArt() {
                 PilotBrandMark(38.dp)
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text("NestPilot", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PilotColors.Ink)
+                    Text("机巧", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PilotColors.Ink)
                     Text("你的虚拟机操作员", fontSize = 10.sp, color = PilotColors.Muted)
                 }
             }
@@ -294,7 +294,7 @@ private fun WelcomeArt() {
 @Composable
 private fun VirtualPhoneArt() {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        PilotTag("Nestbox ROM", PilotColors.White, PilotColors.PrimaryDeep, fontSize = 10.sp, horizontalPadding = 10.dp, verticalPadding = 4.dp)
+        PilotTag("系统镜像", PilotColors.White, PilotColors.PrimaryDeep, fontSize = 10.sp, horizontalPadding = 10.dp, verticalPadding = 4.dp)
         Spacer(Modifier.height(9.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ArtPhone("Android 13", "运行中", PilotColors.Primary, PilotColors.Mint, accent = true)
@@ -444,7 +444,7 @@ fun PilotSetupScreen(
             Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 PilotBrandMark(28.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("NestPilot", style = PilotType.Brand)
+                Text("机巧", style = PilotType.Brand)
             }
         }
 
@@ -500,7 +500,7 @@ fun PilotSetupScreen(
                 description = when {
                     vmRunning -> "${vmName ?: "虚拟手机"} 正在运行。现在可以在对话里选择它，或者直接点「交给 AI」。"
                     vmCount > 0 -> "已创建 ${vmName ?: "一台虚拟手机"}，当前${vmStatus ?: "已停止"}。进入对话时会自动启动，无需先手动点启动。"
-                    else -> "还没有虚拟手机。先到 ROM 管理里导入或下载一个 Nestbox ROM，然后创建一台；进入对话时会自动启动。"
+                    else -> "还没有虚拟手机。先到 ROM 管理里导入或下载一个 Android 系统镜像，然后创建一台；进入对话时会自动启动。"
                 },
                 actionLabel = if (vmCount > 0) "管理虚拟手机" else "准备虚拟手机",
                 onAction = onOpenPhones,

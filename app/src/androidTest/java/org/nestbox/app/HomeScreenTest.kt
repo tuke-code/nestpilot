@@ -295,7 +295,7 @@ class HomeScreenTest {
             update = Updates.Result.Found(release, true, builds),
             romCheck = Updates.RomCheck(builds, 1),
         )
-        rule.onNodeWithText("Nestbox 0.2.0 is available.").assertExists()
+        rule.onNodeWithText("Jiqiao 0.2.0 is available.").assertExists()
         rule.onNodeWithText("Newer builds of installed systems:\n• Android 9 (Nestbox)").assertExists()
         rule.onNodeWithText("Release page").performClick()
         rule.onNodeWithText("Show systems").performClick()
@@ -385,8 +385,8 @@ class HomeScreenTest {
     @Test
     fun aboutShowsTheVersion() {
         show(HomeState(containers, emptyMap(), roms, appVersion = "0.3.0"))
-        appMenu("About Nestbox")
-        rule.onNodeWithText("Nestbox 0.3.0").assertExists()
+        appMenu("About Jiqiao")
+        rule.onNodeWithText("Jiqiao 0.3.0").assertExists()
         rule.onNodeWithText("Project page").performClick()
         assertEquals(listOf("openPage $PROJECT_PAGE"), calls)
     }

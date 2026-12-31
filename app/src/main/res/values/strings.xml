@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">NestPilot</string>
+    <string name="app_name">Jiqiao</string>
 
     <!-- The app language (the phone's per-app language on Android 13+; HomeScreen.kt). -->
     <string name="home_language">Language</string>
     <string name="app_language_title">App language</string>
-    <string name="app_language_summary">Language used by the Nestbox interface</string>
+    <string name="app_language_summary">Language used by the Jiqiao interface</string>
     <string name="app_language_system">Follow system</string>
     <string name="app_language_chinese">简体中文</string>
     <string name="app_language_english">English</string>
     <string name="app_language_note">Changes apply immediately.</string>
 
     <!-- The menu over a running virtual phone (DisplayMenu.kt). -->
-    <string name="menu_handle">Nestbox menu</string>
+    <string name="menu_handle">Jiqiao menu</string>
     <string name="menu_virtual_phone">Virtual phone</string>
     <string name="menu_android_version">Android %1$s</string>
     <string name="menu_stop_title">Stop %1$s?</string>
@@ -99,9 +99,9 @@
     <string name="diag_close">Close</string>
     <string name="diag_copy">Copy</string>
     <string name="diag_reload">Reload</string>
-    <string name="diag_clip_label">Nestbox diagnostics</string>
+    <string name="diag_clip_label">Jiqiao diagnostics</string>
     <string name="diag_none">(none)</string>
-    <string name="diag_header">== Nestbox diagnostics ==</string>
+    <string name="diag_header">== Jiqiao diagnostics ==</string>
     <string name="diag_uptime">uptime: %1$s</string>
     <string name="diag_load">load: %1$s</string>
     <string name="diag_na">n/a</string>
@@ -140,7 +140,7 @@
     <string name="settings_location_title">Location</string>
     <string name="settings_location_detail">The position apps in the virtual phone get from GPS. Host sends this phone\'s location; Simulated reports the position below; off gives no position. Takes effect at the virtual phone\'s next start.</string>
     <string name="settings_gps_host_title">Use the phone\'s location</string>
-    <string name="settings_gps_host_detail">Apps in the virtual phone see this phone\'s location as GPS fixes while it runs. Nestbox asks for the location permission when this is chosen.</string>
+    <string name="settings_gps_host_detail">Apps in the virtual phone see this phone\'s location as GPS fixes while it runs. Jiqiao asks for the location permission when this is chosen.</string>
     <string name="settings_gps_sim_title">Simulated GPS</string>
     <string name="settings_gps_sim_detail">Apps in the virtual phone see the position set below as GPS fixes. This phone\'s location is not used.</string>
     <string name="settings_gps_off_title">No GPS</string>
@@ -149,16 +149,16 @@
     <string name="settings_gps_longitude">Longitude</string>
     <string name="settings_gps_altitude">Altitude (m)</string>
     <string name="settings_number_range">A number from %1$s to %2$s</string>
-    <string name="settings_message_saved_no_location">Saved without the phone\'s location: Nestbox may not use location.</string>
+    <string name="settings_message_saved_no_location">Saved without the phone\'s location: Jiqiao may not use location.</string>
 
     <!-- Phone checks (DeviceChecks.kt). -->
-    <string name="check_abi_unsupported_none">This phone offers no ABI. Nestbox needs %1$s.</string>
+    <string name="check_abi_unsupported_none">This phone offers no ABI. Jiqiao needs %1$s.</string>
     <string name="check_phantom_limit_bad_default">Limit: %1$d (Android\'s default). A guest needs about 80 processes, so Android would stop it. Use Wireless debugging below to turn it off with no computer.</string>
     <string name="check_phantom_limit_none">Limit: none.</string>
 
     <!-- Wireless debugging pairing dialog (ChecksScreen.kt). -->
-    <string name="setup_pairing_shell_access">This gives Nestbox shell access to the phone for a moment: it runs only the fixed commands that lift this limit (the same as the root and Shizuku buttons) and then deletes its ADB key. Nothing else is run.</string>
-    <string name="setup_pairing_done_note">Wireless debugging is not needed any more. In Developer options › Wireless debugging, turn it off and forget Nestbox\'s pairing there. Nestbox has deleted its ADB key.</string>
+    <string name="setup_pairing_shell_access">This gives Jiqiao shell access to the phone for a moment: it runs only the fixed commands that lift this limit (the same as the root and Shizuku buttons) and then deletes its ADB key. Nothing else is run.</string>
+    <string name="setup_pairing_done_note">Wireless debugging is not needed any more. In Developer options › Wireless debugging, turn it off and forget Jiqiao\'s pairing there. Jiqiao has deleted its ADB key.</string>
 
     <!-- Service and pairing notifications (VmService.kt, PairingService.kt). -->
     <string name="vm_default_phone">The virtual phone</string>
@@ -221,8 +221,8 @@
     <string name="rom_no_32bit">Needs 32-bit support, which this phone does not have: virtual phones made from it cannot start.</string>
     <string name="rom_translated_32bit">Has 32-bit code, which this phone runs translated: virtual phones made from it are slower.</string>
     <string name="updates_title">Updates</string>
-    <string name="updates_app_available">Nestbox %1$s is available.</string>
-    <string name="updates_up_to_date">Nestbox is up to date (%1$s is the latest).</string>
+    <string name="updates_app_available">Jiqiao %1$s is available.</string>
+    <string name="updates_up_to_date">Jiqiao is up to date (%1$s is the latest).</string>
     <string name="updates_none">No release has been published yet.</string>
     <string name="updates_failed">The check failed: %1$s</string>
     <string name="updates_source_note">This asked github.com/%1$s for its latest release; nothing else was sent.</string>
@@ -256,14 +256,14 @@
     <string name="settings_block_ads_title">Block ad servers</string>
     <string name="settings_block_ads_detail">Apps in the virtual phone cannot reach known ad servers. Old games load faster: they no longer wait for ad servers that are gone. Off: apps reach them as on a phone.</string>
     <string name="settings_translate32_title">Translate 32-bit code</string>
-    <string name="settings_translate32_detail">Runs the system\'s 32-bit code through Nestbox\'s translator instead of this phone\'s own 32-bit support. Slower: turn it on only if 32-bit apps crash for no other reason.</string>
+    <string name="settings_translate32_detail">Runs the system\'s 32-bit code through the built-in translator instead of this phone\'s own 32-bit support. Slower: turn it on only if 32-bit apps crash for no other reason.</string>
     <string name="settings_translated32_note">This phone has no 32-bit support: the system\'s 32-bit code runs translated, which is slower.</string>
     <string name="settings_changes_next">Changes take effect when the virtual phone starts next.</string>
     <string name="settings_logs_title">Logs</string>
     <string name="settings_logs_note">Saves the logs of this virtual phone as a zip file, for a bug report. They can contain the names of apps and websites used in it; look through them before sharing.</string>
     <string name="settings_export_logs">Export logs…</string>
     <string name="settings_message_saved">Saved.</string>
-    <string name="settings_message_saved_no_mic">Saved without the microphone: Nestbox may not record.</string>
+    <string name="settings_message_saved_no_mic">Saved without the microphone: Jiqiao may not record.</string>
     <string name="settings_message_export_saved">Saved %1$d files.</string>
     <string name="settings_message_not_saved">Not saved: %1$s</string>
     <string name="settings_cannot_open_file">cannot open the file</string>
@@ -294,8 +294,8 @@
     <string name="checks_did_not_work">It did not work: %1$s</string>
     <string name="check_abi_title">64-bit ARM processor</string>
     <string name="check_abi_supported_mixed">Supported: %1$s.</string>
-    <string name="check_abi_supported_64only">Supported: %1$s. This phone has no 32-bit support: Nestbox translates the 32-bit code of older systems and apps, which makes them slower.</string>
-    <string name="check_abi_unsupported">This phone offers %1$s. Nestbox needs %2$s.</string>
+    <string name="check_abi_supported_64only">Supported: %1$s. This phone has no 32-bit support: Jiqiao translates the 32-bit code of older systems and apps, which makes them slower.</string>
+    <string name="check_abi_unsupported">This phone offers %1$s. Jiqiao needs %2$s.</string>
     <string name="check_page_title">Memory page size</string>
     <string name="check_page_ok">4 KB, as the guest system expects.</string>
     <string name="check_page_bad">%1$d KB. The guest system is built for 4 KB pages; phones with larger pages are not supported yet.</string>
@@ -310,12 +310,12 @@
     <string name="check_phantom_limit_ok">Limit: %1$d.</string>
     <string name="check_phantom_limit_bad">Limit: %1$d. A guest needs about 80 processes, so Android would stop it. Use Wireless debugging below to turn it off with no computer.</string>
     <string name="check_battery_title">Battery optimisation</string>
-    <string name="check_battery_ok">Nestbox is exempt, so a running guest keeps its network.</string>
+    <string name="check_battery_ok">Jiqiao is exempt, so a running guest keeps its network.</string>
     <string name="check_battery_warn">When the screen is off, Android may cut a running guest\'s network or stop it. An exemption prevents that.</string>
     <string name="install_into_guest_title">Installing into the virtual phone…</string>
     <string name="install_result_installed">Installed</string>
     <string name="install_result_installed_message">%1$s is now in the virtual phone\'s app list.</string>
-    <string name="install_activity_label">Install in Nestbox guest</string>
+    <string name="install_activity_label">Install in Jiqiao guest</string>
     <string name="install_file_open_failed">The file could not be opened.</string>
     <string name="install_file_read_failed">The file could not be read: %1$s</string>
     <string name="display_guest_not_running">The virtual phone is not running</string>
@@ -350,16 +350,16 @@
     <string name="vm_notification_deleting_phone">Deleting a virtual phone</string>
     <string name="vm_notification_deleting_rom">Deleting a ROM</string>
     <string name="licences_title">Licences</string>
-    <string name="licences_intro">Nestbox is free software under the GNU General Public License, version 3 or later. It contains the components below. The guest systems (ROMs) carry their own licences.\n\nThe Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. Android is a trademark of Google LLC.</string>
+    <string name="licences_intro">Jiqiao is based on Nestbox and is free software under the GNU General Public License, version 3 or later. It contains the components below. The guest systems (ROMs) carry their own licences.\n\nThe Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. Android is a trademark of Google LLC.</string>
     <string name="updates_github_answered">GitHub answered %1$d</string>
     <string name="updates_bad_answer">GitHub\'s answer could not be read</string>
     <string name="home_tab_phones">Phones</string>
     <string name="home_tab_systems">Systems</string>
     <string name="home_more">More</string>
     <string name="home_more_for">More for %1$s</string>
-    <string name="home_about">About Nestbox</string>
+    <string name="home_about">About Jiqiao</string>
     <string name="home_about_tagline">Older Android versions, from 4.4 to 13, as virtual phones inside an app. No root, no ads, no telemetry.</string>
-    <string name="home_about_license">Free software under the GNU General Public License, version 3 or later. Nestbox is in alpha: expect rough edges.</string>
+    <string name="home_about_license">Free software under the GNU General Public License, version 3 or later. Jiqiao is in alpha: expect rough edges.</string>
     <string name="home_project_page">Project page</string>
     <string name="home_no_virtual_phones">No virtual phones yet</string>
     <string name="home_no_phones_help">A virtual phone runs a system (an Android version). Get one first, then create a virtual phone from it.</string>
@@ -386,7 +386,7 @@
     <string name="settings_apps">Apps</string>
     <string name="stats_memory">Memory</string>
     <string name="stats_processes">%1$s · %2$d processes</string>
-    <string name="stats_service">Nestbox services and graphics</string>
+    <string name="stats_service">Jiqiao services and graphics</string>
     <string name="stats_free_phone">Free on this phone</string>
     <string name="stats_free_of">%1$s of %2$s</string>
     <string name="stats_processor">Processor</string>
@@ -403,10 +403,10 @@
     <string name="stats_running_for">running for %1$s</string>
     <string name="common_back">Back</string>
     <string name="install_choose">Install into which virtual phone?</string>
-    <string name="main_no_slot">Nestbox runs up to %1$d virtual phones at once. Stop one to start this one.</string>
+    <string name="main_no_slot">Jiqiao runs up to %1$d virtual phones at once. Stop one to start this one.</string>
     <string name="display_nothing_to_capture">Nothing to take a picture of yet.</string>
     <string name="display_screenshot_failed">The screenshot failed.</string>
-    <string name="display_screenshot_saved">Screenshot saved to Pictures/Nestbox.</string>
+    <string name="display_screenshot_saved">Screenshot saved to Pictures/Jiqiao.</string>
     <string name="display_screenshot_not_saved">The screenshot could not be saved: %1$s</string>
     <string name="display_no_place">no place for it in Pictures</string>
     <string name="display_cannot_write">cannot write it</string>
@@ -414,12 +414,12 @@
     <string name="vm_title_running">%1$s is running</string>
     <string name="vm_title_stopping">%1$s is stopping</string>
     <string name="checks_with_wireless">%1$s with Wireless debugging</string>
-    <string name="checks_pairing_notifications_needed">Wireless-debugging pairing needs notification permission: the code is entered from the notification shade. Allow NestPilot to send notifications, then try wireless pairing again.</string>
+    <string name="checks_pairing_notifications_needed">Wireless-debugging pairing needs notification permission: the code is entered from the notification shade. Allow Jiqiao to send notifications, then try wireless pairing again.</string>
     <string name="setup_pairing_title">Background process limit</string>
-    <string name="setup_pairing_body">One virtual phone runs more than 32 background processes, so Android would stop it. Nestbox turns this limit off through the phone\'s own Wireless debugging, with no computer.</string>
+    <string name="setup_pairing_body">One virtual phone runs more than 32 background processes, so Android would stop it. Jiqiao turns this limit off through the phone\'s own Wireless debugging, with no computer or second app.</string>
     <string name="setup_step_wifi">Connect to Wi-Fi.</string>
     <string name="setup_step_pair">In Wireless debugging, turn it on and tap \"Pair device with pairing code\".</string>
-    <string name="setup_step_code">Type the 6-digit code in the Nestbox notification, or here in split screen.</string>
+    <string name="setup_step_code">Type the 6-digit code in the Jiqiao notification, or here in split screen.</string>
     <string name="setup_waiting">Waiting for the pairing screen…</string>
     <string name="setup_pairing_found">Found the pairing screen · port %1$d</string>
     <string name="setup_pairing_done">Done · limit is off</string>
@@ -430,7 +430,7 @@
     <string name="notification_pair_looking_sub">Open Wireless debugging › Pair device with pairing code</string>
     <string name="notification_pair_enter_title">Enter the pairing code</string>
     <string name="notification_pair_enter_sub">Type the 6 digits shown in Settings</string>
-    <string name="notification_pair_setting_up">Nestbox is setting up this phone</string>
+    <string name="notification_pair_setting_up">Jiqiao is setting up this phone</string>
     <string name="notification_pair_limit_off_title">Background process limit is off</string>
     <string name="notification_pair_limit_off_sub">Virtual phones can now run all their processes</string>
     <string name="notification_pair_failed_title">Could not finish setup</string>
@@ -458,7 +458,7 @@
     <string name="apk_android_versions">Android %1$s</string>
 
     <string name="apk_not_app">This file is not an Android app (APK).</string>
-    <string name="apk_app_bundle">This is an app bundle (APKS, XAPK or APKM): the app is split over several APK files. Nestbox installs single APK files only. Look for a single-APK (\"universal\") download of the app.</string>
+    <string name="apk_app_bundle">This is an app bundle (APKS, XAPK or APKM): the app is split over several APK files. Jiqiao installs single APK files only. Look for a single-APK (\"universal\") download of the app.</string>
     <string name="apk_no_manifest">This file is not an Android app (APK): it has no app manifest.</string>
     <string name="apk_damaged">The APK is damaged or incomplete, so it cannot be read. Download it again.</string>
     <string name="apk_needs_android">%1$s needs %2$s or newer. This virtual phone runs %3$s.</string>
@@ -495,7 +495,7 @@
     <string name="apk_pm_older_installed">This older version of %1$s cannot replace the one installed. Uninstall it in the virtual phone first.</string>
     <string name="apk_pm_conflict">Another app in this virtual phone already uses names %1$s needs (often another build of the same app). Uninstall that app there first.</string>
     <string name="apk_pm_conflict_details">Another app in this virtual phone already uses names %1$s needs (often another build of the same app). Uninstall that app there first.\n\nDetails: %2$s</string>
-    <string name="apk_pm_google_library">%1$s needs a Google library (%2$s), and Nestbox\'s systems come without Google apps.</string>
+    <string name="apk_pm_google_library">%1$s needs a Google library (%2$s), and the virtual phone images come without Google apps.</string>
     <string name="apk_pm_missing_library">%1$s needs the library %2$s, which this virtual phone\'s system does not have.</string>
     <string name="apk_pm_missing_library_any">%1$s needs a library this virtual phone\'s system does not have, often a Google one.</string>
     <string name="apk_pm_missing_feature">%1$s needs a feature this virtual phone does not have.</string>
@@ -511,16 +511,16 @@
     <string name="apk_pm_uid_changed">Data of an earlier %1$s is left in the virtual phone and is in the way. Uninstall it there, then try again.</string>
     <string name="apk_pm_sd_card">%1$s asks to be installed on an SD card, which this virtual phone does not have.</string>
     <string name="apk_pm_failed">The virtual phone failed while installing %1$s (%2$s). Try again; restarting the virtual phone may help.</string>
-    <string name="crash_toast_newer">%1$s closed: it needs a newer Android than %2$s. Not a Nestbox bug.</string>
-    <string name="crash_toast_newer_unknown">%1$s closed: it needs a newer Android than this one. Not a Nestbox bug.</string>
-    <string name="crash_toast_older">%1$s closed: it needs an older Android than %2$s. Not a Nestbox bug.</string>
-    <string name="crash_toast_older_unknown">%1$s closed: it needs an older Android than this one. Not a Nestbox bug.</string>
+    <string name="crash_toast_newer">%1$s closed: it needs a newer Android than %2$s. Not a Jiqiao bug.</string>
+    <string name="crash_toast_newer_unknown">%1$s closed: it needs a newer Android than this one. Not a Jiqiao bug.</string>
+    <string name="crash_toast_older">%1$s closed: it needs an older Android than %2$s. Not a Jiqiao bug.</string>
+    <string name="crash_toast_older_unknown">%1$s closed: it needs an older Android than this one. Not a Jiqiao bug.</string>
     <string name="crash_toast_google">%1$s closed: it needs Google Play services, which virtual phones do not have.</string>
-    <string name="crash_detail_newer_missing">%1$s uses %2$s, a part of Android that %3$s does not have, although the app says it runs there. This is a problem in the app, not in Nestbox.</string>
-    <string name="crash_detail_newer_parts">%1$s uses parts of Android that %2$s does not have, although the app says it runs there. This is a problem in the app, not in Nestbox.</string>
-    <string name="crash_detail_removed_missing">%1$s uses %2$s, which newer versions no longer include. %3$s is too new for it. This is a problem in the app, not in Nestbox.</string>
-    <string name="crash_detail_removed_parts">%1$s uses parts of Android that newer versions no longer include. %2$s is too new for it. This is a problem in the app, not in Nestbox.</string>
-    <string name="crash_detail_google">%1$s needs Google Play services. Nestbox\'s systems come without Google apps. This is a problem in the app, not in Nestbox.</string>
+    <string name="crash_detail_newer_missing">%1$s uses %2$s, a part of Android that %3$s does not have, although the app says it runs there. This is a problem in the app, not in Jiqiao.</string>
+    <string name="crash_detail_newer_parts">%1$s uses parts of Android that %2$s does not have, although the app says it runs there. This is a problem in the app, not in Jiqiao.</string>
+    <string name="crash_detail_removed_missing">%1$s uses %2$s, which newer versions no longer include. %3$s is too new for it. This is a problem in the app, not in Jiqiao.</string>
+    <string name="crash_detail_removed_parts">%1$s uses parts of Android that newer versions no longer include. %2$s is too new for it. This is a problem in the app, not in Jiqiao.</string>
+    <string name="crash_detail_google">%1$s needs Google Play services. The virtual phone images come without Google apps. This is a problem in the app, not in Jiqiao.</string>
     <string name="crash_title">%1$s closed</string>
     <string name="rom_delete_description">Delete %1$s</string>
 </resources>

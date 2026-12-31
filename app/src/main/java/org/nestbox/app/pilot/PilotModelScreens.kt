@@ -688,7 +688,7 @@ private fun StorageCard(state: PilotAppState) {
             PIcon(PilotIcons.Shield, 12.dp, Color(0xFF5B8B79))
             Spacer(Modifier.width(5.dp))
             Text(
-                "下载完成并通过 SHA-256 校验后才会出现在「本机模型」；下载期间请保持 NestPilot 在前台。",
+                "下载完成并通过 SHA-256 校验后才会出现在「本机模型」；下载期间请保持机巧在前台。",
                 fontSize = 9.8.sp,
                 lineHeight = 15.sp,
                 color = Color(0xFF7D9086),

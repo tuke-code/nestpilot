@@ -160,7 +160,7 @@ private fun friendlyJobError(message: String?): String {
             "下载超时了：请检查网络后重试，或在有 Wi-Fi 时从文件导入 ROM。"
         raw.contains("libnb_", ignoreCase = true) ||
             (raw.contains("No such file or directory", ignoreCase = true) && raw.contains("/lib/", ignoreCase = true)) ->
-            "Nestbox 原生运行时库没有打包进 APK。请用 `python tools/nb.py build` 重新构建完整版本。"
+            "虚拟手机原生运行时库没有打包进 APK。请用 `python tools/nb.py build` 重新构建完整版本。"
         raw.contains("Permission denied", ignoreCase = true) -> "没有权限执行这个操作。"
         raw.contains("No such file or directory", ignoreCase = true) ->
             "找不到需要的数据，可能已被删除或尚未准备完成。"
@@ -353,7 +353,7 @@ fun PilotPhonesScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "虚拟手机由 Nestbox 运行时在本机启动，最多同时运行 ${VmSlots.COUNT} 台。删除前需要先停止它。",
+                    "虚拟手机由机巧内置的运行时启动，最多同时运行 ${VmSlots.COUNT} 台。删除前需要先停止它。",
                     fontSize = 9.5.sp,
                     lineHeight = 14.sp,
                     color = Color(0xFF91A39A),
@@ -556,7 +556,7 @@ private fun VmCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${androidLabel(container.androidApi)} · ${container.screen.width}×${container.screen.height} · Nestbox ROM",
+                    "${androidLabel(container.androidApi)} · ${container.screen.width}×${container.screen.height} · 系统镜像",
                     fontSize = 10.sp,
                     lineHeight = 14.sp,
                     color = Color(0xFF80938A),
@@ -673,7 +673,7 @@ private fun CreateVmSheet(
             Text("创建虚拟手机", fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = PilotColors.Ink)
             Spacer(Modifier.height(5.dp))
             Text(
-                if (roms.isEmpty()) "需要先安装一个 Nestbox ROM，才能创建虚拟手机。"
+                if (roms.isEmpty()) "需要先安装一个系统镜像，才能创建虚拟手机。"
                 else "选一个系统镜像，再给这台虚拟手机起个名字。",
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
@@ -1044,7 +1044,7 @@ fun PilotRomsScreen(
                     PIcon(PilotIcons.Shield, 12.dp, Color(0xFF5B8B79))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "ROM 在手机上完成下载 / 导入，并由 Nestbox 解析与校验。官方 ROM 会验证签名；未签名的社区 ROM 当前不会自动导入。",
+                        "ROM 在手机上完成下载 / 导入，并由机巧的虚拟手机运行时解析与校验。官方 ROM 会验证签名；未签名的社区 ROM 当前不会自动导入。",
                         fontSize = 9.5.sp,
                         lineHeight = 14.5.sp,
                         color = Color(0xFF91A39A),

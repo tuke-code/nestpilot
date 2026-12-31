@@ -28,7 +28,7 @@ object LogExport {
     const val APP_LOGCAT = "app-logcat.txt"
 
     fun fileName(containerId: String, now: Date = Date()): String =
-        "nestbox-logs-$containerId-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(now) + ".zip"
+        "jiqiao-logs-$containerId-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(now) + ".zip"
 
     /** Writes the zip to [out] and closes it. Blocks; off the main thread. Returns the entry names. */
     fun write(context: Context, containerId: String, out: OutputStream): List<String> {
@@ -68,7 +68,7 @@ object LogExport {
 
     private fun info(context: Context, id: String, dir: File, running: Boolean): String = buildString {
         val pi = context.packageManager.getPackageInfo(context.packageName, 0)
-        appendLine("Nestbox ${pi.versionName} (${pi.longVersionCode})")
+        appendLine("Jiqiao ${pi.versionName} (${pi.longVersionCode})")
         appendLine("Exported: ${Date()}")
         appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine("ABIs: ${Build.SUPPORTED_ABIS.joinToString(", ")}")

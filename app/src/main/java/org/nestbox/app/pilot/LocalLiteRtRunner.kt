@@ -111,7 +111,7 @@ class LocalLiteRtRunner(context: Context) {
                     val active = loaded ?: error("LiteRT-LM 引擎没有初始化")
                     val created = active.createConversation(
                         LocalRuntime.conversationConfig(
-                            systemInstruction = "你正在 NestPilot 的本地试运行中。请直接、简洁地回答，不要调用工具。",
+                            systemInstruction = "你正在机巧的本地试运行中。请直接、简洁地回答，不要调用工具。",
                             baseMaxOutputTokens = 160,
                             settings = settings,
                             capabilities = capabilities,

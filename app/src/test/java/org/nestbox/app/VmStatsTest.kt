@@ -67,7 +67,7 @@ class VmStatsTest {
     fun names() {
         assertEquals("system_server", VmStats.displayName("system_server"))
         assertEquals("…ndroid.launcher", VmStats.displayName("ndroid.launcher"))
-        assertEquals("Nestbox supervisor", VmStats.displayName("libnb_run.so"))
+        assertEquals("Jiqiao supervisor", VmStats.displayName("libnb_run.so"))
     }
 
     @Test

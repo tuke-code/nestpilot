@@ -80,7 +80,7 @@ class ChecksScreenTest {
     fun abiFails() {
         show(good.copy(abis = listOf("x86_64", "x86")))
         assertState(Id.ABI, State.FAIL)
-        rule.onNode(hasText("This phone offers x86_64, x86. Nestbox needs arm64-v8a.") and card(Id.ABI)).assertExists()
+        rule.onNode(hasText("This phone offers x86_64, x86. Jiqiao needs arm64-v8a.") and card(Id.ABI)).assertExists()
         rule.onNodeWithTag("checks-summary").assertTextContains("the problem below is fixed", substring = true)
     }
 

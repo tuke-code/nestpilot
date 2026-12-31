@@ -649,7 +649,7 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /**
-     * Saves what the guest shows as a PNG in the phone's Pictures/Nestbox
+     * Saves what the guest shows as a PNG in the phone's Pictures/Jiqiao
      * (MediaStore: no permission needed). The surface is the guest's frame,
      * upright, without the menu over it.
      */
@@ -689,9 +689,9 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
         val safe = name.replace(Regex("[^A-Za-z0-9._-]+"), "-").trim('-').ifEmpty { "phone" }
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "nestbox-$safe-$stamp.png")
+            put(MediaStore.Images.Media.DISPLAY_NAME, "jiqiao-$safe-$stamp.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Nestbox")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Jiqiao")
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)

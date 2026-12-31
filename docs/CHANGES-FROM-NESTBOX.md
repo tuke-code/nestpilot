@@ -63,15 +63,15 @@ activities/services in `app` (`VmService*`, `DisplayActivity`,
 | `app/build.gradle.kts` | `applicationId` is `org.nestpilot.app` (namespace stays `org.nestbox.app`); `versionCode` 1000, `versionName` `0.1.0-alpha.1`. The legacy `kotlinOptions` block was migrated to `compilerOptions` for Kotlin 2.4.0, and the official `com.google.ai.edge.litertlm:litertlm-android:0.21.0` runtime was added for local models. |
 | `gradle/libs.versions.toml` | Kotlin plugin version raised from 2.2.20 to 2.4.0, required by the LiteRT-LM Kotlin metadata. |
 | `app/src/main/AndroidManifest.xml` | Added `.pilot.PilotActivity` as the MAIN/LAUNCHER activity with `adjustResize`; `MainActivity` no longer has a launcher filter and is not exported. It remains in the source for compatibility. `usesCleartextTraffic="true"` lets explicitly configured custom HTTP endpoints work; built-in providers and connection checks still require HTTPS. |
-| `app/src/main/res/values/strings.xml`, `values-zh/strings.xml` | `app_name` is `NestPilot`. |
-| `app/src/main/res/drawable/ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml` | Replaced the Nestbox launcher icon with the NestPilot mark (two overlapping virtual-phone windows). |
-| `app/src/main/java/org/nestbox/app/Updates.kt` | `REPO` now points at `tuke-code/nestpilot` so the inherited update check does not offer upstream Nestbox APKs as NestPilot updates. `ROM_REPO`/`ROM_URL` stay on `BrainCluster/nestbox`, so official ROM downloads keep working until NestPilot publishes its own releases. |
+| `app/src/main/res/values/strings.xml`, `values-zh/strings.xml` | `app_name` is `机巧` / `Jiqiao`; pairing notifications, checks and the in-phone menu use the new brand. Upstream signing, licence and project attribution text remains Nestbox. |
+| `app/src/main/res/drawable-*/ic_launcher_*.png`, `ic_brand_mark.png` | Replaced the Nestbox launcher icon with an original 机巧 red-panda mascot on a bright blue tile. The adaptive background, foreground and monochrome layers are density-specific PNGs; the in-app mark uses a rounded cropped tile. |
+| `app/src/main/java/org/nestbox/app/Updates.kt` | `REPO` now points at `tuke-code/nestpilot` so the inherited update check does not offer upstream Nestbox APKs as 机巧 updates. `ROM_REPO`/`ROM_URL` stay on `BrainCluster/nestbox`, so official ROM downloads keep working until 机巧 publishes its own releases. |
 | `app/src/main/java/org/nestbox/app/RomCatalog.kt` | ROM download URLs use `Updates.ROM_REPO` (the upstream release page), keeping them separate from the project's own app-update repository. |
-| `app/src/test/java/org/nestbox/app/UpdatesTest.kt` | The update-check test now expects the NestPilot repository URL used by `Updates.REPO`; ROM URL tests continue to expect the upstream BrainCluster/nestbox release page. |
-| `app/src/main/java/org/nestbox/app/DisplayActivity.kt` | `showHome()` returns to `PilotActivity` instead of the legacy `MainActivity`, so “back to home” from a virtual phone's display lands in the NestPilot UI. |
+| `app/src/test/java/org/nestbox/app/UpdatesTest.kt` | The update-check test now expects the fork's repository URL used by `Updates.REPO`; ROM URL tests continue to expect the upstream BrainCluster/nestbox release page. |
+| `app/src/main/java/org/nestbox/app/DisplayActivity.kt` | `showHome()` returns to `PilotActivity` instead of the legacy `MainActivity`, so “back to home” from a virtual phone's display lands in the 机巧 UI. |
 | `app/src/main/java/org/nestbox/app/VmService.kt` | Notification fallback home intent points at `PilotActivity` rather than `MainActivity`. The legacy manager UI is no longer linked from the drawer. |
-| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Removed the upstream release/CI workflows for this first preview. The upstream release pipeline is specific to Nestbox's signing and release process; NestPilot will add its own CI. |
-| `README.md` | Replaced with the NestPilot README; the upstream README was renamed to `README.nestbox.md`. |
+| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Removed the upstream release/CI workflows for this first preview. The upstream release pipeline is specific to Nestbox's signing and release process; 机巧 will add its own CI. |
+| `README.md` | Replaced with the 机巧 README; the upstream README was renamed to `README.nestbox.md`. |
 
 ## New files
 
@@ -118,7 +118,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PilotCloudScreens.kt` | Cloud model list with visible delete, provider picker, per-provider configuration form with auto-fetched searchable model selector and confirm dialogs. |
 | `PilotChatHome.kt` | Real chat home: welcome/thread states, model picker sheet, attachment picker sheet (camera/album/file), composer model chip, draft previews and message rendering. |
 | `PilotPhonePreview.kt` | Draggable compact in-app live preview of the selected running virtual phone, placed in the upper-left of an active chat and layered under the drawer/modal scrims. While phone tools run it gains a colored active outline, glow and animated status dot but stays compact; task plan and progress are shown in the conversation. Uses the inherited `GuestPreview` surface path; tapping opens the full display, and the header strip drags within the visible safe area. |
-| `PilotComponents.kt` | Shared cards, pills, inputs, switches, progress bars and brand mark. |
+| `PilotComponents.kt` | Shared cards, pills, inputs, switches, progress bars and the `ic_brand_mark` mascot brand mark. |
 | `PilotChatScreens.kt` | Shared home illustration and VM context row (target picker, active **关机** / **开机** button with transition spinner and 自己操作) plus the retained seeded task-preview screen (no longer launched by chat home). |
 | `PilotOnboarding.kt` | Skippable three-page introduction and the mandatory preparation checklist, including the embedded live device-check card. |
 | `PilotSetupGate.kt` | Pure start-routing and ordered setup-readiness helpers (`PilotStart`, `PilotSetupGate`) plus the all-checks-PASS predicate. |
@@ -149,11 +149,30 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/androidTest/java/org/nestbox/app/PilotChatVmPowerTest.kt` | Compose tests for the chat VM row's **关机** / **开机** button and busy-state labels. |
 | `app/src/test/java/org/nestbox/app/pilot/PhoneTaskControlTest.kt` | JVM tests for resume command matching, checkpoint selection/retention, the 继续 instruction and pause-gate suspension. |
 | `app/src/androidTest/java/org/nestbox/app/PilotVmPickerPowerTest.kt` | Compose tests for per-row **关机** / **开机** buttons in the virtual-phone picker; power clicks do not select the row. |
+| `app/src/androidTest/java/org/nestbox/app/BrandingIdentityTest.kt` | Device checks for the localized 机巧 / Jiqiao display names, pairing notification copy, the launcher label and the ADB pairing identity/certificate. |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
 | `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
 | `licenses/Apache-2.0.txt` | Apache-2.0 licence text for the bundled LiteRT-LM runtime and public Gemma 4/Qwen2.5 models. |
 
 ## Behaviour of the new UI
+
+### Branding and pairing identity
+
+- The app display name is **机巧** (`Jiqiao` in English resources). The
+  launcher icon and in-app brand mark use an original red-panda mascot on a
+  bright blue tile. The title bar, onboarding, greeting, drawer, model
+  instructions and helper copy use the new name. The repository, source
+  packages, `applicationId` (`org.nestpilot.app`) and class names retain the
+  historical NestPilot names so existing installations, DeepSeek settings,
+  models and virtual-phone data can update in place.
+- Pairing notifications and checks, setup copy, the in-phone version label,
+  the screenshot folder (`Pictures/Jiqiao`) and the ADB pairing identity
+  (`Jiqiao`) use the new brand. No separate Nestbox app is required: the
+  virtual-phone runtime is bundled. Wireless-debugging pairing only lifts
+  Android's background-process limit; it is not the runtime itself. Upstream
+  ROM signing text, licence notices and the “Based on Nestbox” credit remain.
+  Existing virtual-phone and ROM names stored in user/upstream metadata are not
+  rewritten automatically.
 
 ### Onboarding and preparation
 
@@ -535,6 +554,15 @@ mandatory:
   crash occurred. The 6 new JVM pause/checkpoint cases, 2 picker Compose
   cases, 4 task-card Compose cases, 3 chat power Compose cases and all 4
   `CloudAgentE2ETest` cases pass.
+- Rebranding was verified on the Samsung SM-F926N. After installing over the
+  existing app, the app drawer showed **机巧** with the original red-panda
+  icon; the saved DeepSeek endpoint and installed models remained, and the VM
+  started normally. `BrandingIdentityTest` passed (2 cases), covering localized
+  app names (机巧 / Jiqiao), the pairing notification copy, absence of the old
+  names in the pairing body, the launcher label, and the ADB pairing device
+  name and certificate CN `Jiqiao`. `AppLanguageTest` (3 cases), the picker
+  power tests (2), the task-card tests (4), the chat power tests (3) and
+  `CloudAgentE2ETest` (4) passed; 209 JVM tests pass.
 - The chat now has a real live virtual-phone preview instead of only the seeded
   task prototype's drawing. When the visible chat has messages and the selected
   virtual phone is running, `PilotPhonePreview` puts a small draggable window at

@@ -173,7 +173,7 @@ internal fun HomeHero() {
             ) {
                 PIcon(PilotIcons.Sparkle, 9.dp, PilotColors.PrimaryDeep)
                 Spacer(Modifier.width(4.dp))
-                Text("NestPilot", fontSize = 7.sp, lineHeight = 9.sp, color = PilotColors.PrimaryDeep, fontWeight = FontWeight.Bold)
+                Text("机巧", fontSize = 7.sp, lineHeight = 9.sp, color = PilotColors.PrimaryDeep, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -550,7 +550,7 @@ fun PilotTaskScreen(
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    "悬浮窗已收起，虚拟机在 Nestbox 中保持运行并停在当前页面。你可以直接接手，或返回对话。",
+                    "悬浮窗已收起，虚拟机在后台保持运行并停在当前页面。你可以直接接手，或返回对话。",
                     style = PilotType.Body,
                 )
                 Spacer(Modifier.height(16.dp))
@@ -849,7 +849,7 @@ private fun AssistantBubble(text: String) {
         Spacer(Modifier.width(9.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("NestPilot", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = PilotColors.InkSoft)
+                Text("机巧", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = PilotColors.InkSoft)
                 Spacer(Modifier.width(6.dp))
                 Text("刚刚", fontSize = 10.5.sp, lineHeight = 14.sp, color = PilotColors.Faint)
             }

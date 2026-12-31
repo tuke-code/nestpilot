@@ -259,7 +259,7 @@ fun PilotChatHomeScreen(
             Spacer(Modifier.width(6.dp))
             PilotBrandMark(28.dp)
             Spacer(Modifier.width(8.dp))
-            Text("NestPilot", style = PilotType.Brand)
+            Text("机巧", style = PilotType.Brand)
             Spacer(Modifier.weight(1f))
             RoundIconButton(
                 icon = PilotIcons.Layers,
@@ -307,7 +307,7 @@ fun PilotChatHomeScreen(
                         )
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text("你好，我是 NestPilot", style = PilotType.H1)
+                    Text("你好，我是机巧", style = PilotType.H1)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "把问题交给我，也可以描述你想做的事。\n我会用你选择的模型来回答。",

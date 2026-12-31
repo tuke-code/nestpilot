@@ -226,7 +226,7 @@ private fun SystemTab(state: DisplayMenuState, actions: DisplayMenuActions, clos
         InfoRow(stringResource(R.string.panel_row_phone), phone)
         InfoRow(
             stringResource(R.string.panel_row_engine),
-            if (state.appVersion.isNotEmpty()) "Nestbox ${state.appVersion}" else "Nestbox",
+            if (state.appVersion.isNotEmpty()) "机巧 ${state.appVersion}" else "机巧",
         )
         Spacer(Modifier.size(2.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

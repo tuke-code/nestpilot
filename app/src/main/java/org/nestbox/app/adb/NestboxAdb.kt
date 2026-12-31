@@ -38,7 +38,7 @@ class NestboxAdb private constructor(
 
     override fun getCertificate(): Certificate = certificate
 
-    override fun getDeviceName(): String = "Nestbox"
+    override fun getDeviceName(): String = "Jiqiao"
 
     companion object {
         /** A new identity; its key exists only in this object's memory. */
@@ -46,7 +46,7 @@ class NestboxAdb private constructor(
             val generator = KeyPairGenerator.getInstance("RSA").apply { initialize(2048, SecureRandom()) }
             val pair = generator.generateKeyPair()
             val now = System.currentTimeMillis()
-            val name = X500Name("CN=Nestbox")
+            val name = X500Name("CN=Jiqiao")
             val builder = JcaX509v3CertificateBuilder(
                 name,
                 BigInteger(64, SecureRandom()).abs(),

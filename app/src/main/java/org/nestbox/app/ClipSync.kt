@@ -33,7 +33,7 @@ object ClipSync {
     private const val PACKET_TAG = 'c'.code.toByte()
     /** nb-abi devipc::CLIP_MAX. */
     private const val MAX = 128 * 1024
-    private const val LABEL = "Nestbox guest"
+    private const val LABEL = "Jiqiao guest"
 
     @Volatile
     private var worker: Thread? = null

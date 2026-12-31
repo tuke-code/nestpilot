@@ -680,7 +680,7 @@ fun PilotRoot() {
                     PilotBrandMark(38.dp)
                     Spacer(Modifier.width(11.dp))
                     Column {
-                        Text("NestPilot", style = PilotType.PageTitle)
+                        Text("机巧", style = PilotType.PageTitle)
                         Text("UI 预览 · 开发中", fontSize = 11.sp, color = PilotColors.Muted)
                     }
                 }
@@ -709,13 +709,13 @@ fun PilotRoot() {
                 Text("原型说明", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5C7367))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件；API Key 加密保存在本机。支持工具调用的本地或云端模型可以真实打开或关闭应用、点击/长按、滑动、输入、调节音量和媒体控制，并直接进入常用系统设置栏目；对话页可直接开机或关机整台虚拟手机，模型也能实际启动或停止它（不是锁屏）；手机操作时左上角小窗会亮起彩色边框提示操作中，对话里会显示带任务计划与步骤进度的任务卡，卡片上可取消任务；点击「自己操作」时 AI 会先暂停、返回后继续，取消任务或关闭虚拟手机后发送「继续」可从已完成的步骤接着执行；购买、下单、付款、转账等动作会先弹出确认。云端服务或中转需要支持函数调用，不支持时会退回普通对话并说明未操作手机；通用危险操作确认和视觉读取仍在后续。",
+                    "虚拟手机与 ROM 管理已接入机巧内置的运行时。本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件；API Key 加密保存在本机。支持工具调用的本地或云端模型可以真实打开或关闭应用、点击/长按、滑动、输入、调节音量和媒体控制，并直接进入常用系统设置栏目；对话页可直接开机或关机整台虚拟手机，模型也能实际启动或停止它（不是锁屏）；手机操作时左上角小窗会亮起彩色边框提示操作中，对话里会显示带任务计划与步骤进度的任务卡，卡片上可取消任务；点击「自己操作」时 AI 会先暂停、返回后继续，取消任务或关闭虚拟手机后发送「继续」可从已完成的步骤接着执行；购买、下单、付款、转账等动作会先弹出确认。云端服务或中转需要支持函数调用，不支持时会退回普通对话并说明未操作手机；通用危险操作确认和视觉读取仍在后续。",
                     fontSize = 10.5.sp,
                     lineHeight = 16.sp,
                     color = Color(0xFF7C9085),
                 )
                 Spacer(Modifier.height(18.dp))
-                Text("NestPilot $PILOT_VERSION", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PilotColors.Muted)
+                Text("机巧 $PILOT_VERSION", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PilotColors.Muted)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Based on Nestbox by BrainCluster and contributors",

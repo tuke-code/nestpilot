@@ -430,7 +430,7 @@ class PilotAppState(context: Context) {
             connectTimeout = 20_000
             readTimeout = 30_000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "NestPilot/$PILOT_VERSION (Android; local model download)")
+            setRequestProperty("User-Agent", "Jiqiao/$PILOT_VERSION (Android; local model download)")
             setRequestProperty("Accept", "application/octet-stream")
             setRequestProperty("Accept-Encoding", "identity")
             if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")

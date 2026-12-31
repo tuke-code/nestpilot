@@ -443,7 +443,7 @@ object CloudApi {
 
     private fun commonHeaders(): Map<String, String> = mapOf(
         "Accept" to "application/json",
-        "User-Agent" to "NestPilot/$PILOT_VERSION",
+        "User-Agent" to "Jiqiao/$PILOT_VERSION",
     )
 
     private fun authHeaders(endpoint: CloudEndpoint): Map<String, String> = when (endpoint.provider.protocol) {
@@ -820,5 +820,5 @@ object CloudApi {
     }
 
     const val DEFAULT_SYSTEM_INSTRUCTION =
-        "你是 NestPilot 中的 AI 助手。请直接、准确地回答用户，使用用户使用的语言。"
+        "你是机巧中的 AI 助手。请直接、准确地回答用户，使用用户使用的语言。"
 }

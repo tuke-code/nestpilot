@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">NestPilot</string>
+    <string name="app_name">机巧</string>
 
     <!-- The app language (the phone's per-app language on Android 13+; HomeScreen.kt). -->
     <string name="home_language">语言</string>
     <string name="app_language_title">应用语言</string>
-    <string name="app_language_summary">Nestbox 界面使用的语言</string>
+    <string name="app_language_summary">机巧界面使用的语言</string>
     <string name="app_language_system">跟随系统</string>
     <string name="app_language_chinese">简体中文</string>
     <string name="app_language_english">English</string>
     <string name="app_language_note">更改立即生效。</string>
 
     <!-- The menu over a running virtual phone (DisplayMenu.kt). -->
-    <string name="menu_handle">Nestbox 菜单</string>
+    <string name="menu_handle">机巧菜单</string>
     <string name="menu_virtual_phone">虚拟机</string>
     <string name="menu_android_version">Android %1$s</string>
     <string name="menu_stop_title">停止 %1$s？</string>
@@ -99,9 +99,9 @@
     <string name="diag_close">关闭</string>
     <string name="diag_copy">复制</string>
     <string name="diag_reload">重新加载</string>
-    <string name="diag_clip_label">Nestbox 诊断</string>
+    <string name="diag_clip_label">机巧诊断</string>
     <string name="diag_none">（无）</string>
-    <string name="diag_header">== Nestbox 诊断 ==</string>
+    <string name="diag_header">== 机巧诊断 ==</string>
     <string name="diag_uptime">运行时间：%1$s</string>
     <string name="diag_load">负载：%1$s</string>
     <string name="diag_na">不可用</string>
@@ -140,7 +140,7 @@
     <string name="settings_location_title">位置</string>
     <string name="settings_location_detail">虚拟机内应用从 GPS 获取的位置。“使用手机位置”发送这台手机的位置；“模拟 GPS”报告下方设置的位置；关闭则不提供位置。在虚拟机下次启动时生效。</string>
     <string name="settings_gps_host_title">使用手机位置</string>
-    <string name="settings_gps_host_detail">虚拟机运行期间，其中的应用将这台手机的位置作为 GPS 定位。选择此项时 Nestbox 会请求位置权限。</string>
+    <string name="settings_gps_host_detail">虚拟机运行期间，其中的应用将这台手机的位置作为 GPS 定位。选择此项时机巧会请求位置权限。</string>
     <string name="settings_gps_sim_title">模拟 GPS</string>
     <string name="settings_gps_sim_detail">虚拟机内应用将下方设置的位置作为 GPS 定位。不使用这台手机的位置。</string>
     <string name="settings_gps_off_title">无 GPS</string>
@@ -149,16 +149,16 @@
     <string name="settings_gps_longitude">经度</string>
     <string name="settings_gps_altitude">海拔（米）</string>
     <string name="settings_number_range">请输入 %1$s 到 %2$s 之间的数字</string>
-    <string name="settings_message_saved_no_location">已保存，但未使用手机的位置：Nestbox 可能未获准使用位置。</string>
+    <string name="settings_message_saved_no_location">已保存，但未使用手机的位置：机巧可能未获准使用位置。</string>
 
     <!-- Phone checks (DeviceChecks.kt). -->
-    <string name="check_abi_unsupported_none">这台手机没有提供 ABI。Nestbox 需要 %1$s。</string>
+    <string name="check_abi_unsupported_none">这台手机没有提供 ABI。机巧需要 %1$s。</string>
     <string name="check_phantom_limit_bad_default">限制：%1$d（Android 默认）。一台虚拟机需要约 80 个进程，Android 会停止它。使用下方的无线调试，无需电脑即可关闭此限制。</string>
     <string name="check_phantom_limit_none">限制：无。</string>
 
     <!-- Wireless debugging pairing dialog (ChecksScreen.kt). -->
-    <string name="setup_pairing_shell_access">这会让 Nestbox 临时获得手机的 shell 访问权限：它只运行用于解除此限制的固定命令（与 root 和 Shizuku 按钮相同），随后删除其 ADB 密钥。不会运行其他任何内容。</string>
-    <string name="setup_pairing_done_note">不再需要无线调试。请在开发者选项 › 无线调试中将其关闭，并取消 Nestbox 在其中的配对。Nestbox 已删除其 ADB 密钥。</string>
+    <string name="setup_pairing_shell_access">这会让机巧临时获得手机的 shell 访问权限：它只运行用于解除此限制的固定命令（与 root 和 Shizuku 按钮相同），随后删除其 ADB 密钥。不会运行其他任何内容。</string>
+    <string name="setup_pairing_done_note">不再需要无线调试。请在开发者选项 › 无线调试中将其关闭，并取消机巧在其中的配对。机巧已删除其 ADB 密钥。</string>
 
     <!-- Service and pairing notifications (VmService.kt, PairingService.kt). -->
     <string name="vm_default_phone">虚拟机</string>
@@ -221,8 +221,8 @@
     <string name="rom_no_32bit">需要 32 位支持，但这台手机没有：用它创建的虚拟机无法启动。</string>
     <string name="rom_translated_32bit">含 32 位代码，这台手机会以翻译方式运行：用它创建的虚拟机会更慢。</string>
     <string name="updates_title">更新</string>
-    <string name="updates_app_available">Nestbox %1$s 已发布。</string>
-    <string name="updates_up_to_date">Nestbox 已是最新版本（最新为 %1$s）。</string>
+    <string name="updates_app_available">机巧 %1$s 已发布。</string>
+    <string name="updates_up_to_date">机巧已是最新版本（最新为 %1$s）。</string>
     <string name="updates_none">尚未发布任何版本。</string>
     <string name="updates_failed">检查失败：%1$s</string>
     <string name="updates_source_note">此操作只向 github.com/%1$s 请求最新版本，没有发送其他内容。</string>
@@ -256,14 +256,14 @@
     <string name="settings_block_ads_title">屏蔽广告服务器</string>
     <string name="settings_block_ads_detail">虚拟机中的应用无法连接已知的广告服务器。老游戏加载更快：不再等待已失效的广告服务器。关闭后：应用可像在手机上一样访问它们。</string>
     <string name="settings_translate32_title">翻译 32 位代码</string>
-    <string name="settings_translate32_detail">使用 Nestbox 的翻译器运行系统的 32 位代码，而不是使用这台手机自身的 32 位支持。速度更慢：仅在 32 位应用无故崩溃时开启。</string>
+    <string name="settings_translate32_detail">使用内置翻译器运行系统的 32 位代码，而不是使用这台手机自身的 32 位支持。速度更慢：仅在 32 位应用无故崩溃时开启。</string>
     <string name="settings_translated32_note">这台手机不支持 32 位：系统的 32 位代码会以翻译方式运行，速度较慢。</string>
     <string name="settings_changes_next">更改会在虚拟机下次启动时生效。</string>
     <string name="settings_logs_title">日志</string>
     <string name="settings_logs_note">将此虚拟机的日志保存为 zip 文件，用于提交错误报告。日志可能包含其中使用过的应用和网站名称；分享前请先查看。</string>
     <string name="settings_export_logs">导出日志…</string>
     <string name="settings_message_saved">已保存。</string>
-    <string name="settings_message_saved_no_mic">已保存，但未启用麦克风：Nestbox 无法录音。</string>
+    <string name="settings_message_saved_no_mic">已保存，但未启用麦克风：机巧无法录音。</string>
     <string name="settings_message_export_saved">已保存 %1$d 个文件。</string>
     <string name="settings_message_not_saved">未保存：%1$s</string>
     <string name="settings_cannot_open_file">无法打开文件</string>
@@ -294,8 +294,8 @@
     <string name="checks_did_not_work">操作失败：%1$s</string>
     <string name="check_abi_title">64 位 ARM 处理器</string>
     <string name="check_abi_supported_mixed">支持：%1$s。</string>
-    <string name="check_abi_supported_64only">支持：%1$s。这台手机不支持 32 位：Nestbox 会翻译旧系统和应用的 32 位代码，因此会更慢。</string>
-    <string name="check_abi_unsupported">这台手机提供 %1$s。Nestbox 需要 %2$s。</string>
+    <string name="check_abi_supported_64only">支持：%1$s。这台手机不支持 32 位：机巧会翻译旧系统和应用的 32 位代码，因此会更慢。</string>
+    <string name="check_abi_unsupported">这台手机提供 %1$s。机巧需要 %2$s。</string>
     <string name="check_page_title">内存页大小</string>
     <string name="check_page_ok">4 KB，虚拟机系统要求的大小。</string>
     <string name="check_page_bad">%1$d KB。虚拟机系统按 4 KB 页构建；暂不支持更大的内存页。</string>
@@ -310,12 +310,12 @@
     <string name="check_phantom_limit_ok">限制：%1$d。</string>
     <string name="check_phantom_limit_bad">限制：%1$d。一台虚拟机需要约 80 个进程，Android 会停止它。使用下方的无线调试，无需电脑即可关闭此限制。</string>
     <string name="check_battery_title">电池优化</string>
-    <string name="check_battery_ok">Nestbox 已获豁免，运行中的虚拟机可以保持网络连接。</string>
+    <string name="check_battery_ok">机巧已获豁免，运行中的虚拟机可以保持网络连接。</string>
     <string name="check_battery_warn">屏幕关闭时，Android 可能切断运行中虚拟机的网络或停止它。申请豁免可以避免这种情况。</string>
     <string name="install_into_guest_title">正在安装到虚拟机…</string>
     <string name="install_result_installed">已安装</string>
     <string name="install_result_installed_message">%1$s 已在虚拟机的应用列表中。</string>
-    <string name="install_activity_label">安装到 Nestbox 虚拟机</string>
+    <string name="install_activity_label">安装到机巧虚拟机</string>
     <string name="install_file_open_failed">无法打开该文件。</string>
     <string name="install_file_read_failed">无法读取该文件：%1$s</string>
     <string name="display_guest_not_running">虚拟机未运行</string>
@@ -350,16 +350,16 @@
     <string name="vm_notification_deleting_phone">正在删除虚拟机</string>
     <string name="vm_notification_deleting_rom">正在删除 ROM</string>
     <string name="licences_title">许可协议</string>
-    <string name="licences_intro">Nestbox 是自由软件，采用 GNU 通用公共许可证第 3 版或更高版本。它包含下列组件。虚拟机系统（ROM）有自己的许可协议。\n\nAndroid 机器人基于 Google 创建和分享的作品修改而成，按照 Creative Commons 3.0 Attribution License 的条款使用。Android 是 Google LLC 的商标。</string>
+    <string name="licences_intro">机巧基于 Nestbox，采用 GNU 通用公共许可证第 3 版或更高版本。它包含下列组件。虚拟机系统（ROM）有自己的许可协议。\n\nAndroid 机器人基于 Google 创建和分享的作品修改而成，按照 Creative Commons 3.0 Attribution License 的条款使用。Android 是 Google LLC 的商标。</string>
     <string name="updates_github_answered">GitHub 返回 %1$d</string>
     <string name="updates_bad_answer">无法读取 GitHub 的回应</string>
     <string name="home_tab_phones">虚拟机</string>
     <string name="home_tab_systems">系统</string>
     <string name="home_more">更多</string>
     <string name="home_more_for">%1$s 的更多选项</string>
-    <string name="home_about">关于 Nestbox</string>
+    <string name="home_about">关于机巧</string>
     <string name="home_about_tagline">在应用内以虚拟机方式运行 Android 4.4 到 13。无需 root，无广告，无遥测。</string>
-    <string name="home_about_license">自由软件，采用 GNU 通用公共许可证第 3 版或更高版本。Nestbox 尚处于 alpha 阶段：可能存在一些问题。</string>
+    <string name="home_about_license">自由软件，采用 GNU 通用公共许可证第 3 版或更高版本。机巧尚处于 alpha 阶段：可能存在一些问题。</string>
     <string name="home_project_page">项目主页</string>
     <string name="home_no_virtual_phones">还没有虚拟机</string>
     <string name="home_no_phones_help">虚拟机运行一个系统（Android 版本）。请先获取一个系统，然后用它创建虚拟机。</string>
@@ -386,7 +386,7 @@
     <string name="settings_apps">应用</string>
     <string name="stats_memory">内存</string>
     <string name="stats_processes">%1$s · %2$d 个进程</string>
-    <string name="stats_service">Nestbox 服务和图形</string>
+    <string name="stats_service">机巧服务和图形</string>
     <string name="stats_free_phone">此手机可用</string>
     <string name="stats_free_of">%1$s，共 %2$s</string>
     <string name="stats_processor">处理器</string>
@@ -403,10 +403,10 @@
     <string name="stats_running_for">已运行 %1$s</string>
     <string name="common_back">返回</string>
     <string name="install_choose">安装到哪台虚拟机？</string>
-    <string name="main_no_slot">Nestbox 最多同时运行 %1$d 台虚拟机。请先停止一台再启动这台。</string>
+    <string name="main_no_slot">机巧最多同时运行 %1$d 台虚拟机。请先停止一台再启动这台。</string>
     <string name="display_nothing_to_capture">画面尚未就绪，暂时无法截图。</string>
     <string name="display_screenshot_failed">截图失败。</string>
-    <string name="display_screenshot_saved">截图已保存到 Pictures/Nestbox。</string>
+    <string name="display_screenshot_saved">截图已保存到 Pictures/Jiqiao。</string>
     <string name="display_screenshot_not_saved">无法保存截图：%1$s</string>
     <string name="display_no_place">Pictures 中没有可写入的位置</string>
     <string name="display_cannot_write">无法写入</string>
@@ -414,12 +414,12 @@
     <string name="vm_title_running">%1$s 正在运行</string>
     <string name="vm_title_stopping">%1$s 正在停止</string>
     <string name="checks_with_wireless">用无线调试%1$s</string>
-    <string name="checks_pairing_notifications_needed">无线调试配对需要通知权限：配对码要在通知栏的「输入配对码」里填写。请允许 NestPilot 发送通知后再点一次「用无线调试检查」。</string>
+    <string name="checks_pairing_notifications_needed">无线调试配对需要通知权限：配对码要在通知栏的「输入配对码」里填写。请允许机巧发送通知后再点一次「用无线调试检查」。</string>
     <string name="setup_pairing_title">后台进程限制</string>
-    <string name="setup_pairing_body">一台虚拟机运行的后台进程会超过 32 个，Android 会因此停止它。Nestbox 通过手机自带的无线调试关闭这一限制，无需电脑。</string>
+    <string name="setup_pairing_body">一台虚拟机运行的后台进程会超过 32 个，Android 会因此停止它。机巧通过手机自带的无线调试关闭这一限制，无需电脑，也无需另装其他应用。</string>
     <string name="setup_step_wifi">连接 Wi-Fi。</string>
     <string name="setup_step_pair">在“无线调试”中开启开关，然后点击“使用配对码配对设备”。</string>
-    <string name="setup_step_code">在 Nestbox 通知中或分屏下的此处输入 6 位配对码。</string>
+    <string name="setup_step_code">在机巧通知中或分屏下的此处输入 6 位配对码。</string>
     <string name="setup_waiting">正在等待配对界面…</string>
     <string name="setup_pairing_found">已找到配对界面 · 端口 %1$d</string>
     <string name="setup_pairing_done">完成 · 限制已关闭</string>
@@ -430,7 +430,7 @@
     <string name="notification_pair_looking_sub">打开无线调试 › 使用配对码配对设备</string>
     <string name="notification_pair_enter_title">输入配对码</string>
     <string name="notification_pair_enter_sub">输入设置中显示的 6 位数字</string>
-    <string name="notification_pair_setting_up">Nestbox 正在配置这台手机</string>
+    <string name="notification_pair_setting_up">机巧正在配置这台手机</string>
     <string name="notification_pair_limit_off_title">后台进程限制已关闭</string>
     <string name="notification_pair_limit_off_sub">虚拟机现在可以运行其全部进程</string>
     <string name="notification_pair_failed_title">无法完成设置</string>
@@ -458,7 +458,7 @@
     <string name="apk_android_versions">Android %1$s</string>
 
     <string name="apk_not_app">这不是 Android 应用（APK）文件。</string>
-    <string name="apk_app_bundle">这是一个应用包（APKS、XAPK 或 APKM）：应用由多个 APK 文件组成。Nestbox 只安装单个 APK 文件。请寻找该应用的单 APK（“通用”）下载包。</string>
+    <string name="apk_app_bundle">这是一个应用包（APKS、XAPK 或 APKM）：应用由多个 APK 文件组成。机巧只安装单个 APK 文件。请寻找该应用的单 APK（“通用”）下载包。</string>
     <string name="apk_no_manifest">这不是 Android 应用（APK）文件：它没有应用清单。</string>
     <string name="apk_damaged">APK 已损坏或不完整，无法读取。请重新下载。</string>
     <string name="apk_needs_android">%1$s 需要 %2$s 或更高版本。这台虚拟机运行的是 %3$s。</string>
@@ -495,7 +495,7 @@
     <string name="apk_pm_older_installed">%1$s 的这个较旧版本无法替换已安装的版本。请先在虚拟机中卸载已安装的版本。</string>
     <string name="apk_pm_conflict">这台虚拟机中的另一个应用已经使用了 %1$s 需要的名称（通常是同一应用的另一个构建）。请先在虚拟机中卸载该应用。</string>
     <string name="apk_pm_conflict_details">这台虚拟机中的另一个应用已经使用了 %1$s 需要的名称（通常是同一应用的另一个构建）。请先在虚拟机中卸载该应用。\n\n详情：%2$s</string>
-    <string name="apk_pm_google_library">%1$s 需要 Google 库（%2$s），而 Nestbox 的系统不带 Google 应用。</string>
+    <string name="apk_pm_google_library">%1$s 需要 Google 库（%2$s），而虚拟手机系统不带 Google 应用。</string>
     <string name="apk_pm_missing_library">%1$s 需要库 %2$s，但这台虚拟机的系统没有该库。</string>
     <string name="apk_pm_missing_library_any">%1$s 需要这台虚拟机的系统所没有的库，通常是 Google 的库。</string>
     <string name="apk_pm_missing_feature">%1$s 需要这台虚拟机不具备的某项功能。</string>
@@ -511,16 +511,16 @@
     <string name="apk_pm_uid_changed">这台虚拟机中残留了较早的 %1$s 的数据，造成冲突。请在虚拟机中卸载它，然后重试。</string>
     <string name="apk_pm_sd_card">%1$s 要求安装到 SD 卡，但这台虚拟机没有 SD 卡。</string>
     <string name="apk_pm_failed">虚拟机安装 %1$s 时失败（%2$s）。请重试；重启虚拟机可能会有帮助。</string>
-    <string name="crash_toast_newer">%1$s 已关闭：它需要比 %2$s 更新的 Android 版本。这不是 Nestbox 的问题。</string>
-    <string name="crash_toast_newer_unknown">%1$s 已关闭：它需要比当前更新的 Android 版本。这不是 Nestbox 的问题。</string>
-    <string name="crash_toast_older">%1$s 已关闭：它需要比 %2$s 更旧的 Android 版本。这不是 Nestbox 的问题。</string>
-    <string name="crash_toast_older_unknown">%1$s 已关闭：它需要比当前更旧的 Android 版本。这不是 Nestbox 的问题。</string>
+    <string name="crash_toast_newer">%1$s 已关闭：它需要比 %2$s 更新的 Android 版本。这不是机巧的问题。</string>
+    <string name="crash_toast_newer_unknown">%1$s 已关闭：它需要比当前更新的 Android 版本。这不是机巧的问题。</string>
+    <string name="crash_toast_older">%1$s 已关闭：它需要比 %2$s 更旧的 Android 版本。这不是机巧的问题。</string>
+    <string name="crash_toast_older_unknown">%1$s 已关闭：它需要比当前更旧的 Android 版本。这不是机巧的问题。</string>
     <string name="crash_toast_google">%1$s 已关闭：它需要 Google Play 服务，而虚拟机没有。</string>
-    <string name="crash_detail_newer_missing">%1$s 使用了 %2$s，这是 %3$s 所没有的 Android 组件，尽管应用声称可在其上运行。这是应用的问题，不是 Nestbox 的问题。</string>
-    <string name="crash_detail_newer_parts">%1$s 使用了 %2$s 所没有的 Android 组件，尽管应用声称可在其上运行。这是应用的问题，不是 Nestbox 的问题。</string>
-    <string name="crash_detail_removed_missing">%1$s 使用了 %2$s，较新的 Android 版本已不再包含它。对 %3$s 来说它太新了。这是应用的问题，不是 Nestbox 的问题。</string>
-    <string name="crash_detail_removed_parts">%1$s 使用了较新的 Android 版本已不再包含的组件。对 %2$s 来说它太新了。这是应用的问题，不是 Nestbox 的问题。</string>
-    <string name="crash_detail_google">%1$s 需要 Google Play 服务。Nestbox 的系统不带 Google 应用。这是应用的问题，不是 Nestbox 的问题。</string>
+    <string name="crash_detail_newer_missing">%1$s 使用了 %2$s，这是 %3$s 所没有的 Android 组件，尽管应用声称可在其上运行。这是应用的问题，不是机巧的问题。</string>
+    <string name="crash_detail_newer_parts">%1$s 使用了 %2$s 所没有的 Android 组件，尽管应用声称可在其上运行。这是应用的问题，不是机巧的问题。</string>
+    <string name="crash_detail_removed_missing">%1$s 使用了 %2$s，较新的 Android 版本已不再包含它。对 %3$s 来说它太新了。这是应用的问题，不是机巧的问题。</string>
+    <string name="crash_detail_removed_parts">%1$s 使用了较新的 Android 版本已不再包含的组件。对 %2$s 来说它太新了。这是应用的问题，不是机巧的问题。</string>
+    <string name="crash_detail_google">%1$s 需要 Google Play 服务。虚拟手机系统不带 Google 应用。这是应用的问题，不是机巧的问题。</string>
     <string name="crash_title">%1$s 已关闭</string>
     <string name="rom_delete_description">删除 %1$s</string>
 </resources>

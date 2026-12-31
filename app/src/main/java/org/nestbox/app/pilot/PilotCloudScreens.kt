@@ -136,7 +136,7 @@ fun PilotModelsCloudScreen(
                 PIcon(PilotIcons.Lock, 12.dp, Color(0xFF5B8B79))
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    "API Key 使用 Android Keystore 加密保存在这台手机上；对话请求直接发送给你选择的服务商，不经过 NestPilot 服务器。",
+                    "API Key 使用 Android Keystore 加密保存在这台手机上；对话请求直接发送给你选择的服务商，不经过机巧服务器。",
                     fontSize = 9.8.sp,
                     lineHeight = 15.sp,
                     color = Color(0xFF84968C),
@@ -436,7 +436,7 @@ fun PilotCloudProviderPickerScreen(
             }
             Spacer(Modifier.height(14.dp))
             Text(
-                "内置服务商使用其公开 API 地址，可在下一步的高级设置中修改。所有请求直接发送到所选服务商，不经过 NestPilot 服务器。",
+                "内置服务商使用其公开 API 地址，可在下一步的高级设置中修改。所有请求直接发送到所选服务商，不经过机巧服务器。",
                 fontSize = 9.5.sp,
                 lineHeight = 14.sp,
                 color = Color(0xFF91A39A),
@@ -962,7 +962,7 @@ fun PilotCloudConfigScreen(
                 if (provider.defaultBaseUrl.isNotBlank()) {
                     CloudHelper("默认地址：${provider.defaultBaseUrl}。需要中转时可修改。")
                 } else {
-                    CloudHelper("填写服务根地址；NestPilot 会按协议追加对应路径。")
+                    CloudHelper("填写服务根地址；机巧会按协议追加对应路径。")
                 }
                 if (provider.isCustom && baseUrl.trim().startsWith("http://")) {
                     Spacer(Modifier.height(6.dp))

@@ -152,7 +152,7 @@ object VmStats {
 
     /** How a process is shown: the kernel keeps only a name's last 15 characters. */
     fun displayName(name: String): String = when {
-        name.startsWith("libnb_run") -> "Nestbox supervisor"
+        name.startsWith("libnb_run") -> "Jiqiao supervisor"
         name.length >= 15 && '.' in name -> "…$name"
         else -> name
     }

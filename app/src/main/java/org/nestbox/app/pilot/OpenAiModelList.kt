@@ -89,7 +89,7 @@ object OpenAiModelList {
             connection.useCaches = false
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
-            connection.setRequestProperty("User-Agent", "NestPilot/$PILOT_VERSION")
+            connection.setRequestProperty("User-Agent", "Jiqiao/$PILOT_VERSION")
             val code = try {
                 connection.responseCode
             } catch (e: IOException) {

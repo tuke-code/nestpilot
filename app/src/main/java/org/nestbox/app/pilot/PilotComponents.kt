@@ -5,7 +5,7 @@
 package org.nestbox.app.pilot
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,22 +36,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.nestbox.app.R
 
 @Composable
 fun PIcon(
@@ -68,54 +66,14 @@ fun PIcon(
     )
 }
 
-/** The NestPilot mark: two overlapping virtual-phone windows in a dark tile. */
+/** The Jiqiao mark: an original red-panda mascot on a bright blue tile. */
 @Composable
 fun PilotBrandMark(size: Dp = 28.dp, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(size)) {
-        val s = this.size.minDimension
-        drawRoundRect(
-            color = Color(0xFF10231D),
-            size = Size(s, s),
-            cornerRadius = CornerRadius(s * 0.29f),
-        )
-        rotate(degrees = -9f, pivot = Offset(s * 0.48f, s * 0.5f)) {
-            drawRoundRect(
-                color = Color(0xFF0D7A65),
-                topLeft = Offset(s * 0.31f, s * 0.20f),
-                size = Size(s * 0.29f, s * 0.50f),
-                cornerRadius = CornerRadius(s * 0.095f),
-            )
-        }
-        drawRoundRect(
-            color = Color(0xFFD6F4E9),
-            topLeft = Offset(s * 0.43f, s * 0.27f),
-            size = Size(s * 0.30f, s * 0.45f),
-            cornerRadius = CornerRadius(s * 0.095f),
-        )
-        drawRoundRect(
-            color = Color(0xFF8EDCC4),
-            topLeft = Offset(s * 0.49f, s * 0.37f),
-            size = Size(s * 0.17f, s * 0.11f),
-            cornerRadius = CornerRadius(s * 0.035f),
-        )
-        drawRoundRect(
-            color = Color(0xFF0D7A65).copy(alpha = 0.55f),
-            topLeft = Offset(s * 0.49f, s * 0.52f),
-            size = Size(s * 0.12f, s * 0.035f),
-            cornerRadius = CornerRadius(s * 0.017f),
-        )
-        drawRoundRect(
-            color = Color(0xFF0D7A65),
-            topLeft = Offset(s * 0.51f, s * 0.61f),
-            size = Size(s * 0.12f, s * 0.026f),
-            cornerRadius = CornerRadius(s * 0.013f),
-        )
-        drawCircle(
-            color = Color(0xFF0D7A65).copy(alpha = 0.65f),
-            radius = s * 0.022f,
-            center = Offset(s * 0.70f, s * 0.31f),
-        )
-    }
+    Image(
+        painter = painterResource(R.drawable.ic_brand_mark),
+        contentDescription = null,
+        modifier = modifier.size(size),
+    )
 }
 
 @Composable
