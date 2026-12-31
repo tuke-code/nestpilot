@@ -4,6 +4,12 @@
 // NestPilot is based on Nestbox by BrainCluster and contributors.
 package org.nestbox.app.pilot
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -13,26 +19,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Pastel rainbow used by the active agent HUD border, progress bar and step dots. */
+/** Pastel rainbow used by the agent task card border, progress bar and step dots. */
 internal val AgentHudColors = listOf(
     Color(0xFFFF8A7A),
     Color(0xFFFFC66D),
@@ -48,29 +57,61 @@ internal fun agentHudSweepBrush(): Brush = Brush.sweepGradient(AgentHudColors)
 internal fun agentHudHorizontalBrush(): Brush = Brush.horizontalGradient(AgentHudColors)
 
 /**
- * The right-hand task panel inside the active floating phone preview. When the
- * model calls set_task_plan, it shows "step X / Y", a colored progress bar and
- * the checklist. Before any plan exists, it falls back to a live action counter
- * without inventing a total.
+ * The agent's task/progress card, shown inline in the conversation in place of
+ * the pending assistant bubble. A reported plan shows "第 X / Y 步", a gradient
+ * progress bar and the checklist; without a plan it honestly shows the current
+ * action and completed-action count instead of inventing a total.
  */
 @Composable
-internal fun AgentTaskPanel(
+internal fun AgentTaskInlineCard(
     task: PhoneTaskUiState,
     modifier: Modifier = Modifier,
 ) {
     val total = task.plan.size
     val current = task.currentStep.coerceIn(0, total)
-    Column(modifier = modifier) {
+    val shape = RoundedCornerShape(20.dp)
+    val pulse by rememberInfiniteTransition(label = "task card pulse").animateFloat(
+        initialValue = 0.42f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "task card pulse alpha",
+    )
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 8.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color(0x33FF9DB5),
+                spotColor = Color(0x336EABFF),
+            )
+            .clip(shape)
+            .background(PilotColors.Paper)
+            .border(2.dp, agentHudSweepBrush(), shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(agentHudSweepBrush())
+                    .graphicsLayer { alpha = pulse },
+            )
+            Spacer(Modifier.width(7.dp))
             Text(
-                "任务进度",
-                fontSize = 9.sp,
-                lineHeight = 12.sp,
+                "分身正在操作",
+                fontSize = 13.sp,
+                lineHeight = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = PilotColors.InkSoft,
+                color = PilotColors.Ink,
                 maxLines = 1,
             )
             Spacer(Modifier.weight(1f))
@@ -80,14 +121,14 @@ internal fun AgentTaskPanel(
                     current == 0 -> "准备中 · 共 $total 步"
                     else -> "第 $current / $total 步"
                 },
-                fontSize = 9.sp,
-                lineHeight = 12.sp,
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
                 fontWeight = FontWeight.Bold,
-                color = PilotColors.Ink,
+                color = PilotColors.Primary,
                 maxLines = 1,
             )
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(9.dp))
         if (total > 0) {
             Box(
                 modifier = Modifier
@@ -103,17 +144,12 @@ internal fun AgentTaskPanel(
                         .background(agentHudHorizontalBrush()),
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            Spacer(Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 task.plan.forEachIndexed { index, step ->
                     val stepNumber = index + 1
                     TaskPlanRow(
+                        markerPulse = pulse,
                         text = step,
                         done = stepNumber < current,
                         active = stepNumber == current,
@@ -121,58 +157,76 @@ internal fun AgentTaskPanel(
                 }
             }
             if (task.action.isNotBlank()) {
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    task.action,
-                    fontSize = 8.sp,
-                    lineHeight = 10.sp,
-                    color = PilotColors.Muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Spacer(Modifier.height(10.dp))
+                TaskActionLine(action = task.action)
             }
         } else {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(11.dp),
+                    modifier = Modifier.size(13.dp),
                     color = PilotColors.Primary,
-                    strokeWidth = 1.5.dp,
+                    strokeWidth = 1.6.dp,
                 )
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(7.dp))
                 Text(
                     "正在操作虚拟手机",
-                    fontSize = 9.sp,
-                    lineHeight = 12.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = PilotColors.Ink,
                     maxLines = 1,
                 )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "已完成 ${task.completedActions} 个动作",
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    color = PilotColors.Muted,
+                    maxLines = 1,
+                )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(7.dp))
             Text(
                 task.action.ifBlank { "正在分析界面并执行操作" },
-                fontSize = 9.sp,
-                lineHeight = 12.sp,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
                 color = PilotColors.InkSoft,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                "已完成 ${task.completedActions} 个动作",
-                fontSize = 8.sp,
-                lineHeight = 10.sp,
-                color = PilotColors.Muted,
-                maxLines = 1,
             )
         }
     }
 }
 
 @Composable
+private fun TaskActionLine(action: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(11.dp),
+            color = PilotColors.Primary,
+            strokeWidth = 1.5.dp,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            action,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            color = PilotColors.InkSoft,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun TaskPlanRow(
+    markerPulse: Float,
     text: String,
     done: Boolean,
     active: Boolean,
@@ -183,11 +237,11 @@ private fun TaskPlanRow(
     ) {
         Box(
             modifier = Modifier
-                .size(12.dp)
+                .size(18.dp)
                 .clip(CircleShape)
                 .background(
                     when {
-                        done -> SolidColor(Color(0xFF7ED2AF))
+                        done -> SolidColor(Color(0xFF72CFAB))
                         active -> agentHudSweepBrush()
                         else -> SolidColor(Color.Transparent)
                     },
@@ -206,25 +260,27 @@ private fun TaskPlanRow(
             if (done) {
                 Text(
                     "✓",
-                    fontSize = 8.sp,
-                    lineHeight = 9.sp,
+                    fontSize = 11.sp,
+                    lineHeight = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
             } else if (active) {
                 Box(
                     modifier = Modifier
-                        .size(5.dp)
+                        .size(7.dp)
                         .clip(CircleShape)
-                        .background(Color.White),
+                        .background(Color.White)
+                        .graphicsLayer { alpha = markerPulse },
                 )
             }
         }
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
             text = text,
-            fontSize = 9.sp,
-            lineHeight = 12.sp,
+            modifier = Modifier.padding(top = 1.dp),
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
             color = when {
                 active -> PilotColors.Ink

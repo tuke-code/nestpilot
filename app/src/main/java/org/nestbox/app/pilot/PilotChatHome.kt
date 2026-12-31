@@ -236,6 +236,8 @@ fun PilotChatHomeScreen(
         state.chatMessages.size,
         state.chatMessages.lastOrNull()?.pending,
         state.chatMessages.lastOrNull()?.text,
+        state.phoneTask?.plan?.size,
+        state.phoneTask?.currentStep,
     ) {
         if (state.chatMessages.isNotEmpty()) {
             delay(80)
@@ -332,7 +334,11 @@ fun PilotChatHomeScreen(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
                     state.chatMessages.forEachIndexed { index, message ->
-                        ChatMessageItem(message)
+                        if (message.role == ChatRole.ASSISTANT && message.pending && state.phoneTask != null) {
+                            AgentTaskInlineCard(state.phoneTask!!)
+                        } else {
+                            ChatMessageItem(message)
+                        }
                         if (message.role == ChatRole.ASSISTANT && !message.pending) {
                             Spacer(Modifier.height(2.dp))
                             AssistantActionRow(

@@ -162,7 +162,7 @@ class CloudAgentE2ETest {
             val withPlan = taskStates.filterNotNull().firstOrNull { it.plan.size == 2 }
             assertEquals(1, withPlan?.currentStep)
             assertTrue(
-                "HUD never received the phone action: $taskStates",
+                "Task card never received the phone action: $taskStates",
                 taskStates.any {
                     it != null && it.action.contains("设置栏目") && it.completedActions >= 1
                 },

@@ -13,11 +13,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.nestbox.app.pilot.AgentTaskPanel
+import org.nestbox.app.pilot.AgentTaskInlineCard
 import org.nestbox.app.pilot.PhoneTaskUiState
 import org.nestbox.app.pilot.PilotTheme
 
-/** Compose checks for the task/progress panel used inside the active agent HUD. */
+/** Compose checks for the inline agent task card. */
 @RunWith(AndroidJUnit4::class)
 class PilotAgentTaskHudTest {
     @get:Rule
@@ -27,7 +27,7 @@ class PilotAgentTaskHudTest {
     fun planPanelShowsTotalCurrentStepAndAction() {
         rule.setContent {
             PilotTheme {
-                AgentTaskPanel(
+                AgentTaskInlineCard(
                     task = PhoneTaskUiState(
                         plan = listOf("打开设置", "找到 Wi-Fi", "打开 Wi-Fi 开关"),
                         currentStep = 2,
@@ -49,7 +49,7 @@ class PilotAgentTaskHudTest {
     fun panelShowsPreparationBeforeTheFirstStep() {
         rule.setContent {
             PilotTheme {
-                AgentTaskPanel(
+                AgentTaskInlineCard(
                     task = PhoneTaskUiState(
                         plan = listOf("打开设置", "找到 Wi-Fi"),
                         currentStep = 0,
@@ -68,7 +68,7 @@ class PilotAgentTaskHudTest {
     fun fallbackPanelDoesNotInventATotalStepCount() {
         rule.setContent {
             PilotTheme {
-                AgentTaskPanel(
+                AgentTaskInlineCard(
                     task = PhoneTaskUiState(
                         plan = emptyList(),
                         currentStep = 0,

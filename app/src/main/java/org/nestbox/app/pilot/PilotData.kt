@@ -117,7 +117,7 @@ class PilotAppState(context: Context) {
         private set
     var chatSending by mutableStateOf(false)
         private set
-    /** Live progress/plan for the floating agent HUD; null when no phone action is running. */
+    /** Live progress/plan for the inline agent task card; null when no phone action is running. */
     internal var phoneTask by mutableStateOf<PhoneTaskUiState?>(null)
         private set
     private var nextChatMessageId = 1L

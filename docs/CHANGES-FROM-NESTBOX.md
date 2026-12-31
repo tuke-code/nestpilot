@@ -91,10 +91,10 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `LocalReplyText.kt` | Pure helper that strips inline XML-style think blocks, closing-only think terminators, and unterminated reasoning tags before a local reply is displayed. |
 | `PhoneTools.kt` | Nine shared OpenAPI phone tool definitions and execution callbacks (`open_app`, `close_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text`, `press`, `open_settings`), argument helpers, JSON results, progress labels and error containment. LiteRT-LM receives them as `OpenApiTool` definitions; `LocalChat` and `CloudAgent` both execute the actions through the shared `execute` entry point. |
 | `PhoneAgentPrompt.kt` | Shared phone-agent system instruction used by both `LocalChat` and `CloudAgent`. |
-| `PhoneTaskProgress.kt` | Shared task-progress model: `set_task_plan` tool schema/validation, thread-safe `PhoneTaskReporter` state for the HUD, a definition-only LiteRT plan provider, and the tracked phone-action helper that reports current action and completed-action count. |
-| `PilotAgentTaskHud.kt` | Active-agent panel inside the floating phone preview: pastel palette, checklist rows with done/active/pending markers, step counter, gradient progress bar, current-action line and the fallback when no plan has been reported. |
+| `PhoneTaskProgress.kt` | Shared task-progress model: `set_task_plan` tool schema/validation, thread-safe `PhoneTaskReporter` state for the inline task card, a definition-only LiteRT plan provider, and the tracked phone-action helper that reports current action and completed-action count. |
+| `PilotAgentTaskHud.kt` | Inline agent task card rendered in the conversation in place of the pending assistant bubble: pastel gradient border and glow, pulsing header, checklist rows with done/active/pending markers, step counter, progress bar, current-action line and the fallback when no plan has been reported. |
 | `CloudToolProtocol.kt` | Tool-enabled request builders and response parsers for OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Gemini; converts the shared tool definitions into each provider's function-calling shape and replays provider-native assistant state (Responses output items, Anthropic content blocks, Gemini parts including thought signatures). |
-| `CloudAgent.kt` | Cloud phone tool loop: sends tools, handles `set_task_plan` for the HUD, executes every requested action through `PhoneTools`/`VirtualPhone` with the same payment confirmation gate, feeds JSON results back, has no fixed model-round or tool-call budget (repeated identical actions only add an advisory `loop_hint`), sums reported output tokens, and falls back to plain text chat with a notice when a relay rejects the tools field. |
+| `CloudAgent.kt` | Cloud phone tool loop: sends tools, handles `set_task_plan` for the inline task card, executes every requested action through `PhoneTools`/`VirtualPhone` with the same payment confirmation gate, feeds JSON results back, has no fixed model-round or tool-call budget (repeated identical actions only add an advisory `loop_hint`), sums reported output tokens, and falls back to plain text chat with a notice when a relay rejects the tools field. |
 | `PhoneSystem.kt` | Compact Chinese/English settings-section to Settings-action mapping and the critical-package guard used by close_app. |
 | `VirtualPhone.kt` | Guest-side execution and parsing for the phone tools: readiness polling, foreground checks, package/alias/label app resolution with an explicit launcher component, UI-tree reads through a bundled no-idle helper with stock `uiautomator dump` fallback, label ranking that prefers clickable targets, tap/swipe/key/text injection through `GuestShell` (ASCII typing, Unicode clipboard paste), payment-risk checks with confirmation, and pure helpers for activity/app/geometry parsing. |
 | `app/src/main/assets/uiautomator/nestpilot-uiautomator.jar` | Tiny dex helper shipped in the APK. Run inside the guest through `app_process` and the device's UIAutomator classes; reads `UiDevice.dumpWindowHierarchy` without waiting for idle and retries a null active root for up to about 1.8 s. |
@@ -114,7 +114,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `CloudApi.kt` | Direct HTTP clients for OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Gemini generateContent; provider model-list fetching/discovery, connection checks that confirm the selected model, image/text attachments, response parsing, error redaction. |
 | `PilotCloudScreens.kt` | Cloud model list with visible delete, provider picker, per-provider configuration form with auto-fetched searchable model selector and confirm dialogs. |
 | `PilotChatHome.kt` | Real chat home: welcome/thread states, model picker sheet, attachment picker sheet (camera/album/file), composer model chip, draft previews and message rendering. |
-| `PilotPhonePreview.kt` | Draggable in-app live preview of the selected running virtual phone, placed in the upper-left of an active chat and layered under the drawer/modal scrims. It expands into a color-bordered agent HUD with plan/progress while phone tools run. Uses the inherited `GuestPreview` surface path; tapping opens the full display, and the header strip drags within the visible safe area. |
+| `PilotPhonePreview.kt` | Draggable compact in-app live preview of the selected running virtual phone, placed in the upper-left of an active chat and layered under the drawer/modal scrims. While phone tools run it gains a colored active outline, glow and animated status dot but stays compact; task plan and progress are shown in the conversation. Uses the inherited `GuestPreview` surface path; tapping opens the full display, and the header strip drags within the visible safe area. |
 | `PilotComponents.kt` | Shared cards, pills, inputs, switches, progress bars and brand mark. |
 | `PilotChatScreens.kt` | Shared home illustration/VM row helpers and the retained seeded task-preview screen (no longer launched by chat home). |
 | `PilotOnboarding.kt` | Skippable three-page introduction and the mandatory preparation checklist, including the embedded live device-check card. |
@@ -131,8 +131,8 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/CloudApiTest.kt` | Tests for provider presets/URL builders, model-list discovery/fallback and parsing, all four protocol request bodies, image parts, response parsing, key redaction, and one-shot mock-HTTP connection/chat calls. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudToolProtocolTest.kt` | JVM tests for tool-enabled request bodies and tool-call/final-answer parsing across OpenAI Chat, OpenAI Responses, Anthropic and Gemini, including native block/item replay and truncated or unsupported-tool cases. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudAgentLoopHintsTest.kt` | JVM tests for the advisory-only repeated-action hint: threshold per action+arguments, no blocking, and no hints for read/swipe/key actions. |
-| `app/src/test/java/org/nestbox/app/pilot/PhoneTaskProgressTest.kt` | JVM tests for the shared task reporter, `set_task_plan` validation and clamping, HUD clearing, and the ten agent tool schemas including the plan tool. |
-| `app/src/androidTest/java/org/nestbox/app/PilotAgentTaskHudTest.kt` | Compose tests for the HUD task panel: planned step/total progress, preparation state and the no-plan fallback action counter. |
+| `app/src/test/java/org/nestbox/app/pilot/PhoneTaskProgressTest.kt` | JVM tests for the shared task reporter, `set_task_plan` validation and clamping, task-card clearing, and the ten agent tool schemas including the plan tool. |
+| `app/src/androidTest/java/org/nestbox/app/PilotAgentTaskHudTest.kt` | Compose tests for the inline task card: planned step/total progress, preparation state and the no-plan fallback action counter. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudEndpointCodecTest.kt` | Tests for encrypted endpoint JSON round-trip, skipping undecryptable records, and HTTPS/HTTP validity rules. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalInferenceSettingsTest.kt` | Tests for local inference defaults and clamping of sampler, context and thinking ranges. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalReplyTextTest.kt` | Tests for stripping local chain-of-thought variants while preserving plain answers. |
@@ -140,7 +140,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/PhoneActionGateTest.kt` | Concurrency tests for confirmation blocking, explicit approval, cancel, timeout, stale request IDs, nested-request rejection and lifecycle cancellation. |
 | `app/src/androidTest/java/org/nestbox/app/InstalledAppLabelsTest.kt` | Manual device check that Chinese and English labels can be read from a guest APK; skips when the target container is absent. |
 | `app/src/test/java/org/nestbox/app/pilot/PilotSetupGateTest.kt` | Tests for onboarding/setup/chat start routing and the ordered readiness gate (checks, created virtual phone, model). |
-| `app/src/androidTest/java/org/nestbox/app/CloudAgentE2ETest.kt` | Manual device checks (skipped unless the target phone is installed) using a local scripted OpenAI-compatible HTTP server: verifies three requests including a `set_task_plan` call followed by a real `open_settings` call, ten tool definitions, HUD reporter states, token summing and the Wi-Fi Settings result; a second check runs 13 tool rounds / 26 `read_screen` calls / 14 HTTP requests to confirm there is no fixed round or tool-call cap. Needs no real provider key. |
+| `app/src/androidTest/java/org/nestbox/app/CloudAgentE2ETest.kt` | Manual device checks (skipped unless the target phone is installed) using a local scripted OpenAI-compatible HTTP server: verifies three requests including a `set_task_plan` call followed by a real `open_settings` call, ten tool definitions, task-card reporter states, token summing and the Wi-Fi Settings result; a second check runs 13 tool rounds / 26 `read_screen` calls / 14 HTTP requests to confirm there is no fixed round or tool-call cap. Needs no real provider key. |
 | `app/src/androidTest/java/org/nestbox/app/PhoneAgentE2ETest.kt` | Manual device checks (skipped unless the target phone and named model files are installed) for direct open/read/tap/swipe/input/back/home actions and for Qwen2.5/Gemma 4 opening Settings through the full LiteRT-LM tool loop. |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
 | `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
@@ -387,16 +387,19 @@ mandatory:
   still execute. If the first round fails with a tool-related HTTP
   400/404/422/501, it retries once as ordinary text chat without tools and
   appends a visible note that no virtual phone was operated.
-- **Agent task HUD** — `PhoneTaskProgress.kt` defines `set_task_plan` and a
-  thread-safe `PhoneTaskReporter`. While phone actions run, the live phone
-  preview expands into a wider card with a pastel rainbow border, colored glow,
-  pulsing **分身正在操作** header, checklist, “第 X / Y 步” counter and gradient
-  progress bar, plus the current action. Local and cloud loops feed the same
-  reporter, and `PilotData` publishes it to Compose and clears it in `finally`.
-  The model is prompted to set a 2–6 step plan and keep `current` updated;
-  without a plan the HUD shows only the action number and completed-action count
-  rather than inventing a total. The HUD lives inside the chat screen (not a
-  system overlay) and is not drawn by the full-display activity.
+- **Agent task card** — `PhoneTaskProgress.kt` defines `set_task_plan` and a
+  thread-safe `PhoneTaskReporter`. While phone actions run, an inline card
+  replaces the pending assistant bubble in the conversation, directly below the
+  user's message. It has a pastel gradient border and colored glow, pulsing
+  **分身正在操作** header, checklist, “第 X / Y 步” counter and gradient progress
+  bar, plus the current action, and scrolls naturally with the thread. The top
+  phone preview stays compact and only gains a colored active outline, glow and
+  animated status dot. Local and cloud loops feed the same reporter, and
+  `PilotData` publishes it to Compose and clears it in `finally`. The model is
+  prompted to set a 2–6 step plan and keep `current` updated; without a plan the
+  card shows only the action number and completed-action count rather than
+  inventing a total. The task card lives inside the chat thread (not a system
+  overlay) and is not drawn by the full-display activity.
 - Payment-like actions now pass through `PhoneActionGate` before execution.
   The detector covers pay/buy/order/checkout/transfer/subscribe labels in
   Chinese or English, confirm-like labels on pages with prices, totals or
@@ -460,13 +463,15 @@ mandatory:
   then replaced it with `囚鸟`, ending with the input row reading `囚鸟`.
 - The local manual loop was verified on the same Android 13 guest: Qwen2.5
   1.5B and Gemma 4 E4B both selected and ran the `open_settings` tool and
-  opened Settings without LiteRT-LM's automatic loop. The HUD Compose tests
-  passed (3 cases). A real DeepSeek relay turn from the chat UI — prompt “Use
-  set_task_plan first with 3 steps, then open Settings and open Wi-Fi settings.”
-  — showed “分身正在操作”, “任务进度” and “第 1 / 3 步” with the three plan rows
-  about 3 seconds after sending, then completed in 7.6 seconds with a final
-  reply about the Wi-Fi settings page. No crash occurred and the HUD
-  disappeared when the turn finished. 198 JVM tests pass.
+  opened Settings without LiteRT-LM's automatic loop. The inline task-card
+  Compose tests passed (3 cases). A real DeepSeek relay turn from the chat UI —
+  prompt “Use set_task_plan first with 3 steps, then open Settings and open
+  Wi-Fi settings.” — showed the inline “分身正在操作” card and “第 1 / 3 步” in
+  the message area below the user message about 3 seconds after sending, while
+  the compact preview stayed near the top. The final reply described the
+  Wi-Fi settings page and recorded 11.6 seconds at 48.0 tok/s. No crash
+  occurred and the task card disappeared when the turn finished. 198 JVM
+  tests pass.
 - The chat now has a real live virtual-phone preview instead of only the seeded
   task prototype's drawing. When the visible chat has messages and the selected
   virtual phone is running, `PilotPhonePreview` puts a small draggable window at
@@ -627,9 +632,9 @@ mandatory:
   changed. Small local models can choose the wrong control or fail a multi-step
   task; their 4096-token context, not a fixed step count, is the practical limit.
   The local loop has no fixed step cap either, so a stuck model is bounded only
-  by context and latency. The task HUD exists only inside the chat screen, not
+  by context and latency. The task card exists inline in the chat thread, not
   as a system overlay or in the full-display activity; a total-step display
-  requires the model to call `set_task_plan` (otherwise the HUD shows only the
+  requires the model to call `set_task_plan` (otherwise the card shows only the
   action count). Screen reading still depends on
   the guest exposing an accessibility tree: protected windows or apps with no
   accessible hierarchy cannot be inspected, and very fast animations can leave

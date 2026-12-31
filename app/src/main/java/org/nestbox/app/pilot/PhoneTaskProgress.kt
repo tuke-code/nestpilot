@@ -19,7 +19,7 @@ internal val SET_TASK_PLAN_TOOL_JSON = """
 /** All tool definitions exposed to local and cloud phone agents. */
 internal val AGENT_TOOL_JSONS: List<String> = PHONE_TOOL_JSONS + SET_TASK_PLAN_TOOL_JSON
 
-/** Compose-readable snapshot of the currently running phone task for the floating HUD. */
+/** Compose-readable snapshot of the currently running phone task for the inline task card. */
 internal data class PhoneTaskUiState(
     val plan: List<String>,
     val currentStep: Int,
@@ -82,7 +82,7 @@ internal class PhoneTaskReporter(
 }
 
 /**
- * Handles the model's plan-progress tool. It only updates the HUD; it never
+ * Handles the model's plan-progress tool. It only updates the task card; it never
  * touches the virtual phone. The plan is advisory to the UI, not a hard limit.
  */
 internal object TaskPlanTool {
@@ -130,9 +130,9 @@ internal object TaskPlanTool {
 }
 
 /**
- * Runs one phone action, reporting the tool's progress label as the HUD's
+ * Runs one phone action, reporting the tool's progress label as the card's
  * current action before execution and counting one completed action afterward.
- * Unknown tools never emit a progress label and therefore do not affect the HUD.
+ * Unknown tools never emit a progress label and therefore do not affect the card.
  */
 internal fun executeTrackedPhoneTool(
     phone: VirtualPhone,

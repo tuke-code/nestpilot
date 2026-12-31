@@ -289,6 +289,6 @@ Additional check on the Samsung SM-F926N test device on 2026-12-31:
 - After switching `LocalChat` to the manual tool loop (no automatic 25-round
   cap), Qwen2.5 1.5B and Gemma 4 E4B each selected and ran `open_settings` and
   opened Settings on the Android 13 guest. Gemma's run took about 35 seconds
-  including model load. The plan/progress panel used by the HUD passed three
-  Compose tests. The plan tool is optional: these simple one-step runs did not
-  need it, and the HUD falls back to action counts when no plan is reported.
+  including model load. The inline task card passed three Compose tests. The
+  plan tool is optional: these simple one-step runs did not need it, and the
+  card falls back to action counts when no plan is reported.

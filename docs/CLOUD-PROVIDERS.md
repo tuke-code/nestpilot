@@ -81,8 +81,9 @@ tool. Each protocol uses its native shape:
 `CloudAgent` executes every requested phone-action call through the same
 `PhoneTools` and `VirtualPhone` path as local chat, so the same blocking payment
 confirmation dialog applies. `set_task_plan` is intercepted by the agent and
-updates the shared `PhoneTaskReporter` for the floating HUD; it never touches
-the virtual phone. There is no fixed model-request or tool-call budget; repeated
+updates the shared `PhoneTaskReporter` for the inline task card in the
+conversation; it never touches the virtual phone. There is no fixed
+model-request or tool-call budget; repeated
 identical calls with the same arguments only add an advisory `loop_hint` to the
 tool result and still execute. It sums provider-reported output tokens over
 rounds, and stops with a readable error if a truncated response contains tool
@@ -239,9 +240,10 @@ On 2026-12-30 the following were checked:
   across 14 HTTP requests without hitting any fixed round or tool-call limit.
 - A real relay configured by the user was exercised from the chat UI. A
   prompted task, “Use set_task_plan first with 3 steps, then open Settings and
-  open Wi-Fi settings.”, showed the HUD's “分身正在操作 / 任务进度 / 第 1 / 3 步”
-  with the three plan rows about 3 seconds after sending and completed in 7.6
-  seconds with a final reply about the Wi-Fi settings page. Earlier real tasks
+  open Wi-Fi settings.”, showed the inline task card with “分身正在操作” and
+  “第 1 / 3 步” below the user message about 3 seconds after sending, while the
+  compact preview stayed near the top. The final reply described the Wi-Fi
+  settings page and recorded 11.6 seconds at 48.0 tok/s. Earlier real tasks
   through the same relay opened NetEase and played a requested song; a pre-fix
   “点歌囚鸟” request hit the removed 12/24 caps. A real retry of that exact
   prompt after the fix remains for the user to confirm.
