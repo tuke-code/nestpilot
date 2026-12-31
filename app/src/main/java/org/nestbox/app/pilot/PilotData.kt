@@ -909,7 +909,18 @@ class PilotAppState(context: Context) {
                         reply.text
                     }
                     cloud != null -> {
-                        val reply = CloudApi.chatWithStats(cloud, history)
+                        val reply = if (phoneTarget != null) {
+                            CloudAgent.complete(
+                                context = appContext,
+                                endpoint = cloud,
+                                history = history,
+                                phoneTarget = phoneTarget,
+                                phoneActionGate = phoneActionGate,
+                                onProgress = onProgress,
+                            )
+                        } else {
+                            CloudApi.chatWithStats(cloud, history)
+                        }
                         outputTokens = reply.outputTokens
                         reply.text
                     }

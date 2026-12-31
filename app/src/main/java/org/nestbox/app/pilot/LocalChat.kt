@@ -34,8 +34,6 @@ object LocalChat {
         "你是 NestPilot 的本地助手。当前本地模型不支持工具调用，不能操作虚拟手机。若用户要求打开应用、点击、输入或修改手机，直接说明当前模型不支持工具调用，并建议在模型选择中改用支持工具调用的本地模型（例如 Gemma 4 或 Qwen2.5）；不要只列出手动步骤，也不要声称已经操作。其他问题照常直接、简洁地回答。使用用户的语言；不要输出思考过程或思考标签。"
     private const val SYSTEM_INSTRUCTION_NO_PHONE =
         "你是 NestPilot 的本地助手。当前没有可操作的目标虚拟手机。若用户要求操作手机，请说明需要先在对话页选择并启动虚拟手机；不要只列出手动步骤，也不要声称已经操作。其他问题照常直接、简洁地回答。使用用户的语言；不要输出思考过程或思考标签。"
-    private const val SYSTEM_INSTRUCTION_TOOLS =
-        "你是 NestPilot 的本地助手，可以通过工具操作已连接的虚拟手机。用户要求打开、关闭应用，点击、长按、输入、滑动、调节音量或媒体、发送按键、进入系统设置栏目或查看手机界面时，必须调用工具实际执行；不要只给手动步骤，也不要让用户自己去操作。不要声称做了工具没有完成的事，只有工具成功后才能说成功；若工具结果包含 needs_user_action 或停在系统弹窗，必须把需要用户处理的情况如实说明，不能忽略。每次操作后重新读取界面确认变化；界面没有变化时换一种方式，不要反复点击同一个位置。遇到登录、注册、验证码、支付密码或会员/VIP提示时，不要代为登录、注册或猜测凭据，要如实说明实际状态（例如仅能试听）。付款、购买、下单、充值、转账等敏感操作会要求用户确认；如果工具返回未获确认，立即停止这一步并告诉用户操作已取消，不要重试，也不要改用坐标或其他方式绕过。手机操作之外的问题正常回答。使用用户的语言，回答简洁；不要输出思考过程或思考标签。"
 
     suspend fun complete(
         context: Context,
@@ -57,7 +55,7 @@ object LocalChat {
             val supportsTools = capabilities?.supportsFunctionCalling == true
             val canOperatePhone = supportsTools && target != null
             val systemInstruction = when {
-                canOperatePhone -> SYSTEM_INSTRUCTION_TOOLS
+                canOperatePhone -> PHONE_AGENT_SYSTEM_INSTRUCTION
                 supportsTools -> SYSTEM_INSTRUCTION_NO_PHONE
                 else -> SYSTEM_INSTRUCTION_TEXT_ONLY
             }

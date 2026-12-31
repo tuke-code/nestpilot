@@ -403,7 +403,7 @@ fun PilotCloudProviderPickerScreen(
                 .padding(horizontal = 18.dp),
         ) {
             Text(
-                "NestPilot 需要一个云端大模型来对话和思考。API Key 只加密保存在这台手机上。",
+                "云端模型用于对话和思考。API Key 只加密保存在这台手机上。支持函数调用的模型还能操作选中的虚拟手机；不支持时会退回纯文本对话并说明未操作手机。操作手机时，读取到的界面文字会发送给该云端服务。",
                 fontSize = 11.5.sp,
                 lineHeight = 18.sp,
                 color = PilotColors.Muted,

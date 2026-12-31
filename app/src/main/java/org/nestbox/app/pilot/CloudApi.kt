@@ -458,7 +458,7 @@ object CloudApi {
     // History conversion and network execution
     // ---------------------------------------------------------------------
 
-    private fun prepareHistory(history: List<ChatMessage>): List<PreparedMessage> {
+    internal fun prepareHistory(history: List<ChatMessage>): List<PreparedMessage> {
         val prepared = ArrayList<PreparedMessage>()
         for (message in history) {
             if (message.pending) continue
@@ -494,6 +494,33 @@ object CloudApi {
             }
         }
         return mergeAdjacent(prepared)
+    }
+
+    /** Sends one agent (tool-enabled) JSON request with this endpoint's auth headers. */
+    internal suspend fun executeAgentRequest(
+        endpoint: CloudEndpoint,
+        url: String,
+        body: JSONObject,
+    ): String {
+        val headers = authHeaders(endpoint) + commonHeaders() + mapOf("Content-Type" to "application/json")
+        return execute(CloudRequest(url, "POST", headers, body.toString()), endpoint, 120_000)
+    }
+
+    /**
+     * Agent responses can report errors inside a 200 envelope as well as over
+     * non-2xx HTTP. Return the JSON object or throw the same readable error the
+     * plain chat path uses.
+     */
+    internal fun parseAgentEnvelope(json: String, apiKey: String): JSONObject {
+        val root = try {
+            JSONObject(json)
+        } catch (_: JSONException) {
+            throw CloudApiException("服务响应格式异常，请检查接口地址、协议类型和模型名。")
+        }
+        formatEnvelopeError(root, apiKey)?.let { detail ->
+            throw CloudApiException("服务返回错误：$detail")
+        }
+        return root
     }
 
     /**

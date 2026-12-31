@@ -190,10 +190,13 @@ itself. Pay/buy/order/checkout/transfer/subscribe taps, confirm-like taps on
 checkout-like pages, raw taps on such pages and Enter on such pages pause for a
 blocking in-app confirmation; only an explicit 确认执行 releases the tool, and
 cancel/back/backgrounding/timeout deny it. This detector is best-effort and
-cannot see unlabeled custom-drawn controls. Cloud endpoints do not use these
-tools. There is no stop button, no general confirmation for other destructive
-actions, and no screenshot/vision fallback; those limits and the app-level
-behaviour are listed in the README and the change log.
+cannot see unlabeled custom-drawn controls. Cloud endpoints use the same tools
+through `CloudAgent` and native function calling (see
+[CLOUD-PROVIDERS.md](CLOUD-PROVIDERS.md)); a cloud relay that rejects tools
+falls back to plain text chat with a notice. There is no stop button, no
+general confirmation for other destructive actions, and no screenshot/vision
+fallback; those limits and the app-level behaviour are listed in the README
+and the change log.
 
 Each assistant reply records total elapsed time (including the model load for
 that turn). When LiteRT-LM reports `plain_steps` / `mtp_emitted_tokens` in its

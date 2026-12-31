@@ -13,7 +13,8 @@ import org.json.JSONObject
 /*
  * OpenAPI definitions are what LiteRT-LM shows to the model. Keep them short:
  * the local models have a 4096-token context shared by the prompt, tool
- * definitions, screen reads and generated tokens.
+ * definitions, screen reads and generated tokens. The cloud agent sends the
+ * same definitions through each provider's native function-calling format.
  */
 internal val OPEN_APP_TOOL_JSON = """
 {"name":"open_app","description":"打开虚拟手机上的应用。可传中文名、英文名或包名（如 设置 / Settings、微信 / WeChat、com.android.settings）；应用必须已安装在虚拟手机里。","parameters":{"type":"object","properties":{"app":{"type":"string","description":"应用中文名、英文名或包名，例如 设置 或 Settings"}},"required":["app"]}}
@@ -65,85 +66,117 @@ internal val PHONE_TOOL_JSONS: List<String> = listOf(
 
 /**
  * Native function-calling tools backed by [VirtualPhone]. LiteRT-LM executes
- * them and feeds each result back to the model inside the same
- * `Conversation.sendMessage` call.
+ * these callbacks itself; the cloud agent calls [execute] by tool name. Both
+ * paths use the same argument coercion, progress labels and error handling.
  */
 internal object PhoneTools {
     private const val TAG = "NestPilotPhoneTool"
 
+    private class PhoneToolSpec(
+        val json: String,
+        val run: (VirtualPhone, JSONObject, (String) -> Unit) -> String,
+    )
+
+    private val specs: List<PhoneToolSpec> = listOf(
+        PhoneToolSpec(OPEN_APP_TOOL_JSON) { phone, params, onProgress ->
+            val app = params.textArg("app", "app_name", "name", "package")
+            onProgress("正在操作虚拟手机：打开「${compactLabel(app).take(28)}」")
+            phone.openApp(app)
+        },
+        PhoneToolSpec(CLOSE_APP_TOOL_JSON) { phone, params, onProgress ->
+            val app = params.optionalTextArg("app", "app_name", "name", "package")
+            onProgress("正在操作虚拟手机：关闭应用")
+            phone.closeApp(app)
+        },
+        PhoneToolSpec(READ_SCREEN_TOOL_JSON) { phone, _, onProgress ->
+            onProgress("正在读取虚拟手机界面")
+            phone.readScreen()
+        },
+        PhoneToolSpec(TAP_TEXT_TOOL_JSON) { phone, params, onProgress ->
+            val text = params.textArg("text", "label", "target", "query")
+            val longPress = params.booleanArg("long_press") || params.booleanArg("longPress")
+            onProgress("正在操作虚拟手机：${if (longPress) "长按" else "点击"}「${compactLabel(text).take(28)}」")
+            phone.tapText(text, longPress)
+        },
+        PhoneToolSpec(TAP_TOOL_JSON) { phone, params, onProgress ->
+            val x = params.intArg("x")
+            val y = params.intArg("y")
+            val longPress = params.booleanArg("long_press") || params.booleanArg("longPress")
+            onProgress("正在操作虚拟手机：${if (longPress) "长按" else "点击"}屏幕")
+            phone.tap(x, y, longPress)
+        },
+        PhoneToolSpec(SWIPE_TOOL_JSON) { phone, params, onProgress ->
+            val direction = params.textArg("direction", "dir")
+            onProgress("正在操作虚拟手机：滑动界面")
+            phone.swipe(direction)
+        },
+        PhoneToolSpec(INPUT_TEXT_TOOL_JSON) { phone, params, onProgress ->
+            val text = params.rawTextArg("text", "content", "value")
+            onProgress("正在操作虚拟手机：输入文字")
+            phone.inputText(text)
+        },
+        PhoneToolSpec(PRESS_TOOL_JSON) { phone, params, onProgress ->
+            val key = params.textArg("key", "button", "name")
+            onProgress("正在操作虚拟手机：按键")
+            phone.press(key)
+        },
+        PhoneToolSpec(OPEN_SETTINGS_TOOL_JSON) { phone, params, onProgress ->
+            val section = params.optionalTextArg("section", "setting", "name")
+            onProgress("正在操作虚拟手机：打开设置栏目")
+            phone.openSettings(section)
+        },
+    )
+
     fun providers(
         phone: VirtualPhone,
         onProgress: (String) -> Unit = {},
-    ): List<ToolProvider> {
-        val tools = listOf(
-            JsonOpenApiTool(OPEN_APP_TOOL_JSON) { params ->
-                val app = params.textArg("app", "app_name", "name", "package")
-                onProgress("正在操作虚拟手机：打开「${compactLabel(app).take(28)}」")
-                phone.openApp(app)
-            },
-            JsonOpenApiTool(CLOSE_APP_TOOL_JSON) { params ->
-                val app = params.optionalTextArg("app", "app_name", "name", "package")
-                onProgress("正在操作虚拟手机：关闭应用")
-                phone.closeApp(app)
-            },
-            JsonOpenApiTool(READ_SCREEN_TOOL_JSON) {
-                onProgress("正在读取虚拟手机界面")
-                phone.readScreen()
-            },
-            JsonOpenApiTool(TAP_TEXT_TOOL_JSON) { params ->
-                val text = params.textArg("text", "label", "target", "query")
-                val longPress = params.booleanArg("long_press") || params.booleanArg("longPress")
-                onProgress("正在操作虚拟手机：${if (longPress) "长按" else "点击"}「${compactLabel(text).take(28)}」")
-                phone.tapText(text, longPress)
-            },
-            JsonOpenApiTool(TAP_TOOL_JSON) { params ->
-                val x = params.intArg("x")
-                val y = params.intArg("y")
-                val longPress = params.booleanArg("long_press") || params.booleanArg("longPress")
-                onProgress("正在操作虚拟手机：${if (longPress) "长按" else "点击"}屏幕")
-                phone.tap(x, y, longPress)
-            },
-            JsonOpenApiTool(SWIPE_TOOL_JSON) { params ->
-                val direction = params.textArg("direction", "dir")
-                onProgress("正在操作虚拟手机：滑动界面")
-                phone.swipe(direction)
-            },
-            JsonOpenApiTool(INPUT_TEXT_TOOL_JSON) { params ->
-                val text = params.rawTextArg("text", "content", "value")
-                onProgress("正在操作虚拟手机：输入文字")
-                phone.inputText(text)
-            },
-            JsonOpenApiTool(PRESS_TOOL_JSON) { params ->
-                val key = params.textArg("key", "button", "name")
-                onProgress("正在操作虚拟手机：按键")
-                phone.press(key)
-            },
-            JsonOpenApiTool(OPEN_SETTINGS_TOOL_JSON) { params ->
-                val section = params.optionalTextArg("section", "setting", "name")
-                onProgress("正在操作虚拟手机：打开设置栏目")
-                phone.openSettings(section)
-            },
-        )
-        return tools.map { litertTool(it) }
+    ): List<ToolProvider> = specs.map { litertTool(JsonOpenApiTool(it, phone, onProgress)) }
+
+    /**
+     * Executes one named tool and always returns a small JSON result. Unknown
+     * tools and malformed arguments become model-readable errors rather than
+     * aborting the conversation.
+     */
+    fun execute(
+        phone: VirtualPhone,
+        name: String,
+        argumentsJson: String?,
+        onProgress: (String) -> Unit = {},
+    ): String {
+        val spec = specs.firstOrNull { toolName(it.json) == name }
+            ?: return phoneJson(false, "没有这个手机工具：${compactLabel(name)}。")
+        return executeSpec(spec, phone, argumentsJson, onProgress)
+    }
+
+    private fun toolName(specJson: String): String =
+        runCatching { JSONObject(specJson).optString("name") }.getOrDefault("")
+
+    private fun executeSpec(
+        spec: PhoneToolSpec,
+        phone: VirtualPhone,
+        argumentsJson: String?,
+        onProgress: (String) -> Unit,
+    ): String {
+        return try {
+            val params = if (argumentsJson.isNullOrBlank()) JSONObject() else JSONObject(argumentsJson)
+            spec.run(phone, params, onProgress)
+        } catch (e: PhoneToolException) {
+            phoneJson(false, e.message ?: "操作失败。")
+        } catch (e: Exception) {
+            Log.e(TAG, "Phone tool failed", e)
+            phoneJson(false, "工具执行异常：${compactLabel(e.message ?: e.javaClass.simpleName)}")
+        }
     }
 
     private class JsonOpenApiTool(
-        private val spec: String,
-        private val run: (JSONObject) -> String,
+        private val spec: PhoneToolSpec,
+        private val phone: VirtualPhone,
+        private val onProgress: (String) -> Unit,
     ) : OpenApiTool {
-        override fun getToolDescriptionJsonString(): String = spec
+        override fun getToolDescriptionJsonString(): String = spec.json
 
-        override fun execute(paramsJsonString: String): String {
-            return try {
-                val params = if (paramsJsonString.isBlank()) JSONObject() else JSONObject(paramsJsonString)
-                run(params)
-            } catch (e: PhoneToolException) {
-                phoneJson(false, e.message ?: "操作失败。")
-            } catch (e: Exception) {
-                Log.e(TAG, "Phone tool failed", e)
-                phoneJson(false, "工具执行异常：${compactLabel(e.message ?: e.javaClass.simpleName)}")
-            }
-        }
+        override fun execute(paramsJsonString: String): String =
+            executeSpec(spec, phone, paramsJsonString, onProgress)
     }
 }
 

@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 tuke-code and NestPilot contributors
+//
+// NestPilot is based on Nestbox by BrainCluster and contributors.
+package org.nestbox.app
+
+import android.os.SystemClock
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestName
+import org.junit.runner.RunWith
+import org.nestbox.app.pilot.ChatMessage
+import org.nestbox.app.pilot.ChatRole
+import org.nestbox.app.pilot.CloudAgent
+import org.nestbox.app.pilot.CloudEndpoint
+import org.nestbox.app.pilot.CloudProvider
+import org.nestbox.app.pilot.EndpointStatus
+import org.nestbox.app.pilot.VirtualPhone
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/**
+ * Manual cloud-agent device check using a local, scripted OpenAI-compatible
+ * HTTP server. No real provider key or network is involved. It boots the target
+ * virtual phone and changes its foreground app (it opens Settings > Wi-Fi).
+ */
+@RunWith(AndroidJUnit4::class)
+class CloudAgentE2ETest {
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext
+    private val containerId = "android-13-nestbox"
+    private val log = StringBuilder()
+    private val progress = Collections.synchronizedList(mutableListOf<String>())
+
+    @get:Rule
+    val testName = TestName()
+
+    @Before
+    fun setUp() {
+        assumeTrue("Target virtual phone is not installed", Vm.isInstalled(app, containerId))
+        val ready = CountDownLatch(1)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            VmClient.withService(app, 10_000) { ready.countDown() }
+        }
+        assertTrue(ready.await(15, TimeUnit.SECONDS))
+        VmClient.refresh(containerId)
+        if (VmClient.statusOf(containerId).state == VmState.STOPPED) {
+            VmClient.start(containerId)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
+            while (System.nanoTime() < deadline && VmClient.statusOf(containerId).state != VmState.RUNNING) {
+                Thread.sleep(250)
+                VmClient.refresh(containerId)
+            }
+            assertTrue(
+                "VM did not run: ${VmClient.slots.value}",
+                VmClient.statusOf(containerId).state == VmState.RUNNING,
+            )
+        }
+        Thread.sleep(2_000)
+    }
+
+    @After
+    fun tearDown() {
+        File(app.cacheDir, "cloud-agent-e2e-${testName.methodName}.txt").writeText(
+            buildString {
+                append("progress=").append(progress.toList()).append('\n')
+                append(log)
+            },
+        )
+    }
+
+    @Test(timeout = 180_000)
+    fun cloudAgentOpensWifiThroughMockOpenAi() {
+        val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 45_000
+        val requestBodies = Collections.synchronizedList(mutableListOf<String>())
+        val serverErrors = Collections.synchronizedList(mutableListOf<String>())
+        val responses = listOf(
+            """
+            {"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"open_settings","arguments":"{\"section\":\"wifi\"}"}}]}}],"usage":{"completion_tokens":5}}
+            """.trimIndent(),
+            """
+            {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"已打开 Wi-Fi 设置。"}}],"usage":{"completion_tokens":6}}
+            """.trimIndent(),
+        )
+        val serverThread = thread(name = "mock-openai", isDaemon = true) {
+            try {
+                for (responseBody in responses) {
+                    server.accept().use { socket ->
+                        requestBodies += readRequestBody(socket)
+                        val payload = responseBody.toByteArray(Charsets.UTF_8)
+                        val out = socket.getOutputStream()
+                        out.write(
+                            ("HTTP/1.1 200 OK\r\n" +
+                                "Content-Type: application/json\r\n" +
+                                "Content-Length: ${payload.size}\r\n" +
+                                "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8),
+                        )
+                        out.write(payload)
+                        out.flush()
+                    }
+                }
+            } catch (t: Throwable) {
+                serverErrors += t.toString()
+            }
+        }
+        val endpoint = CloudEndpoint(
+            id = "mock-gpt",
+            provider = CloudProvider.CUSTOM_OPENAI,
+            name = "Mock GPT",
+            baseUrl = "http://127.0.0.1:${server.localPort}/v1",
+            apiKey = "test-key",
+            modelId = "mock-gpt",
+            status = EndpointStatus.CONNECTED,
+        )
+        val phone = VirtualPhone(app, containerId)
+        phone.press("home")
+        Thread.sleep(700)
+        try {
+            val started = SystemClock.elapsedRealtime()
+            val reply = runBlocking {
+                CloudAgent.complete(
+                    context = app,
+                    endpoint = endpoint,
+                    history = listOf(
+                        ChatMessage(id = 1, role = ChatRole.USER, text = "打开 Wi-Fi 设置"),
+                    ),
+                    phoneTarget = containerId,
+                    onProgress = { progress += it },
+                )
+            }
+            log.append("elapsed_ms=").append(SystemClock.elapsedRealtime() - started).append('\n')
+            log.append("reply=").append(reply.text).append('\n')
+            log.append("output_tokens=").append(reply.outputTokens).append('\n')
+            assertEquals("已打开 Wi-Fi 设置。", reply.text)
+            assertEquals(11, reply.outputTokens)
+            assertTrue(progress.any { it.contains("设置栏目") })
+
+            Thread.sleep(800)
+            val screen = JSONObject(phone.readScreen())
+            log.append("screen=").append(screen).append('\n')
+            assertEquals("com.android.settings", screen.optString("app"))
+            val elements = screen.optJSONArray("elements") ?: JSONArray()
+            assertTrue(
+                "Wi-Fi settings were not visible: $elements",
+                (0 until elements.length()).any {
+                    val line = elements.optString(it)
+                    line.contains("Wi-Fi") || line.contains("Internet")
+                },
+            )
+
+            assertTrue("mock server error: $serverErrors", serverErrors.isEmpty())
+            assertEquals("requests", 2, requestBodies.size)
+            val firstRequest = JSONObject(requestBodies[0])
+            assertEquals("mock-gpt", firstRequest.getString("model"))
+            assertEquals(9, firstRequest.getJSONArray("tools").length())
+            val firstMessages = firstRequest.getJSONArray("messages")
+            assertEquals("system", firstMessages.getJSONObject(0).getString("role"))
+            val secondRequest = JSONObject(requestBodies[1])
+            val secondMessages = secondRequest.getJSONArray("messages")
+            val toolMessage = secondMessages.getJSONObject(secondMessages.length() - 1)
+            assertEquals("tool", toolMessage.getString("role"))
+            assertEquals("call_1", toolMessage.getString("tool_call_id"))
+            assertTrue(toolMessage.getString("content").contains("\"ok\":true"))
+            log.append("requests=2\n")
+        } finally {
+            runCatching { server.close() }
+            serverThread.join(3_000)
+            runCatching { phone.press("home") }
+        }
+    }
+
+    private fun readRequestBody(socket: java.net.Socket): String {
+        val input = socket.getInputStream()
+        val header = ByteArrayOutputStream()
+        var matched = 0
+        while (true) {
+            val b = input.read()
+            if (b < 0) break
+            header.write(b)
+            matched = when {
+                b == '\r'.code && (matched == 0 || matched == 2) -> matched + 1
+                b == '\n'.code && (matched == 1 || matched == 3) -> matched + 1
+                b == '\r'.code -> 1
+                else -> 0
+            }
+            if (matched == 4) break
+        }
+        val headerText = header.toString(Charsets.UTF_8.name())
+        val length = Regex("(?i)\\bcontent-length:\\s*(\\d+)")
+            .find(headerText)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val body = ByteArrayOutputStream()
+        var remaining = length
+        val buffer = ByteArray(4096)
+        while (remaining > 0) {
+            val read = input.read(buffer, 0, minOf(buffer.size, remaining))
+            if (read < 0) break
+            body.write(buffer, 0, read)
+            remaining -= read
+        }
+        return body.toString(Charsets.UTF_8.name())
+    }
+}

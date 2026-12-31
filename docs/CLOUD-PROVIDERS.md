@@ -56,6 +56,42 @@ or error assistant messages. Adjacent messages from the same role are merged
 so providers that require alternating roles do not reject a turn after a
 failed request.
 
+## Phone tools and function calling
+
+When a target virtual phone is selected, cloud chat also sends the nine phone
+tool definitions from `PHONE_TOOL_JSONS`. Each protocol uses its native shape:
+
+- **OpenAI-compatible Chat**: `tools: [{type:"function", function:{name,
+  description, parameters}}]`. An assistant message's
+  `tool_calls` are replayed on the next request, followed by `role:"tool"`
+  messages with the matching `tool_call_id`. `reasoning_content` returned by
+  compatible reasoning models is preserved on the replayed assistant message.
+- **OpenAI Responses**: flat `type:"function"` tools. The response's `output`
+  items are replayed as input items, followed by `type:"function_call_output"`
+  items keyed by `call_id`.
+- **Anthropic Messages**: `tools: [{name, description, input_schema}]`.
+  Assistant content blocks (including `tool_use` and any thinking blocks) are
+  replayed verbatim, followed by user `tool_result` blocks keyed by
+  `tool_use_id`.
+- **Gemini**: `tools: [{function_declarations: [...]}]`. The model's content
+  parts (including `functionCall` and `thoughtSignature`) are replayed, and
+  results are sent back as user `functionResponse` parts.
+
+`CloudAgent` executes every requested call through the same `PhoneTools` and
+`VirtualPhone` path as local chat, so the same blocking payment confirmation
+dialog applies. It limits one user turn to 12 model requests and 24 tool calls,
+sums provider-reported output tokens over rounds, and stops with a readable
+error if a truncated response contains tool calls. If the first request fails
+with a tool-related HTTP 400/404/422/501 from the endpoint, it retries once
+without tools and appends a note that no virtual phone was operated. Provider
+streaming and model-capability preflight are not implemented; support must come
+from the selected model and relay.
+
+Tool results are sent to the selected cloud service. They include text read
+from the virtual phone's screen (`read_screen` elements), app names, errors and
+the other JSON results returned by the nine phone tools. The live preview's
+pixels are not uploaded by this path.
+
 When a response contains usage data, NestPilot reads output token counts for
 the chat statistics: OpenAI Chat `usage.completion_tokens` (or
 `usage.output_tokens`), OpenAI Responses and Anthropic `usage.output_tokens`,
@@ -179,3 +215,16 @@ On 2026-12-30 the following were checked:
   base URL, format-specific model-list paths, model-list parsing including
   array-shaped responses, and HTTP 200 error envelopes. No live third-party
   provider key was used for these checks.
+- JVM tests added for phone tool calling cover the tool-enabled request bodies
+  and parsing of tool calls and final answers for OpenAI Chat, OpenAI
+  Responses, Anthropic and Gemini, including replay of each provider's native
+  assistant blocks and the fallback classification for tool-related errors.
+- `CloudAgentE2ETest` exercised a tool round trip on the Samsung SM-F926N
+  against a disposable local OpenAI-compatible server, with no real provider
+  key. The scripted first response requested `open_settings` with
+  `{"section":"wifi"}`; the agent ran it in the target Android 13 guest and
+  sent the result in a second request. The reply arrived in about 2.0 seconds,
+  reported 11 output tokens over two rounds, both requests carried the nine
+  tools, and the second carried a `role:"tool"` result. Wi-Fi Settings was
+  visible in the guest afterwards. A real third-party relay/model with function
+  calling has not been verified with a user key yet.
