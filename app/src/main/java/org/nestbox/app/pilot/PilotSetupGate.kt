@@ -18,6 +18,7 @@ internal fun pilotStart(onboardingSeen: Boolean, setupComplete: Boolean): PilotS
 /**
  * The first unmet preparation item, or READY when chat may open. Checks are
  * complete only when every check is PASS; WARN/UNKNOWN also hold setup back.
+ * A created virtual phone is enough: chat starts it automatically.
  */
 internal enum class PilotSetupGate { CHECKING, CHECKS, VIRTUAL_PHONE, MODEL, READY }
 
@@ -30,12 +31,12 @@ internal fun pilotChecksComplete(
 internal fun pilotSetupGate(
     checksLoaded: Boolean,
     checksComplete: Boolean,
-    vmRunning: Boolean,
+    vmExists: Boolean,
     modelReady: Boolean,
 ): PilotSetupGate = when {
     !checksLoaded -> PilotSetupGate.CHECKING
     !checksComplete -> PilotSetupGate.CHECKS
-    !vmRunning -> PilotSetupGate.VIRTUAL_PHONE
+    !vmExists -> PilotSetupGate.VIRTUAL_PHONE
     !modelReady -> PilotSetupGate.MODEL
     else -> PilotSetupGate.READY
 }

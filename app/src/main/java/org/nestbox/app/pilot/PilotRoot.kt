@@ -215,7 +215,12 @@ fun PilotRoot() {
     val setupRunning = setupVm != null && setupState == VmState.RUNNING
     val checksComplete = pilotChecksComplete(deviceChecksLoaded, deviceChecks)
     val setupModelReady = state.defaultLocalModel() != null || state.defaultCloudEndpoint() != null
-    val setupGate = pilotSetupGate(deviceChecksLoaded, checksComplete, setupRunning, setupModelReady)
+    val setupGate = pilotSetupGate(
+        deviceChecksLoaded,
+        checksComplete,
+        setupVm != null,
+        setupModelReady,
+    )
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -306,6 +311,25 @@ fun PilotRoot() {
                 // preview until the assistant executor is wired in.
                 toast("正在启动 $label，任务会绑定到这台虚拟手机")
                 backStack = backStack + PilotScreen.TaskRunning(goal, label, vm.id)
+            }
+        }
+    }
+
+    // Chat is tied to the prepared virtual phone. A phone that is only created
+    // and stopped is enough on the preparation page: entering chat starts it in
+    // the background without opening its display or asking for another tap.
+    val chatVisible = backStack.lastOrNull() == PilotScreen.ChatHome
+    LaunchedEffect(chatVisible, targetVm?.id, setupComplete) {
+        if (!chatVisible || !setupComplete) return@LaunchedEffect
+        val vm = targetVm ?: return@LaunchedEffect
+        if (vmStateOf(slots, vm.id) != VmState.STOPPED) return@LaunchedEffect
+        VmClient.withService(context, containerId = vm.id) { _ ->
+            if (backStack.lastOrNull() == PilotScreen.ChatHome &&
+                setupComplete &&
+                vmStateOf(slots, vm.id) == VmState.STOPPED &&
+                beginStart(vm.id)
+            ) {
+                toast("正在自动启动 ${vm.name}…")
             }
         }
     }

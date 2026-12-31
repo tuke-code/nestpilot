@@ -16,7 +16,7 @@ class PilotSetupGateTest {
     }
 
     @Test
-    fun setupGateRequiresCompletedChecksRunningPhoneAndModel() {
+    fun setupGateRequiresCompletedChecksCreatedPhoneAndModel() {
         assertEquals(PilotSetupGate.CHECKING, pilotSetupGate(false, false, false, false))
         assertEquals(PilotSetupGate.CHECKING, pilotSetupGate(false, true, true, true))
         assertEquals(PilotSetupGate.CHECKS, pilotSetupGate(true, false, false, false))

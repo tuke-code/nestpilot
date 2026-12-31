@@ -426,7 +426,7 @@ fun PilotSetupScreen(
         else -> "还没有可用的模型"
     }
     val checksComplete = pilotChecksComplete(checksLoaded, checks)
-    val gate = pilotSetupGate(checksLoaded, checksComplete, vmRunning, modelReady)
+    val gate = pilotSetupGate(checksLoaded, checksComplete, vmCount > 0, modelReady)
     val ready = gate == PilotSetupGate.READY
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -495,10 +495,10 @@ fun PilotSetupScreen(
                 },
                 description = when {
                     vmRunning -> "${vmName ?: "虚拟手机"} 正在运行。现在可以在对话里选择它，或者直接点「交给 AI」。"
-                    vmCount > 0 -> "已创建 ${vmName ?: "一台虚拟手机"}，当前${vmStatus ?: "已停止"}。启动它之后才能执行任务。"
-                    else -> "还没有虚拟手机。先到 ROM 管理里导入或下载一个 Nestbox ROM，然后创建并启动一台。"
+                    vmCount > 0 -> "已创建 ${vmName ?: "一台虚拟手机"}，当前${vmStatus ?: "已停止"}。进入对话时会自动启动，无需先手动点启动。"
+                    else -> "还没有虚拟手机。先到 ROM 管理里导入或下载一个 Nestbox ROM，然后创建一台；进入对话时会自动启动。"
                 },
-                actionLabel = if (vmRunning) "管理虚拟手机" else if (vmCount > 0) "去启动虚拟手机" else "准备虚拟手机",
+                actionLabel = if (vmCount > 0) "管理虚拟手机" else "准备虚拟手机",
                 onAction = onOpenPhones,
                 secondaryLabel = if (vmCount == 0) "管理 ROM" else null,
                 onSecondary = onOpenRoms,
@@ -559,7 +559,7 @@ fun PilotSetupScreen(
                     when (gate) {
                         PilotSetupGate.CHECKING -> "正在检查设备兼容性，检查完成后才能继续。"
                         PilotSetupGate.CHECKS -> "先进入手机检查，把全部项目处理为正常后才能继续。"
-                        PilotSetupGate.VIRTUAL_PHONE -> "先启动一台虚拟手机，按钮就可以点了。"
+                        PilotSetupGate.VIRTUAL_PHONE -> "先创建一台虚拟手机，按钮就可以点了。"
                         PilotSetupGate.MODEL -> "配置一个模型后继续。"
                         PilotSetupGate.READY -> ""
                     },

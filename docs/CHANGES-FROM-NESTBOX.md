@@ -115,7 +115,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/CloudApiTest.kt` | Tests for provider presets/URL builders, model-list discovery/fallback and parsing, all four protocol request bodies, image parts, response parsing, key redaction, and one-shot mock-HTTP connection/chat calls. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudEndpointCodecTest.kt` | Tests for encrypted endpoint JSON round-trip, skipping undecryptable records, and HTTPS/HTTP validity rules. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalInferenceSettingsTest.kt` | Tests for local inference defaults and clamping of sampler, context and thinking ranges. |
-| `app/src/test/java/org/nestbox/app/pilot/PilotSetupGateTest.kt` | Tests for onboarding/setup/chat start routing and the ordered readiness gate (checks, running virtual phone, model). |
+| `app/src/test/java/org/nestbox/app/pilot/PilotSetupGateTest.kt` | Tests for onboarding/setup/chat start routing and the ordered readiness gate (checks, created virtual phone, model). |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
 | `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
 | `licenses/Apache-2.0.txt` | Apache-2.0 licence text for the bundled LiteRT-LM runtime and public Gemma 4/Qwen2.5 models. |
@@ -131,8 +131,17 @@ mandatory:
 
 - It no longer has **稍后再说**. The **进入对话** button is disabled until
   (in order) all five device checks are loaded and PASS, a virtual phone is
-  running, and a default local or cloud model is configured. WARN and UNKNOWN
+  created, and a default local or cloud model is configured. WARN and UNKNOWN
   states also block setup, and the blocker is shown under the button.
+- A created but stopped virtual phone counts as ready. The stack route to chat
+  no longer requires the phone to be running: when chat becomes visible,
+  NestPilot waits for the slot services through `VmClient.withService` and
+  starts the selected target, then shows a toast. It does not open the phone's
+  display. The same automatic start happens when the app opens
+  directly into chat (after setup was completed) or returns to chat with the
+  target stopped. Manually stopping the phone while staying in chat is not
+  immediately overridden, because the effect runs when chat becomes visible
+  or the target changes, not on every slot status update.
 - System back at the setup root closes the app instead of opening chat; on
   reopening, setup is still there. Returning from setup sub-pages or the
   **交给 AI** action on the phones page routes back to setup until it is
@@ -249,8 +258,10 @@ mandatory:
 - The model picker sheet lists installed local models and configured cloud
   endpoints. Choosing one updates the persisted default model; cloud items are
   disabled while “只用本地模型” is on. The target-VM chip and “自己操作” remain
-  available, but sending a chat message no longer starts a virtual phone or
-  opens the seeded task preview.
+  available. Opening chat automatically starts the selected prepared virtual
+  phone in the background if it is stopped; sending a chat message still only
+  calls the selected model and does not open the seeded task preview or
+  execute phone actions.
 - **+** opens 拍照 / 相册 / 文件. Images from the camera or picker are decoded
   with EXIF orientation, reduced to at most 1280 px, JPEG-compressed and kept
   in private `files/chat_attachments`; text files up to 256 KiB are read as
