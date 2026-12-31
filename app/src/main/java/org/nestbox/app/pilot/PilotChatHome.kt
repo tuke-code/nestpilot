@@ -337,7 +337,10 @@ fun PilotChatHomeScreen(
                 ) {
                     state.chatMessages.forEachIndexed { index, message ->
                         if (message.role == ChatRole.ASSISTANT && message.pending && state.phoneTask != null) {
-                            AgentTaskInlineCard(state.phoneTask!!)
+                            AgentTaskInlineCard(
+                                task = state.phoneTask!!,
+                                onCancel = { state.cancelChatTask() },
+                            )
                         } else {
                             ChatMessageItem(message)
                         }

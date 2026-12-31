@@ -96,6 +96,15 @@ without tools and appends a note that no virtual phone was operated. Provider
 streaming and model-capability preflight are not implemented; support must come
 from the selected model and relay.
 
+Both agent loops await a shared `PhoneTaskPauseGate` before each model round and
+before each tool call. The chat's **自己操作** action pauses the gate while the
+full display is open, and returning to the chat resumes it. When a task with a
+reported plan is cancelled or fails, `PilotData` keeps a `PhoneTaskResume`
+checkpoint. Sending **继续** (or `continue` / `resume`) in the same conversation
+with the same target passes that checkpoint to `CloudAgent` as `resumeTask`;
+the task card is initialised at the saved step and the resume instructions are
+appended to the system message. The checkpoint is local and in memory only.
+
 Tool results are sent to the selected cloud service. They include text read
 from the virtual phone's screen (`read_screen` elements), app names, errors and
 the other JSON results returned by the nine phone-action tools. The
@@ -243,7 +252,9 @@ On 2026-12-30 the following were checked:
   A third check passed a fake `VirtualMachinePower` and sent `vm_power` stop; it
   verified the `state:"stopped"` tool result, task-card action, eleven tool
   definitions and 10 output tokens over two rounds without changing the real
-  guest.
+  guest. A fourth started `CloudAgent` with a paused `PhoneTaskPauseGate` and
+  confirmed no HTTP request was sent; after resuming the gate it completed with
+  the scripted final text.
 - A real relay configured by the user was exercised from the chat UI. A
   prompted task, “Use set_task_plan first with 3 steps, then open Settings and
   open Wi-Fi settings.”, showed the inline task card with “分身正在操作” and
@@ -260,3 +271,10 @@ On 2026-12-30 the following were checked:
   关机, the inline task card showed “第 2 / 3 步 · 正在关闭虚拟手机”, and the
   final reply reported running in 19.3 seconds; the host's running notification
   returned and no crash occurred.
+- The same relay was used for pause/resume checks. A five-step task reached
+  “第 2 / 5 步” after 7.5 s; tapping the card's **取消** produced a “任务已取消。
+  发送‘继续’可以从第 2 步接着执行。” message, and sending `continue` restored
+  the card at “第 2 / 5 步” after 3.2 s and finished it in 17.5 s. In another
+  run, tapping **自己操作** during the task opened the full display and no new
+  cloud-agent calls were logged during a 6-second pause; returning to the chat
+  resumed the agent and it completed after 36.7 s. No crash occurred.

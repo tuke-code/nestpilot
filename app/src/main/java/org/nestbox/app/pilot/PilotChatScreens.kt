@@ -284,9 +284,10 @@ internal fun VmContextRow(
 }
 
 @Composable
-private fun VmPowerPill(
+internal fun VmPowerPill(
     state: Int,
     onClick: () -> Unit,
+    showIcon: Boolean = true,
 ) {
     val busy = state == VmState.STARTING || state == VmState.STOPPING
     val running = state == VmState.RUNNING
@@ -310,16 +311,18 @@ private fun VmPowerPill(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (busy) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(11.dp),
-                color = foreground,
-                strokeWidth = 1.5.dp,
-            )
-        } else {
-            PIcon(if (running) PilotIcons.Power else PilotIcons.Play, 12.dp, foreground)
+        if (showIcon) {
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(11.dp),
+                    color = foreground,
+                    strokeWidth = 1.5.dp,
+                )
+            } else {
+                PIcon(if (running) PilotIcons.Power else PilotIcons.Play, 12.dp, foreground)
+            }
+            Spacer(Modifier.width(4.dp))
         }
-        Spacer(Modifier.width(4.dp))
         Text(
             when (state) {
                 VmState.STARTING -> "启动中"

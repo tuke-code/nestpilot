@@ -76,6 +76,11 @@ internal class PhoneTaskReporter(
         onState(null)
     }
 
+    /** The current card state without changing it; used when a reply ends. */
+    @Synchronized
+    fun snapshot(): PhoneTaskUiState? =
+        if (visible) PhoneTaskUiState(plan, currentStep, action, completedActions) else null
+
     private fun emit() {
         if (!visible) return
         onState(PhoneTaskUiState(plan, currentStep, action, completedActions))

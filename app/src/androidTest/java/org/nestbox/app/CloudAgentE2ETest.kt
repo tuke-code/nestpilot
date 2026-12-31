@@ -7,6 +7,9 @@ package org.nestbox.app
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -26,6 +29,7 @@ import org.nestbox.app.pilot.CloudEndpoint
 import org.nestbox.app.pilot.CloudProvider
 import org.nestbox.app.pilot.EndpointStatus
 import org.nestbox.app.pilot.PhoneTaskReporter
+import org.nestbox.app.pilot.PhoneTaskPauseGate
 import org.nestbox.app.pilot.PhoneTaskUiState
 import org.nestbox.app.pilot.VirtualPhone
 import org.nestbox.app.pilot.VirtualMachinePower
@@ -307,6 +311,76 @@ class CloudAgentE2ETest {
             log.append("requests=2\n")
         } finally {
             taskReporter.finish()
+            runCatching { server.close() }
+            serverThread.join(3_000)
+        }
+    }
+
+    @Test(timeout = 90_000)
+    fun cloudAgentWaitsWhilePausedBeforeRequest() {
+        val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 45_000
+        val requestBodies = Collections.synchronizedList(mutableListOf<String>())
+        val serverErrors = Collections.synchronizedList(mutableListOf<String>())
+        val response = """
+            {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"继续完成。"}}],"usage":{"completion_tokens":4}}
+        """.trimIndent()
+        val serverThread = thread(name = "mock-openai-paused", isDaemon = true) {
+            try {
+                server.accept().use { socket ->
+                    requestBodies += readRequestBody(socket)
+                    val payload = response.toByteArray(Charsets.UTF_8)
+                    val out = socket.getOutputStream()
+                    out.write(
+                        ("HTTP/1.1 200 OK\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${payload.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8),
+                    )
+                    out.write(payload)
+                    out.flush()
+                }
+            } catch (t: Throwable) {
+                serverErrors += t.toString()
+            }
+        }
+        val endpoint = CloudEndpoint(
+            id = "mock-gpt-pause",
+            provider = CloudProvider.CUSTOM_OPENAI,
+            name = "Mock GPT",
+            baseUrl = "http://127.0.0.1:${server.localPort}/v1",
+            apiKey = "test-key",
+            modelId = "mock-gpt",
+            status = EndpointStatus.CONNECTED,
+        )
+        val gate = PhoneTaskPauseGate()
+        gate.pause()
+        try {
+            val reply = runBlocking {
+                val pending = async(Dispatchers.IO) {
+                    CloudAgent.complete(
+                        context = app,
+                        endpoint = endpoint,
+                        history = listOf(
+                            ChatMessage(id = 1, role = ChatRole.USER, text = "继续"),
+                        ),
+                        phoneTarget = containerId,
+                        pauseGate = gate,
+                        onProgress = { progress += it },
+                    )
+                }
+                delay(600)
+                assertEquals("paused agent made an HTTP request", 0, requestBodies.size)
+                gate.resume()
+                pending.await()
+            }
+            assertEquals("继续完成。", reply.text)
+            assertEquals(4, reply.outputTokens)
+            assertEquals(1, requestBodies.size)
+            assertTrue("mock server error: $serverErrors", serverErrors.isEmpty())
+            log.append("paused_before_request=true\nrequests=1\n")
+        } finally {
+            gate.resume()
             runCatching { server.close() }
             serverThread.join(3_000)
         }

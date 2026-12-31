@@ -38,6 +38,8 @@ internal object CloudAgent {
         taskProgress: PhoneTaskReporter? = null,
         onProgress: (String) -> Unit = {},
         vmPower: VirtualMachinePower? = null,
+        pauseGate: PhoneTaskPauseGate? = null,
+        resumeTask: PhoneTaskResume? = null,
     ): CloudChatResult = withContext(Dispatchers.IO) {
         if (!endpoint.isValid()) throw CloudApiException("云端模型配置不完整，请重新配置。")
         val prepared = CloudApi.prepareHistory(history)
@@ -52,13 +54,16 @@ internal object CloudAgent {
         val virtualMachinePower = vmPower ?: AndroidVirtualMachinePower(context, phoneTarget)
         val executor = AgentToolExecutor(phone, virtualMachinePower, taskProgress, onProgress)
         val loopHints = CloudAgentLoopHints()
+        val systemInstruction =
+            PHONE_AGENT_SYSTEM_INSTRUCTION + resumeTask?.instructionSuffix().orEmpty()
         var totalTokens: Int? = 0
         var round = 0
 
         while (true) {
             currentCoroutineContext().ensureActive()
+            pauseGate?.awaitResumed()
             round++
-            val body = CloudToolProtocol.buildBody(endpoint, turns, PHONE_AGENT_SYSTEM_INSTRUCTION)
+            val body = CloudToolProtocol.buildBody(endpoint, turns, systemInstruction)
             val responseJson = try {
                 CloudApi.executeAgentRequest(endpoint, CloudToolProtocol.url(endpoint), body)
             } catch (e: CloudApiException) {
@@ -87,6 +92,7 @@ internal object CloudAgent {
             val results = ArrayList<CloudToolResult>()
             for (call in assistant.toolCalls) {
                 currentCoroutineContext().ensureActive()
+                pauseGate?.awaitResumed()
                 var resultJson = executor.execute(call.name, call.arguments)
                 loopHints.hint(call.name, call.arguments)?.let { hint ->
                     resultJson = appendLoopHint(resultJson, hint)

@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -83,5 +85,26 @@ class PilotAgentTaskHudTest {
         rule.onNodeWithText("正在操作虚拟手机").assertExists()
         rule.onNodeWithText("已完成 2 个动作").assertExists()
         rule.onNodeWithText("正在读取虚拟手机界面").assertExists()
+    }
+
+    @Test
+    fun cancelButtonReportsClick() {
+        var clicks = 0
+        rule.setContent {
+            PilotTheme {
+                AgentTaskInlineCard(
+                    task = PhoneTaskUiState(
+                        plan = listOf("打开设置", "找到 Wi-Fi"),
+                        currentStep = 2,
+                        action = "正在点击屏幕",
+                        completedActions = 1,
+                    ),
+                    onCancel = { clicks++ },
+                    modifier = Modifier.width(320.dp),
+                )
+            }
+        }
+        rule.onNodeWithText("取消").assertExists().performClick()
+        assertEquals(1, clicks)
     }
 }

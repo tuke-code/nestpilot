@@ -12,6 +12,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +66,7 @@ internal fun agentHudHorizontalBrush(): Brush = Brush.horizontalGradient(AgentHu
 @Composable
 internal fun AgentTaskInlineCard(
     task: PhoneTaskUiState,
+    onCancel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val total = task.plan.size
@@ -127,6 +129,22 @@ internal fun AgentTaskInlineCard(
                 color = PilotColors.Primary,
                 maxLines = 1,
             )
+            if (onCancel != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "取消",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFFF1F4F2))
+                        .clickable(onClick = onCancel)
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PilotColors.InkSoft,
+                    maxLines = 1,
+                )
+            }
         }
         Spacer(Modifier.height(9.dp))
         if (total > 0) {

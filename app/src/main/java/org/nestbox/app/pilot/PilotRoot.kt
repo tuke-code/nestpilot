@@ -148,6 +148,7 @@ fun PilotRoot() {
     var reloadKey by remember { mutableStateOf(0) }
     var targetVmId by remember { mutableStateOf<String?>(null) }
     var pendingOpenVmId by remember { mutableStateOf<String?>(null) }
+    var userTakeoverActive by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -155,6 +156,21 @@ fun PilotRoot() {
             if (event == Lifecycle.Event.ON_RESUME) {
                 checksRefresh += 1
                 notificationsAllowed = hasNotificationPermission(context)
+                if (userTakeoverActive) {
+                    userTakeoverActive = false
+                    val target = state.currentChatPhoneTarget
+                    val vmStopped = state.chatSending && target != null &&
+                        VmClient.statusOf(target).state != VmState.RUNNING
+                    if (vmStopped) state.cancelChatTask()
+                    state.resumePhoneTaskAfterTakeover()
+                    if (!vmStopped && state.chatSending) {
+                        Toast.makeText(
+                            context,
+                            "已返回对话，AI 继续执行任务",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
             } else if (event == Lifecycle.Event.ON_STOP) {
                 state.phoneActionGate.cancelAll()
             }
@@ -280,18 +296,64 @@ fun PilotRoot() {
     }
 
     /** Opens the virtual phone; starts it first when it is stopped. */
-    fun openDisplayOrStart(id: String) {
-        when (vmStateOf(slots, id)) {
-            VmState.RUNNING -> context.startActivity(DisplayActivity.intent(context, id))
+    fun openDisplayOrStart(id: String): Boolean {
+        return when (vmStateOf(slots, id)) {
+            VmState.RUNNING -> {
+                context.startActivity(DisplayActivity.intent(context, id))
+                true
+            }
             VmState.STARTING -> {
                 pendingOpenVmId = id
                 toast("虚拟手机正在启动，启动后会打开画面…")
+                true
             }
-            VmState.STOPPING -> toast("虚拟手机正在停止，请稍后再打开")
+            VmState.STOPPING -> {
+                toast("虚拟手机正在停止，请稍后再打开")
+                false
+            }
             else -> if (beginStart(id)) {
                 pendingOpenVmId = id
                 toast("正在启动虚拟手机，启动后会自动打开画面…")
+                true
+            } else {
+                false
             }
+        }
+    }
+
+    /** Starts or stops a virtual phone; stopping the task's target also cancels the task. */
+    fun toggleVmPower(id: String) {
+        when (vmStateOf(slots, id)) {
+            VmState.RUNNING -> {
+                val cancelled = state.cancelChatTaskIfTarget(id)
+                VmClient.stop(id)
+                toast(if (cancelled) "任务已取消，可发送“继续”恢复执行" else "正在关闭虚拟手机…")
+            }
+            VmState.STOPPED -> if (beginStart(id)) {
+                toast("正在启动虚拟手机…")
+            }
+            VmState.STARTING -> toast("虚拟手机正在启动，请稍候")
+            VmState.STOPPING -> toast("虚拟手机正在停止，请稍候")
+        }
+    }
+
+    fun openDisplayForTakeover(id: String) {
+        val paused = state.chatSending && !userTakeoverActive
+        if (paused) {
+            state.pausePhoneTaskForTakeover()
+            userTakeoverActive = true
+            toast("AI 正在暂停，操作完成后返回即可继续")
+        }
+        if (!openDisplayOrStart(id) && paused) {
+            state.resumePhoneTaskAfterTakeover()
+            userTakeoverActive = false
+            toast("无法打开虚拟手机画面，AI 继续执行")
+        }
+    }
+
+    fun cancelTaskForVmStop(id: String) {
+        if (state.cancelChatTaskIfTarget(id)) {
+            toast("任务已取消，可发送“继续”恢复执行")
         }
     }
 
@@ -437,17 +499,7 @@ fun PilotRoot() {
                             toast("还没有虚拟手机，请先创建一台")
                             backStack = backStack + PilotScreen.Phones
                         } else {
-                            when (vmStateOf(slots, vm.id)) {
-                                VmState.RUNNING -> {
-                                    VmClient.stop(vm.id)
-                                    toast("正在关闭虚拟手机…")
-                                }
-                                VmState.STOPPED -> if (beginStart(vm.id)) {
-                                    toast("正在启动虚拟手机…")
-                                }
-                                VmState.STARTING -> toast("虚拟手机正在启动，请稍候")
-                                VmState.STOPPING -> toast("虚拟手机正在停止，请稍候")
-                            }
+                            toggleVmPower(vm.id)
                         }
                     },
                     onSelfOperate = {
@@ -456,7 +508,7 @@ fun PilotRoot() {
                             toast("还没有虚拟手机，请先创建一台")
                             backStack = backStack + PilotScreen.Phones
                         } else {
-                            openDisplayOrStart(vm.id)
+                            openDisplayForTakeover(vm.id)
                         }
                     },
                     onOpenModelSettings = { backStack = backStack + PilotScreen.ModelsLocal },
@@ -525,7 +577,10 @@ fun PilotRoot() {
                     onBack = { backStack = backStack.dropLast(1) },
                     onOpenRoms = { backStack = backStack + PilotScreen.Roms },
                     onStart = { id -> beginStart(id) },
-                    onStop = { id -> VmClient.stop(id) },
+                    onStop = { id ->
+                        cancelTaskForVmStop(id)
+                        VmClient.stop(id)
+                    },
                     onOpenDisplay = { id -> context.startActivity(DisplayActivity.intent(context, id)) },
                     onCreate = { romId, name ->
                         if (VmClient.createContainer(romId, name, Library.Screen.DEFAULT)) {
@@ -592,6 +647,7 @@ fun PilotRoot() {
                         toast("已选择 ${chosen.name} · $stateText")
                     }
                 },
+                onTogglePower = { id -> toggleVmPower(id) },
                 onManage = {
                     vmPickerOpen = false
                     backStack = backStack + PilotScreen.Phones
@@ -653,7 +709,7 @@ fun PilotRoot() {
                 Text("原型说明", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5C7367))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件；API Key 加密保存在本机。支持工具调用的本地或云端模型可以真实打开或关闭应用、点击/长按、滑动、输入、调节音量和媒体控制，并直接进入常用系统设置栏目；对话页可直接开机或关机整台虚拟手机，模型也能实际启动或停止它（不是锁屏）；手机操作时左上角小窗会亮起彩色边框提示操作中，对话里会显示带任务计划与步骤进度的任务卡；购买、下单、付款、转账等动作会先弹出确认。云端服务或中转需要支持函数调用，不支持时会退回普通对话并说明未操作手机；通用危险操作确认、视觉读取和停止回复仍在后续。",
+                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件；API Key 加密保存在本机。支持工具调用的本地或云端模型可以真实打开或关闭应用、点击/长按、滑动、输入、调节音量和媒体控制，并直接进入常用系统设置栏目；对话页可直接开机或关机整台虚拟手机，模型也能实际启动或停止它（不是锁屏）；手机操作时左上角小窗会亮起彩色边框提示操作中，对话里会显示带任务计划与步骤进度的任务卡，卡片上可取消任务；点击「自己操作」时 AI 会先暂停、返回后继续，取消任务或关闭虚拟手机后发送「继续」可从已完成的步骤接着执行；购买、下单、付款、转账等动作会先弹出确认。云端服务或中转需要支持函数调用，不支持时会退回普通对话并说明未操作手机；通用危险操作确认和视觉读取仍在后续。",
                     fontSize = 10.5.sp,
                     lineHeight = 16.sp,
                     color = Color(0xFF7C9085),

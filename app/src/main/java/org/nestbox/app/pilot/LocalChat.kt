@@ -51,6 +51,8 @@ object LocalChat {
         phoneActionGate: PhoneActionGate? = null,
         taskProgress: PhoneTaskReporter? = null,
         vmPower: VirtualMachinePower? = null,
+        pauseGate: PhoneTaskPauseGate? = null,
+        resumeTask: PhoneTaskResume? = null,
     ): LocalChatReply {
         val file = File(File(context.filesDir, "models"), model.source.fileName)
         if (!file.isFile || file.length() != model.source.sizeBytes) {
@@ -63,7 +65,8 @@ object LocalChat {
             val supportsTools = capabilities?.supportsFunctionCalling == true
             val canOperatePhone = supportsTools && target != null
             val systemInstruction = when {
-                canOperatePhone -> PHONE_AGENT_SYSTEM_INSTRUCTION
+                canOperatePhone ->
+                    PHONE_AGENT_SYSTEM_INSTRUCTION + resumeTask?.instructionSuffix().orEmpty()
                 supportsTools -> SYSTEM_INSTRUCTION_NO_PHONE
                 else -> SYSTEM_INSTRUCTION_TEXT_ONLY
             }
@@ -112,6 +115,7 @@ object LocalChat {
                     ),
                 )
                 conversation = active
+                pauseGate?.awaitResumed()
                 var message = active.sendMessage(prompt)
                 if (canOperatePhone && phone != null) {
                     val gson = Gson()
@@ -120,10 +124,12 @@ object LocalChat {
                         val contents = ArrayList<Content>()
                         for (call in message.toolCalls) {
                             currentCoroutineContext().ensureActive()
+                            pauseGate?.awaitResumed()
                             val argsJson = gson.toJson(call.arguments)
                             val resultJson = executor.execute(call.name, argsJson)
                             contents += Content.ToolResponse(call.name, JsonParser.parseString(resultJson))
                         }
+                        pauseGate?.awaitResumed()
                         message = active.sendMessage(Message.tool(Contents.of(contents)))
                     }
                 }

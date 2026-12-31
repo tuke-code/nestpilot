@@ -117,6 +117,18 @@ class PilotAppState(context: Context) {
         private set
     var chatSending by mutableStateOf(false)
         private set
+    private val phoneTaskPauseGate = PhoneTaskPauseGate()
+    private var chatJob: Job? = null
+    private var cancelRequested = false
+    private var activeChatPhoneTarget: String? = null
+
+    /** The target of a reply currently being sent, even after the UI target changes. */
+    internal val currentChatPhoneTarget: String? get() = activeChatPhoneTarget
+
+    /** Unfinished phone plan, reusable only by the same conversation and target. */
+    internal var resumablePhoneTask: PhoneTaskResume? = null
+        private set
+
     /** Live progress/plan for the inline agent task card; null when no phone action is running. */
     internal var phoneTask by mutableStateOf<PhoneTaskUiState?>(null)
         private set
@@ -669,6 +681,30 @@ class PilotAppState(context: Context) {
     fun currentChatModelLabel(): String =
         defaultLocalModel()?.name ?: defaultCloudEndpoint()?.name ?: "选择模型"
 
+    /** Pauses agent loops before their next step while the user operates the phone. */
+    fun pausePhoneTaskForTakeover() {
+        phoneTaskPauseGate.pause()
+    }
+
+    /** Lets paused agent loops continue after the user returns to the chat. */
+    fun resumePhoneTaskAfterTakeover() {
+        phoneTaskPauseGate.resume()
+    }
+
+    /** Cancels the active reply; a reported phone plan becomes a resume checkpoint. */
+    fun cancelChatTask(): Boolean {
+        if (!chatSending) return false
+        cancelRequested = true
+        chatJob?.cancel()
+        return true
+    }
+
+    /** Cancels the active reply only when it is operating [containerId]. */
+    fun cancelChatTaskIfTarget(containerId: String): Boolean {
+        if (!chatSending || activeChatPhoneTarget != containerId) return false
+        return cancelChatTask()
+    }
+
     /**
      * Adds the user turn and a pending assistant bubble, then performs the
      * request off the main thread. Returns a user-facing error if the message
@@ -696,6 +732,14 @@ class PilotAppState(context: Context) {
                 return "当前本地模型只支持文本对话。请切换到云端视觉模型，或开始新对话。"
             }
         }
+        val resumeTask = selectPhoneTaskResume(
+            checkpoint = resumablePhoneTask,
+            message = content,
+            hasAttachments = attachments.isNotEmpty(),
+            conversationId = activeConversationId,
+            targetContainerId = phoneTarget,
+        )
+        resumablePhoneTask = null
         val userMessage = ChatMessage(
             id = nextChatMessageId++,
             role = ChatRole.USER,
@@ -712,7 +756,15 @@ class PilotAppState(context: Context) {
         )
         chatSending = true
         val history = chatMessages.filter { it.id != assistantId && !it.pending }.toList()
-        startReply(assistantId, history, local, cloud, responseModelLabel(local, cloud), phoneTarget)
+        startReply(
+            assistantId,
+            history,
+            local,
+            cloud,
+            responseModelLabel(local, cloud),
+            phoneTarget,
+            resumeTask,
+        )
         return null
     }
 
@@ -767,6 +819,15 @@ class PilotAppState(context: Context) {
                 return "当前本地模型只支持文本对话。请切换到云端视觉模型，或开始新对话。"
             }
         }
+        val lastUser = history.lastOrNull { it.role == ChatRole.USER }
+        val resumeTask = selectPhoneTaskResume(
+            checkpoint = resumablePhoneTask,
+            message = lastUser?.text.orEmpty(),
+            hasAttachments = lastUser?.attachments?.isNotEmpty() == true,
+            conversationId = activeConversationId,
+            targetContainerId = phoneTarget,
+        )
+        resumablePhoneTask = null
         deleteMessagesFrom(userIndex + 1)
         val newAssistantId = nextChatMessageId++
         chatMessages += ChatMessage(
@@ -776,7 +837,15 @@ class PilotAppState(context: Context) {
             pending = true,
         )
         chatSending = true
-        startReply(newAssistantId, history, local, cloud, responseModelLabel(local, cloud), phoneTarget)
+        startReply(
+            newAssistantId,
+            history,
+            local,
+            cloud,
+            responseModelLabel(local, cloud),
+            phoneTarget,
+            resumeTask,
+        )
         return null
     }
 
@@ -880,7 +949,9 @@ class PilotAppState(context: Context) {
         cloud: CloudEndpoint?,
         modelLabel: String,
         phoneTarget: String?,
+        resumeTask: PhoneTaskResume? = null,
     ) {
+        val conversationId = activeConversationId
         val mainHandler = Handler(Looper.getMainLooper())
         val onProgress: (String) -> Unit = { status ->
             mainHandler.post {
@@ -893,7 +964,11 @@ class PilotAppState(context: Context) {
         val taskReporter = PhoneTaskReporter { task ->
             mainHandler.post { phoneTask = task }
         }
-        chatScope.launch {
+        resumeTask?.let { taskReporter.updatePlan(it.plan, it.currentStep) }
+        activeChatPhoneTarget = phoneTarget
+        cancelRequested = false
+        var completedNormally = false
+        chatJob = chatScope.launch {
             val startedAt = SystemClock.elapsedRealtime()
             var outputTokens: Int? = null
             var backendLabel: String? = null
@@ -910,6 +985,8 @@ class PilotAppState(context: Context) {
                             onProgress = onProgress,
                             phoneActionGate = phoneActionGate,
                             taskProgress = taskReporter,
+                            pauseGate = phoneTaskPauseGate,
+                            resumeTask = resumeTask,
                         )
                         outputTokens = reply.outputTokens
                         backendLabel = reply.backend?.label
@@ -926,6 +1003,8 @@ class PilotAppState(context: Context) {
                                 phoneActionGate = phoneActionGate,
                                 taskProgress = taskReporter,
                                 onProgress = onProgress,
+                                pauseGate = phoneTaskPauseGate,
+                                resumeTask = resumeTask,
                             )
                         } else {
                             CloudApi.chatWithStats(cloud, history)
@@ -935,6 +1014,8 @@ class PilotAppState(context: Context) {
                     }
                     else -> throw CloudApiException("请先选择或配置一个模型。")
                 }
+                currentCoroutineContext().ensureActive()
+                completedNormally = true
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
                 updateChatMessage(assistantId) {
                     it.copy(
@@ -953,9 +1034,21 @@ class PilotAppState(context: Context) {
                 }
             } catch (ce: CancellationException) {
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
+                val interrupted = phoneTaskResumeAfterReply(
+                    conversationId = conversationId,
+                    containerId = phoneTarget,
+                    snapshot = taskReporter.snapshot(),
+                    completedNormally = false,
+                )
+                val text = when {
+                    cancelRequested && interrupted != null ->
+                        "任务已取消。发送“继续”可以从第 ${interrupted.resumableStep} 步接着执行。"
+                    cancelRequested -> "任务已取消。"
+                    else -> "已停止生成。"
+                }
                 updateChatMessage(assistantId) {
                     it.copy(
-                        text = "已停止生成。",
+                        text = text,
                         pending = false,
                         progress = null,
                         error = true,
@@ -975,7 +1068,17 @@ class PilotAppState(context: Context) {
                     )
                 }
             } finally {
+                resumablePhoneTask = phoneTaskResumeAfterReply(
+                    conversationId = conversationId,
+                    containerId = phoneTarget,
+                    snapshot = taskReporter.snapshot(),
+                    completedNormally = completedNormally,
+                )
                 taskReporter.finish()
+                phoneTaskPauseGate.resume()
+                activeChatPhoneTarget = null
+                cancelRequested = false
+                chatJob = null
                 chatSending = false
                 syncActiveConversation()
             }

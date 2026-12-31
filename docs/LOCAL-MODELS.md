@@ -164,6 +164,9 @@ the installed models' 4096-token context is the practical limit. `VirtualPhone.k
 through the app's root guest shell inside the selected virtual phone.
 `vm_power` does not use the guest shell: it starts or stops the whole virtual
 phone through `AndroidVirtualMachinePower`/`VmClient`.
+`LocalChat` also awaits the shared `PhoneTaskPauseGate` between model and tool
+steps, and accepts a `PhoneTaskResume` checkpoint so the same **继续** resume
+suffix is added to its system instruction when a plan is resumed.
 `open_app` resolves built-in aliases, package names, or Chinese/English labels
 read from installed third-party APKs, resolves the launcher component and
 verifies the foreground package. `close_app` force-stops the current or named
@@ -292,9 +295,12 @@ Additional check on the Samsung SM-F926N test device on 2026-12-31:
 - After switching `LocalChat` to the manual tool loop (no automatic 25-round
   cap), Qwen2.5 1.5B and Gemma 4 E4B each selected and ran `open_settings` and
   opened Settings on the Android 13 guest. Gemma's run took about 35 seconds
-  including model load. The inline task card passed three Compose tests. The
+  including model load. The inline task card's four Compose tests pass. The
   plan tool is optional: these simple one-step runs did not need it, and the
   card falls back to action counts when no plan is reported.
 - `vm_power` is supplied to tool-capable local models through the same
   `AgentToolExecutor` and `AndroidVirtualMachinePower` path; a live local-model
   power run was not repeated (the real stop/start run used the cloud relay).
+- The pause/cancel/resume checks were run with the cloud relay. The local loop
+  shares `PhoneTaskPauseGate`, `PhoneTaskResume` and the resume instruction
+  suffix, but Qwen/Gemma were not re-run for these new flows.

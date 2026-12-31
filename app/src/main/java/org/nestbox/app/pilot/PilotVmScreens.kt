@@ -1201,6 +1201,7 @@ fun PilotVmPickerSheet(
     statuses: List<VmStateMachine.Status>,
     selectedId: String?,
     onSelect: (String) -> Unit,
+    onTogglePower: (String) -> Unit,
     onManage: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1331,6 +1332,12 @@ fun PilotVmPickerSheet(
                             }
                             Spacer(Modifier.width(7.dp))
                             VmStatusPill(state)
+                            Spacer(Modifier.width(5.dp))
+                            VmPowerPill(
+                                state = state,
+                                onClick = { onTogglePower(container.id) },
+                                showIcon = false,
+                            )
                             Spacer(Modifier.width(7.dp))
                             Box(
                                 modifier = Modifier
@@ -1347,7 +1354,7 @@ fun PilotVmPickerSheet(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "进入对话时，选中的虚拟手机若未启动会自动启动；在对话页也可以直接开机或关机。",
+                    "进入对话时，选中的虚拟手机若未启动会自动启动；这里和对话页都可以直接开机或关机。",
                     fontSize = 10.sp,
                     lineHeight = 15.sp,
                     color = Color(0xFF84968C),
