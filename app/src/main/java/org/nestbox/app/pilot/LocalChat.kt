@@ -30,14 +30,20 @@ object LocalChat {
     private const val MAX_OUTPUT_TOKENS = 512
     private const val MAX_ATTACHMENT_CHARS = 12_000
     private const val MAX_TRANSCRIPT_CHARS = 48_000
-    private const val SYSTEM_INSTRUCTION =
-        "你是 NestPilot 的本地助手。请直接、简洁地回答最后一条用户消息，使用用户使用的语言；不要复述对话记录，也不要声称能操作你无法操作的设备。"
+    private const val SYSTEM_INSTRUCTION_TEXT_ONLY =
+        "你是 NestPilot 的本地助手。当前本地模型不支持工具调用，不能操作虚拟手机。若用户要求打开应用、点击、输入或修改手机，直接说明当前模型不支持工具调用，并建议在模型选择中改用支持工具调用的本地模型（例如 Gemma 4 或 Qwen2.5）；不要只列出手动步骤，也不要声称已经操作。其他问题照常直接、简洁地回答。使用用户的语言；不要输出思考过程或思考标签。"
+    private const val SYSTEM_INSTRUCTION_NO_PHONE =
+        "你是 NestPilot 的本地助手。当前没有可操作的目标虚拟手机。若用户要求操作手机，请说明需要先在对话页选择并启动虚拟手机；不要只列出手动步骤，也不要声称已经操作。其他问题照常直接、简洁地回答。使用用户的语言；不要输出思考过程或思考标签。"
+    private const val SYSTEM_INSTRUCTION_TOOLS =
+        "你是 NestPilot 的本地助手，可以通过工具操作已连接的虚拟手机。用户要求打开应用、点击、输入、滑动或查看手机界面时，必须调用工具实际执行；不要只给手动步骤，也不要在工具失败时声称完成。只有工具返回成功后才能说操作成功。手机操作之外的问题正常回答。使用用户的语言，回答简洁；不要输出思考过程或思考标签。"
 
     suspend fun complete(
         context: Context,
         model: LocalModel,
         history: List<ChatMessage>,
         settings: LocalInferenceSettings = LocalInferenceSettings(),
+        phoneTarget: String? = null,
+        onProgress: (String) -> Unit = {},
     ): LocalChatReply {
         val file = File(File(context.filesDir, "models"), model.source.fileName)
         if (!file.isFile || file.length() != model.source.sizeBytes) {
@@ -46,6 +52,19 @@ object LocalChat {
         val prompt = buildPrompt(history)
         return withContext(Dispatchers.IO) {
             val capabilities = LocalRuntime.inspect(file)
+            val target = phoneTarget?.takeIf { it.isNotBlank() }
+            val supportsTools = capabilities?.supportsFunctionCalling == true
+            val canOperatePhone = supportsTools && target != null
+            val systemInstruction = when {
+                canOperatePhone -> SYSTEM_INSTRUCTION_TOOLS
+                supportsTools -> SYSTEM_INSTRUCTION_NO_PHONE
+                else -> SYSTEM_INSTRUCTION_TEXT_ONLY
+            }
+            val toolProviders = if (supportsTools && target != null) {
+                PhoneTools.providers(VirtualPhone(context, target), onProgress)
+            } else {
+                emptyList()
+            }
             val opened = try {
                 LocalRuntime.openEngine(
                     file = file,
@@ -65,10 +84,11 @@ object LocalChat {
             try {
                 val active = engine.createConversation(
                     LocalRuntime.conversationConfig(
-                        systemInstruction = SYSTEM_INSTRUCTION,
+                        systemInstruction = systemInstruction,
                         baseMaxOutputTokens = MAX_OUTPUT_TOKENS,
                         settings = settings,
                         capabilities = capabilities,
+                        tools = toolProviders,
                     ),
                 )
                 conversation = active

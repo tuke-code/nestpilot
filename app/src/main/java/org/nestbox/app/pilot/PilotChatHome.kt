@@ -72,7 +72,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,6 +83,7 @@ import java.util.Locale
 fun PilotChatHomeScreen(
     state: PilotAppState,
     targetVmLabel: String?,
+    targetVmId: String?,
     onOpenMenu: () -> Unit,
     onChooseVm: () -> Unit,
     onSelfOperate: () -> Unit,
@@ -185,7 +189,7 @@ fun PilotChatHomeScreen(
             showModelSheet = true
             return
         }
-        val error = state.sendChatMessage(draft, draftAttachments.toList())
+        val error = state.sendChatMessage(draft, draftAttachments.toList(), targetVmId)
         if (error != null) {
             toast(error)
         } else {
@@ -338,7 +342,7 @@ fun PilotChatHomeScreen(
                                     null
                                 },
                                 onRegenerate = {
-                                    val error = state.regenerateAssistantMessage(message.id)
+                                    val error = state.regenerateAssistantMessage(message.id, targetVmId)
                                     if (error != null) toast(error)
                                 },
                                 onDelete = {
@@ -601,7 +605,7 @@ private fun ChatMessageItem(message: ChatMessage) {
                     strokeWidth = 2.dp,
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("正在思考…", fontSize = 13.sp, color = PilotColors.Muted)
+                Text(message.progress ?: "正在思考…", fontSize = 13.sp, color = PilotColors.Muted)
             }
         } else {
             Text(
@@ -1136,6 +1140,16 @@ private fun ModelPickerSheet(
     onOpenSettings: () -> Unit,
 ) {
     val context = LocalContext.current
+    val installedIds = state.installedModels.map { it.id }
+    var toolSupport by remember(installedIds) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    LaunchedEffect(installedIds) {
+        toolSupport = withContext(Dispatchers.IO) {
+            state.installedModels.associate { model ->
+                val file = File(context.filesDir, "models/${model.source.fileName}")
+                model.id to (LocalRuntime.inspect(file)?.supportsFunctionCalling == true)
+            }
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1155,7 +1169,11 @@ private fun ModelPickerSheet(
             state.installedModels.forEach { model ->
                 ModelOptionRow(
                     title = model.name,
-                    subtitle = "${model.licenseId} · ${formatModelSize(model.sizeBytes)} · 本地离线",
+                    subtitle = "${model.licenseId} · ${formatModelSize(model.sizeBytes)} · 本地离线" + when (toolSupport[model.id]) {
+                        true -> " · 支持操作手机"
+                        false -> " · 不支持工具调用"
+                        null -> ""
+                    },
                     icon = PilotIcons.Phone,
                     badge = "本地",
                     selected = state.isDefault(model.id),

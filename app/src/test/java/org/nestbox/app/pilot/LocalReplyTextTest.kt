@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 tuke-code and NestPilot contributors
+//
+// NestPilot is based on Nestbox by BrainCluster and contributors.
 package org.nestbox.app.pilot
 
 import org.junit.Assert.assertEquals

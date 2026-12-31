@@ -12,6 +12,8 @@ package org.nestbox.app.pilot
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.os.StatFs
 import androidx.compose.runtime.Stable
@@ -668,7 +670,11 @@ class PilotAppState(context: Context) {
      * cannot be started; returns null when it was accepted. Keeping the draft
      * and attachments on the caller side lets the UI preserve them on failure.
      */
-    fun sendChatMessage(text: String, attachments: List<ChatAttachment>): String? {
+    fun sendChatMessage(
+        text: String,
+        attachments: List<ChatAttachment>,
+        phoneTarget: String? = null,
+    ): String? {
         if (chatSending) return "上一条消息还在回复中，请稍候。"
         val local = defaultLocalModel()
         val cloud = defaultCloudEndpoint()
@@ -701,7 +707,7 @@ class PilotAppState(context: Context) {
         )
         chatSending = true
         val history = chatMessages.filter { it.id != assistantId && !it.pending }.toList()
-        startReply(assistantId, history, local, cloud, responseModelLabel(local, cloud))
+        startReply(assistantId, history, local, cloud, responseModelLabel(local, cloud), phoneTarget)
         return null
     }
 
@@ -732,7 +738,7 @@ class PilotAppState(context: Context) {
      * Re-asks the model from the user turn that produced [assistantId]. Any
      * messages after that turn are discarded (a branch from this point).
      */
-    fun regenerateAssistantMessage(assistantId: Long): String? {
+    fun regenerateAssistantMessage(assistantId: Long, phoneTarget: String? = null): String? {
         if (chatSending) return "正在回复中，请稍候。"
         val local = defaultLocalModel()
         val cloud = defaultCloudEndpoint()
@@ -765,7 +771,7 @@ class PilotAppState(context: Context) {
             pending = true,
         )
         chatSending = true
-        startReply(newAssistantId, history, local, cloud, responseModelLabel(local, cloud))
+        startReply(newAssistantId, history, local, cloud, responseModelLabel(local, cloud), phoneTarget)
         return null
     }
 
@@ -868,7 +874,16 @@ class PilotAppState(context: Context) {
         local: LocalModel?,
         cloud: CloudEndpoint?,
         modelLabel: String,
+        phoneTarget: String?,
     ) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        val onProgress: (String) -> Unit = { status ->
+            mainHandler.post {
+                updateChatMessage(assistantId) { message ->
+                    if (message.pending) message.copy(progress = compactLabel(status)) else message
+                }
+            }
+        }
         chatScope.launch {
             val startedAt = SystemClock.elapsedRealtime()
             var outputTokens: Int? = null
@@ -877,7 +892,14 @@ class PilotAppState(context: Context) {
             try {
                 val replyText = when {
                     local != null -> {
-                        val reply = LocalChat.complete(appContext, local, history, localInference)
+                        val reply = LocalChat.complete(
+                            context = appContext,
+                            model = local,
+                            history = history,
+                            settings = localInference,
+                            phoneTarget = phoneTarget,
+                            onProgress = onProgress,
+                        )
                         outputTokens = reply.outputTokens
                         backendLabel = reply.backend?.label
                         runtimeNotice = reply.runtimeNotice
@@ -895,6 +917,7 @@ class PilotAppState(context: Context) {
                     it.copy(
                         text = replyText,
                         pending = false,
+                        progress = null,
                         error = false,
                         metrics = ChatMetrics(
                             elapsedMs = elapsed,
@@ -911,6 +934,7 @@ class PilotAppState(context: Context) {
                     it.copy(
                         text = "已停止生成。",
                         pending = false,
+                        progress = null,
                         error = true,
                         metrics = ChatMetrics(elapsedMs = elapsed, modelLabel = modelLabel),
                     )
@@ -922,6 +946,7 @@ class PilotAppState(context: Context) {
                     it.copy(
                         text = chatErrorMessage(t),
                         pending = false,
+                        progress = null,
                         error = true,
                         metrics = ChatMetrics(elapsedMs = elapsed, modelLabel = modelLabel),
                     )

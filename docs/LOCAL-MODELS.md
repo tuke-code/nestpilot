@@ -108,11 +108,11 @@ and persist in `pilot_model_prefs`:
 Caps come from each `.litertlm` file through `ModelInfo.from()` at runtime. The
 three model files installed on the test device reported:
 
-| Installed file | Text backends | Context | Thinking | Speculative (MTP) |
-| --- | --- | --- | --- | --- |
-| Gemma 4 E4B it | CPU, GPU | dynamic, maximum 4096 tokens | yes | yes |
-| Qwen2.5 1.5B Instruct | CPU, GPU | fixed 4096 tokens | no | no |
-| DeepSeek-R1 Distill Qwen 1.5B | CPU, GPU | fixed 4096 tokens | no | no |
+| Installed file | Text backends | Context | Thinking | Speculative (MTP) | Function calling |
+| --- | --- | --- | --- | --- | --- |
+| Gemma 4 E4B it | CPU, GPU | dynamic, maximum 4096 tokens | yes | yes | yes |
+| Qwen2.5 1.5B Instruct | CPU, GPU | fixed 4096 tokens | no | no | yes |
+| DeepSeek-R1 Distill Qwen 1.5B | CPU, GPU | fixed 4096 tokens | no | no | no |
 
 Gemma 4 E2B was not installed during that check and was not probed. Other
 catalogue entries may report other capabilities; the sheet and runtime always
@@ -131,11 +131,13 @@ native engine afterwards. The badge shows the backend actually used after the
 run, and a fallback notice appears in the result card. The prompt and output
 stay on the device.
 
-Only the text path is exposed so far. Image/audio input, tool calling, the NPU
-backend and connection to the automatic phone-task executor are not
-implemented. The first load can take tens of seconds and needs several GB of
-free RAM. If the process is killed or the screen is left during generation, the
-trial is cancelled and the engine is released.
+Only the text path is exposed on the trial screen so far. Image/audio input,
+tool use on the trial screen, the NPU backend and task execution from that
+screen are not implemented. Phone tools are available only in chat when the
+selected model's metadata supports function calling (see below). The first
+load can take tens of seconds and needs several GB of free RAM. If the process
+is killed or the screen is left during generation, the trial is cancelled and
+the engine is released.
 
 ## Local chat and deletion
 
@@ -148,6 +150,22 @@ each reply, so the next message reloads the model. Images are rejected for
 local chat with a message asking for a cloud vision model; text attachments and
 ordinary messages work. The chat statistics sheet records the backend actually
 used and any fallback notice for local replies.
+
+When the installed file advertises function calling and a target virtual phone
+exists, local chat also gives the model seven native LiteRT-LM tools:
+`open_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text` and `press`.
+LiteRT-LM executes the tool calls and feeds their JSON results back inside the
+same `Conversation.sendMessage` call. `VirtualPhone.kt` performs each action
+through the app's root guest shell inside the selected virtual phone.
+`read_screen` returns the compressed UIAutomator hierarchy as text labels,
+content descriptions and tap centers; `tap_text` ranks exact, clickable and
+enabled matches before tapping. `input_text` requires a focused EditText and
+accepts printable ASCII only. Models whose metadata lacks function calling
+(DeepSeek-R1 Distill in the checked files) receive no tools and are told to
+explain that they cannot operate the phone. Cloud endpoints do not use these
+tools. There is not yet a confirmation step for consequential actions, a stop
+button, or a screenshot/vision fallback; those limits and the app-level
+behaviour are listed in the README and the change log.
 
 Each assistant reply records total elapsed time (including the model load for
 that turn). When LiteRT-LM reports `plain_steps` / `mtp_emitted_tokens` in its

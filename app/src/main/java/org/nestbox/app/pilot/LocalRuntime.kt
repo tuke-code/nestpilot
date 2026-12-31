@@ -18,6 +18,7 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.SpeculativeDecodingConfig
 import com.google.ai.edge.litertlm.SpeculativeDecodingMode
 import com.google.ai.edge.litertlm.ThinkingConfig
+import com.google.ai.edge.litertlm.ToolProvider
 import kotlinx.coroutines.CancellationException
 import java.io.File
 
@@ -31,6 +32,7 @@ data class LocalModelCapabilities(
     val supportsSpeculativeDecoding: Boolean,
     val dynamicContext: Boolean,
     val maxContextTokens: Int,
+    val supportsFunctionCalling: Boolean = false,
 )
 
 /** An initialized local engine along with what was actually used. */
@@ -61,6 +63,7 @@ object LocalRuntime {
                     supportsSpeculativeDecoding = llm?.hasSpeculativeDecodingSupport() == true,
                     dynamicContext = info.isDynamicContext(),
                     maxContextTokens = info.maxContextTokens().takeIf { it > 0 } ?: DEFAULT_CONTEXT,
+                    supportsFunctionCalling = llm?.supportsFunctionCalling() == true,
                 )
             }
         } catch (_: Throwable) {
@@ -155,6 +158,7 @@ object LocalRuntime {
         baseMaxOutputTokens: Int,
         settings: LocalInferenceSettings,
         capabilities: LocalModelCapabilities?,
+        tools: List<ToolProvider> = emptyList(),
     ): ConversationConfig {
         val normalized = settings.normalized()
         val limit = dynamicContextLimit(normalized, capabilities)
@@ -172,6 +176,7 @@ object LocalRuntime {
                 topP = normalized.topP,
                 temperature = normalized.temperature,
             ),
+            tools = tools,
             maxOutputToken = maxOutput,
             thinkingConfig = if (supportsThinking) {
                 ThinkingConfig(

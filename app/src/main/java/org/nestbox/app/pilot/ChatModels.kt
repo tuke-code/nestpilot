@@ -44,6 +44,7 @@ data class ChatMessage(
     val text: String,
     val attachments: List<ChatAttachment> = emptyList(),
     val pending: Boolean = false,
+    val progress: String? = null,
     val error: Boolean = false,
     val metrics: ChatMetrics? = null,
 )

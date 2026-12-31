@@ -418,6 +418,7 @@ fun PilotRoot() {
                 PilotScreen.ChatHome -> PilotChatHomeScreen(
                     state = state,
                     targetVmLabel = targetVm?.let { androidLabel(it.androidApi) },
+                    targetVmId = targetVm?.id,
                     onOpenMenu = { menuOpen = true },
                     onChooseVm = { vmPickerOpen = true },
                     onSelfOperate = {

@@ -87,10 +87,12 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PilotData.kt` | App state: real local-model download manager (mirror fallback, Range resume, SHA-256 verification, persistent files/default/deletion), encrypted persistent cloud endpoints, real chat and in-memory conversation branches, persisted local-inference performance settings, local/cloud default selection. |
 | `LocalModelCatalog.kt` | Public Hugging Face LiteRT-LM model catalogue with pinned revisions, file sizes, SHA-256 digests and licences. |
 | `LocalLiteRtRunner.kt` | Official LiteRT-LM trial runner for installed `.litertlm` files using the selected GPU or CPU backend; capability-aware settings, single short text prompt, native engine released afterwards. |
-| `LocalChat.kt` | Multi-turn text chat for an installed local model through LiteRT-LM with GPU/CPU selection and capability-gated sampler, context, thinking and speculative-decoding settings; compact transcript, engine released after each reply. |
+| `LocalChat.kt` | Multi-turn chat for an installed local model through LiteRT-LM with GPU/CPU selection and capability-gated sampler, context, thinking and speculative-decoding settings; compact transcript, engine released after each reply. Adds native phone tools when the model metadata advertises function calling and a target guest is supplied. |
 | `LocalReplyText.kt` | Pure helper that strips inline XML-style think blocks, closing-only think terminators, and unterminated reasoning tags before a local reply is displayed. |
+| `PhoneTools.kt` | Seven OpenAPI/LiteRT-LM tool definitions for the virtual phone (`open_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text`, `press`), argument helpers, JSON results, progress labels and error containment. |
+| `VirtualPhone.kt` | Guest-side execution and parsing for the phone tools: readiness polling, foreground checks, `pm list packages` app resolution, `uiautomator` XML parsing and label ranking, tap/swipe/key/text injection through `GuestShell`, and pure helpers for activity/app/geometry parsing. |
 | `LocalInferenceSettings.kt` | Local inference preferences (backend, sampling, context, thinking budget, speculative decoding) with defaults and range normalization. |
-| `LocalRuntime.kt` | Reads LiteRT-LM `ModelInfo` capabilities, constructs engine/conversation configs, gates unsupported options, and falls back from GPU to CPU or from speculative to plain decoding with a user-visible notice. |
+| `LocalRuntime.kt` | Reads LiteRT-LM `ModelInfo` capabilities including function calling, constructs engine/conversation configs with optional tool providers, gates unsupported options, and falls back from GPU to CPU or from speculative to plain decoding with a user-visible notice. |
 | `PilotLocalModelRun.kt` | New on-device trial screen reachable from an installed model's play button; shows the actual GPU/CPU backend, opens the performance sheet and displays runtime fallback notices. |
 | `PilotLocalPerformance.kt` | Modal **性能调节** sheet: GPU/CPU selector, capability-aware sliders and switch, fixed header with Close/Save actions. |
 | `ChatModels.kt` | In-memory chat message, attachment, per-reply metrics (including local backend and fallback notice) and conversation/branch records. |
@@ -117,7 +119,9 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/CloudEndpointCodecTest.kt` | Tests for encrypted endpoint JSON round-trip, skipping undecryptable records, and HTTPS/HTTP validity rules. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalInferenceSettingsTest.kt` | Tests for local inference defaults and clamping of sampler, context and thinking ranges. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalReplyTextTest.kt` | Tests for stripping local chain-of-thought variants while preserving plain answers. |
+| `app/src/test/java/org/nestbox/app/pilot/VirtualPhoneToolsTest.kt` | JVM tests for UI-hierarchy parsing, XML entities, text-match ranking, activity parsing, app aliases, key/swipe mappings, tool JSON and JSON result helpers. |
 | `app/src/test/java/org/nestbox/app/pilot/PilotSetupGateTest.kt` | Tests for onboarding/setup/chat start routing and the ordered readiness gate (checks, created virtual phone, model). |
+| `app/src/androidTest/java/org/nestbox/app/PhoneAgentE2ETest.kt` | Manual device checks (skipped unless the target phone and named model files are installed) for direct open/read/tap/swipe/input/back/home actions and for Qwen2.5/Gemma 4 opening Settings through the full LiteRT-LM tool loop. |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
 | `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
 | `licenses/Apache-2.0.txt` | Apache-2.0 licence text for the bundled LiteRT-LM runtime and public Gemma 4/Qwen2.5 models. |
@@ -269,9 +273,40 @@ mandatory:
   endpoints. Choosing one updates the persisted default model; cloud items are
   disabled while “只用本地模型” is on. The target-VM chip and “自己操作” remain
   available. Opening chat automatically starts the selected prepared virtual
-  phone in the background if it is stopped; sending a chat message still only
-  calls the selected model and does not open the seeded task preview or
-  execute phone actions.
+  phone in the background if it is stopped. Sending a message to a supported
+  local model runs the phone tool loop against that target before the final
+  reply; the seeded task preview is still not opened. Cloud endpoints remain
+  text-only. Each local model row now shows whether its metadata supports
+  phone operation.
+- **Local phone operation** uses LiteRT-LM's native function calling.
+  `LocalChat` passes seven OpenAPI tools (`open_app`, `read_screen`, `tap_text`,
+  `tap`, `swipe`, `input_text`, `press`) and a tool-oriented system instruction
+  only when `ModelInfo.Llm.supportsFunctionCalling()` is true and a target
+  container is available. LiteRT-LM executes each tool and feeds its result
+  back inside the same `Conversation.sendMessage` call until the model returns
+  a final answer, bounded by LiteRT-LM's recurring tool-call limit.
+  `PhoneTools.kt` wraps each tool as an `OpenApiTool` whose result is a small
+  JSON object; `VirtualPhone.kt` performs the action through `GuestShell.run`
+  in the selected guest, never on the host phone's UI.
+- `open_app` resolves Chinese/English aliases or a package name against
+  `pm list packages`, launches it, and verifies the resumed foreground package.
+  `read_screen` runs `uiautomator dump --compressed` and returns visible labels
+  with centers. `tap_text` ranks exact/clickable/enabled text or
+  content-description matches and taps the chosen node center. `tap` and
+  `swipe` send guest `input` events. `input_text` requires a focused EditText
+  and accepts printable ASCII only. `press` supports
+  back/home/recents/enter/delete/wake. The pending reply bubble shows the
+  current tool operation instead of the generic thinking label while a tool is
+  running. Tool success is JSON with `ok:true` and a message; errors return
+  `ok:false` with a readable reason so the model can retry or explain.
+- The installed Gemma 4 E4B and Qwen2.5 1.5B files report function calling in
+  their metadata, while DeepSeek-R1 Distill does not. Models without function
+  calling receive no tools and a system instruction saying they cannot operate
+  the virtual phone; models with function calling but no target also get no
+  tools. On-device tests opened Settings through the full Qwen2.5 1.5B and
+  Gemma 4 E4B loops and separately exercised all seven tools against Android
+  13. Those model runs took about 19 s and 51 s respectively, including loading
+  the model, so shell transport was not the dominant cost.
 - **+** opens 拍照 / 相册 / 文件. Images from the camera or picker are decoded
   with EXIF orientation, reduced to at most 1280 px, JPEG-compressed and kept
   in private `files/chat_attachments`; text files up to 256 KiB are read as
@@ -321,10 +356,11 @@ mandatory:
   in `pilot_model_prefs`.
 - `LocalRuntime.inspect` reads each model file's `ModelInfo` before opening the
   engine. `supportedBackends(TEXT)` gates GPU, while `supportsThinking`,
-  `hasSpeculativeDecodingSupport`, `isDynamicContext` and `maxContextTokens`
-  gate the remaining controls. Controls the current model does not advertise
-  are disabled in the sheet and ignored by the runtime. `maxNumTokens` is sent
-  only for dynamic-context models and clamped to their advertised maximum.
+  `hasSpeculativeDecodingSupport`, `isDynamicContext`, `maxContextTokens` and
+  `supportsFunctionCalling` gate the remaining controls. Controls the current
+  model does not advertise are disabled in the sheet and ignored by the
+  runtime. `maxNumTokens` is sent only for dynamic-context models and clamped
+  to their advertised maximum.
   The enabled thinking budget is clamped to the context after reserving the
   base output cap, passed through `ThinkingConfig`, and included in the output
   limit. `SpeculativeDecodingConfig(ON)` is requested only for models
@@ -333,8 +369,11 @@ mandatory:
   (Gemma 4 E4B, Qwen2.5 1.5B and DeepSeek-R1 Distill) support CPU and GPU.
   Gemma 4 E4B reports dynamic context up to 4096 tokens, thinking and
   speculative decoding; Qwen2.5 and DeepSeek-R1 report a fixed 4096-token
-  context and neither of those two options. DeepSeek-R1 may emit reasoning as
-  ordinary text even though its metadata does not expose a thinking mode.
+  context and neither of those two options. Gemma 4 E4B and Qwen2.5 1.5B
+  advertise function calling; DeepSeek-R1 Distill does not. Gemma 4 E2B was
+  not installed during that check and was not probed. DeepSeek-R1 may emit
+  reasoning as ordinary text even though its metadata does not expose a
+  thinking mode.
 - Engine setup tries the requested backend, then CPU when a GPU attempt was
   eligible but failed, and retries plain decoding if a speculative-drafter
   initialization failed. The actual backend and any warning are returned to the
@@ -382,20 +421,26 @@ mandatory:
 
 ## Known limitations of the preview
 
-- No automatic phone-task execution: models answer text only, and the seeded
-  `PilotTaskScreen` preview is no longer reachable from chat. No tool calls or
-  guest taps are performed. Settings for agent memory, dangerous-action
-  confirmation, screen watching and task picture-in-picture are deferred with
-  that executor; inert switches are not exposed yet.
+- Phone operation is local-only and only for models whose metadata advertises
+  function calling (the installed Qwen2.5 1.5B and Gemma 4 E4B do; DeepSeek-R1
+  Distill does not). Cloud tool calling and the retained seeded
+  `PilotTaskScreen` preview are not wired. There is no dangerous-action
+  confirmation, stop control, agent memory, screenshot/vision observation or
+  task picture-in-picture. `input_text` accepts printable ASCII only. The tools
+  run as guest root through `GuestShell` and can change the virtual phone's
+  data; a successful input event only means the command was accepted, not that
+  the intended screen changed. Small local models can choose the wrong control,
+  fail a multi-step task or reach the runtime's tool-call limit.
 - Local downloads are in-process (no WorkManager/foreground service), so a
   download pauses if the app process is killed and resumes from its `.part`
   file when restarted. Local chat/trial use text input and allow GPU or CPU
-  selection, with automatic CPU fallback; local image/audio input, tool calling
-  and NPU backends are not exposed. Thinking-budget and speculative-decoding
-  controls only take effect on models whose metadata supports them. The pinned
-  DeepSeek-R1 and Qwen2.5 files have a fixed 4096-token context, and Gemma 4
-  E4B's dynamic context tops out at 4096 with this file, so larger values
-  offered by other assistant UIs are not available here.
+  selection, with automatic CPU fallback; local image/audio input and NPU
+  backends are not exposed. The trial screen has no tools. Thinking-budget and
+  speculative-decoding controls only take effect on models whose metadata
+  supports them. The pinned DeepSeek-R1 and Qwen2.5 files have a fixed
+  4096-token context, and Gemma 4 E4B's dynamic context tops out at 4096 with
+  this file, so larger values offered by other assistant UIs are not available
+  here.
 - Chat history, pending requests and draft attachments are memory-only and
   disappear on process death; copied attachment images are cleared on the
   next start. Cloud endpoints/keys, default model, local model files,
@@ -407,10 +452,11 @@ mandatory:
   token count. Local speed includes model loading time.
 - Built-in cloud providers were validated by protocol/unit tests and a
   mock-HTTP endpoint on-device; no live third-party account was used during
-  development. Users should test a real key with each provider. Tool-calling
-  and vision capability detection is not implemented; a provider's model may
-  reject image parts. Model lists come directly from the provider; only the
-  first returned collection is read and pagination is not followed.
+  development. Users should test a real key with each provider. Cloud-side
+  tool-calling and vision capability detection are not implemented; a
+  provider's model may reject image parts. Model lists come directly from the
+  provider; only the first returned collection is read and pagination is not
+  followed.
 - Custom endpoints may use HTTP only with an explicit warning in the form;
   “仅保存” endpoints are not verified until used. Model names cannot be typed
   manually: a new endpoint requires a usable provider model-list route, and a
