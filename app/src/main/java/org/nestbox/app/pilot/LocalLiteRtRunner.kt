@@ -120,12 +120,13 @@ class LocalLiteRtRunner(context: Context) {
                     conversation = created
                     chat = created
                     val message = created.sendMessage(input)
-                    val text = message.contents.contents
+                    val rawText = message.contents.contents
                         .filterIsInstance<Content.Text>()
                         .joinToString("") { it.text }
+                    val text = visibleLocalReply(rawText)
                     withContext(Dispatchers.Main.immediate) {
-                        output = text.trim().ifEmpty {
-                            "模型这次没有返回文本（结束原因：${message.finishReason ?: "未知"}）。"
+                        output = text.ifEmpty {
+                            "模型这次没有给出最终回答（可能只返回了思考过程；结束原因：${message.finishReason ?: "未知"}）。"
                         }
                         elapsedMs = SystemClock.elapsedRealtime() - startedAt
                     }

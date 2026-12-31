@@ -73,11 +73,19 @@ object LocalChat {
                 )
                 conversation = active
                 val message = active.sendMessage(prompt)
-                val text = message.contents.contents
+                val rawText = message.contents.contents
                     .filterIsInstance<Content.Text>()
                     .joinToString("") { it.text }
-                    .trim()
-                    .ifEmpty { throw LocalChatException("本地模型没有返回文本。") }
+                val text = visibleLocalReply(rawText)
+                if (text.isEmpty()) {
+                    throw LocalChatException(
+                        if (rawText.isBlank()) {
+                            "本地模型没有返回文本。"
+                        } else {
+                            "本地模型只生成了思考过程，没有给出最终回答。"
+                        },
+                    )
+                }
                 // LiteRT-LM reports decode steps through executor stats. When
                 // MTP is active its emitted tokens are counted as well.
                 val stats = message.executorStats?.metrics

@@ -88,6 +88,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `LocalModelCatalog.kt` | Public Hugging Face LiteRT-LM model catalogue with pinned revisions, file sizes, SHA-256 digests and licences. |
 | `LocalLiteRtRunner.kt` | Official LiteRT-LM trial runner for installed `.litertlm` files using the selected GPU or CPU backend; capability-aware settings, single short text prompt, native engine released afterwards. |
 | `LocalChat.kt` | Multi-turn text chat for an installed local model through LiteRT-LM with GPU/CPU selection and capability-gated sampler, context, thinking and speculative-decoding settings; compact transcript, engine released after each reply. |
+| `LocalReplyText.kt` | Pure helper that strips inline XML-style think blocks, closing-only think terminators, and unterminated reasoning tags before a local reply is displayed. |
 | `LocalInferenceSettings.kt` | Local inference preferences (backend, sampling, context, thinking budget, speculative decoding) with defaults and range normalization. |
 | `LocalRuntime.kt` | Reads LiteRT-LM `ModelInfo` capabilities, constructs engine/conversation configs, gates unsupported options, and falls back from GPU to CPU or from speculative to plain decoding with a user-visible notice. |
 | `PilotLocalModelRun.kt` | New on-device trial screen reachable from an installed model's play button; shows the actual GPU/CPU backend, opens the performance sheet and displays runtime fallback notices. |
@@ -115,6 +116,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/CloudApiTest.kt` | Tests for provider presets/URL builders, model-list discovery/fallback and parsing, all four protocol request bodies, image parts, response parsing, key redaction, and one-shot mock-HTTP connection/chat calls. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudEndpointCodecTest.kt` | Tests for encrypted endpoint JSON round-trip, skipping undecryptable records, and HTTPS/HTTP validity rules. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalInferenceSettingsTest.kt` | Tests for local inference defaults and clamping of sampler, context and thinking ranges. |
+| `app/src/test/java/org/nestbox/app/pilot/LocalReplyTextTest.kt` | Tests for stripping local chain-of-thought variants while preserving plain answers. |
 | `app/src/test/java/org/nestbox/app/pilot/PilotSetupGateTest.kt` | Tests for onboarding/setup/chat start routing and the ordered readiness gate (checks, created virtual phone, model). |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
 | `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
@@ -221,6 +223,14 @@ mandatory:
   selected installed local model through `LocalChat` or the configured cloud
   endpoint through `CloudApi`. User and assistant turns appear as thread
   bubbles; failed turns show the provider's redacted error.
+- Local replies are cleaned before they reach the thread by
+  `visibleLocalReply`: inline XML-style think blocks and closing-only
+  reasoning text (DeepSeek-R1 Distill emits its thought followed by a
+  closing think tag) are stripped, as is any unterminated opening think
+  tag. Only text after the final reasoning terminator is shown. The same
+  cleanup runs on the trial screen. A plain reply without these tags is
+  unchanged; if no answer remains, the app reports that the model only
+  produced thinking text instead of exposing it.
 - The composer is a multi-line card: long messages wrap and grow up to five
   lines (then scroll inside the field), while the **+**, loading indicator,
   model chip and send button stay on a separate bottom row. Enter inserts a
