@@ -87,14 +87,16 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PilotData.kt` | App state: real local-model download manager (mirror fallback, Range resume, SHA-256 verification, persistent files/default/deletion), encrypted persistent cloud endpoints, real chat and in-memory conversation branches, persisted local-inference performance settings, local/cloud default selection. |
 | `LocalModelCatalog.kt` | Public Hugging Face LiteRT-LM model catalogue with pinned revisions, file sizes, SHA-256 digests and licences. |
 | `LocalLiteRtRunner.kt` | Official LiteRT-LM trial runner for installed `.litertlm` files using the selected GPU or CPU backend; capability-aware settings, single short text prompt, native engine released afterwards. |
-| `LocalChat.kt` | Multi-turn chat for an installed local model through LiteRT-LM with GPU/CPU selection and capability-gated sampler, context, thinking and speculative-decoding settings; compact transcript, engine released after each reply. Uses LiteRT-LM manual tool calling with nine phone-action tools plus `set_task_plan` when the model metadata advertises function calling and a target guest is supplied; its own loop bypasses the library's hard-coded 25-round automatic limit. |
+| `LocalChat.kt` | Multi-turn chat for an installed local model through LiteRT-LM with GPU/CPU selection and capability-gated sampler, context, thinking and speculative-decoding settings; compact transcript, engine released after each reply. Uses LiteRT-LM manual tool calling with nine phone-action tools plus `set_task_plan` and `vm_power` when the model metadata advertises function calling and a target guest is supplied; its own loop bypasses the library's hard-coded 25-round automatic limit. |
 | `LocalReplyText.kt` | Pure helper that strips inline XML-style think blocks, closing-only think terminators, and unterminated reasoning tags before a local reply is displayed. |
 | `PhoneTools.kt` | Nine shared OpenAPI phone tool definitions and execution callbacks (`open_app`, `close_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text`, `press`, `open_settings`), argument helpers, JSON results, progress labels and error containment. LiteRT-LM receives them as `OpenApiTool` definitions; `LocalChat` and `CloudAgent` both execute the actions through the shared `execute` entry point. |
 | `PhoneAgentPrompt.kt` | Shared phone-agent system instruction used by both `LocalChat` and `CloudAgent`. |
 | `PhoneTaskProgress.kt` | Shared task-progress model: `set_task_plan` tool schema/validation, thread-safe `PhoneTaskReporter` state for the inline task card, a definition-only LiteRT plan provider, and the tracked phone-action helper that reports current action and completed-action count. |
+| `AgentToolExecutor.kt` | Shared dispatcher for both agent loops: routes `set_task_plan`, `vm_power` and phone-action calls, and shares task-card action reporting and JSON error containment. |
+| `VirtualMachinePower.kt` | Whole-virtual-phone power control: `VirtualMachinePower` interface and `AndroidVirtualMachinePower` over `VmClient`, the `vm_power` schema and LiteRT provider, start/stop state waits, action tracking and truthful result JSON. |
 | `PilotAgentTaskHud.kt` | Inline agent task card rendered in the conversation in place of the pending assistant bubble: pastel gradient border and glow, pulsing header, checklist rows with done/active/pending markers, step counter, progress bar, current-action line and the fallback when no plan has been reported. |
 | `CloudToolProtocol.kt` | Tool-enabled request builders and response parsers for OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Gemini; converts the shared tool definitions into each provider's function-calling shape and replays provider-native assistant state (Responses output items, Anthropic content blocks, Gemini parts including thought signatures). |
-| `CloudAgent.kt` | Cloud phone tool loop: sends tools, handles `set_task_plan` for the inline task card, executes every requested action through `PhoneTools`/`VirtualPhone` with the same payment confirmation gate, feeds JSON results back, has no fixed model-round or tool-call budget (repeated identical actions only add an advisory `loop_hint`), sums reported output tokens, and falls back to plain text chat with a notice when a relay rejects the tools field. |
+| `CloudAgent.kt` | Cloud phone tool loop: sends tools, routes `set_task_plan`, `vm_power` and phone actions through `AgentToolExecutor`, applies the same payment confirmation gate through `PhoneActionGate`, feeds JSON results back, has no fixed model-round or tool-call budget (repeated identical actions only add an advisory `loop_hint`), sums reported output tokens, and falls back to plain text chat with a notice when a relay rejects the tools field. |
 | `PhoneSystem.kt` | Compact Chinese/English settings-section to Settings-action mapping and the critical-package guard used by close_app. |
 | `VirtualPhone.kt` | Guest-side execution and parsing for the phone tools: readiness polling, foreground checks, package/alias/label app resolution with an explicit launcher component, UI-tree reads through a bundled no-idle helper with stock `uiautomator dump` fallback, label ranking that prefers clickable targets, tap/swipe/key/text injection through `GuestShell` (ASCII typing, Unicode clipboard paste), payment-risk checks with confirmation, and pure helpers for activity/app/geometry parsing. |
 | `app/src/main/assets/uiautomator/nestpilot-uiautomator.jar` | Tiny dex helper shipped in the APK. Run inside the guest through `app_process` and the device's UIAutomator classes; reads `UiDevice.dumpWindowHierarchy` without waiting for idle and retries a null active root for up to about 1.8 s. |
@@ -116,7 +118,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PilotChatHome.kt` | Real chat home: welcome/thread states, model picker sheet, attachment picker sheet (camera/album/file), composer model chip, draft previews and message rendering. |
 | `PilotPhonePreview.kt` | Draggable compact in-app live preview of the selected running virtual phone, placed in the upper-left of an active chat and layered under the drawer/modal scrims. While phone tools run it gains a colored active outline, glow and animated status dot but stays compact; task plan and progress are shown in the conversation. Uses the inherited `GuestPreview` surface path; tapping opens the full display, and the header strip drags within the visible safe area. |
 | `PilotComponents.kt` | Shared cards, pills, inputs, switches, progress bars and brand mark. |
-| `PilotChatScreens.kt` | Shared home illustration/VM row helpers and the retained seeded task-preview screen (no longer launched by chat home). |
+| `PilotChatScreens.kt` | Shared home illustration and VM context row (target picker, active **关机** / **开机** button with transition spinner and 自己操作) plus the retained seeded task-preview screen (no longer launched by chat home). |
 | `PilotOnboarding.kt` | Skippable three-page introduction and the mandatory preparation checklist, including the embedded live device-check card. |
 | `PilotSetupGate.kt` | Pure start-routing and ordered setup-readiness helpers (`PilotStart`, `PilotSetupGate`) plus the all-checks-PASS predicate. |
 | `PilotSetupChecks.kt` | Compact **设备检查** entry card on the preparation page: status, passed/total count, progress bar and an opening to the full check page, plus the notification-permission banner. |
@@ -131,7 +133,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/CloudApiTest.kt` | Tests for provider presets/URL builders, model-list discovery/fallback and parsing, all four protocol request bodies, image parts, response parsing, key redaction, and one-shot mock-HTTP connection/chat calls. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudToolProtocolTest.kt` | JVM tests for tool-enabled request bodies and tool-call/final-answer parsing across OpenAI Chat, OpenAI Responses, Anthropic and Gemini, including native block/item replay and truncated or unsupported-tool cases. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudAgentLoopHintsTest.kt` | JVM tests for the advisory-only repeated-action hint: threshold per action+arguments, no blocking, and no hints for read/swipe/key actions. |
-| `app/src/test/java/org/nestbox/app/pilot/PhoneTaskProgressTest.kt` | JVM tests for the shared task reporter, `set_task_plan` validation and clamping, task-card clearing, and the ten agent tool schemas including the plan tool. |
+| `app/src/test/java/org/nestbox/app/pilot/PhoneTaskProgressTest.kt` | JVM tests for the shared task reporter, `set_task_plan` validation and clamping, task-card clearing, and the eleven agent tool schemas including the plan and virtual-machine power tools. |
 | `app/src/androidTest/java/org/nestbox/app/PilotAgentTaskHudTest.kt` | Compose tests for the inline task card: planned step/total progress, preparation state and the no-plan fallback action counter. |
 | `app/src/test/java/org/nestbox/app/pilot/CloudEndpointCodecTest.kt` | Tests for encrypted endpoint JSON round-trip, skipping undecryptable records, and HTTPS/HTTP validity rules. |
 | `app/src/test/java/org/nestbox/app/pilot/LocalInferenceSettingsTest.kt` | Tests for local inference defaults and clamping of sampler, context and thinking ranges. |
@@ -140,8 +142,10 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/PhoneActionGateTest.kt` | Concurrency tests for confirmation blocking, explicit approval, cancel, timeout, stale request IDs, nested-request rejection and lifecycle cancellation. |
 | `app/src/androidTest/java/org/nestbox/app/InstalledAppLabelsTest.kt` | Manual device check that Chinese and English labels can be read from a guest APK; skips when the target container is absent. |
 | `app/src/test/java/org/nestbox/app/pilot/PilotSetupGateTest.kt` | Tests for onboarding/setup/chat start routing and the ordered readiness gate (checks, created virtual phone, model). |
-| `app/src/androidTest/java/org/nestbox/app/CloudAgentE2ETest.kt` | Manual device checks (skipped unless the target phone is installed) using a local scripted OpenAI-compatible HTTP server: verifies three requests including a `set_task_plan` call followed by a real `open_settings` call, ten tool definitions, task-card reporter states, token summing and the Wi-Fi Settings result; a second check runs 13 tool rounds / 26 `read_screen` calls / 14 HTTP requests to confirm there is no fixed round or tool-call cap. Needs no real provider key. |
+| `app/src/androidTest/java/org/nestbox/app/CloudAgentE2ETest.kt` | Manual device checks (skipped unless the target phone is installed) using a local scripted OpenAI-compatible HTTP server: verifies three requests including a `set_task_plan` call followed by a real `open_settings` call, eleven tool definitions, task-card reporter states, token summing and the Wi-Fi Settings result; a second drives `vm_power` stop against a fake power controller and verifies the truthful stopped result; a third runs 13 tool rounds / 26 `read_screen` calls / 14 HTTP requests to confirm there is no fixed round or tool-call cap. Needs no real provider key. |
 | `app/src/androidTest/java/org/nestbox/app/PhoneAgentE2ETest.kt` | Manual device checks (skipped unless the target phone and named model files are installed) for direct open/read/tap/swipe/input/back/home actions and for Qwen2.5/Gemma 4 opening Settings through the full LiteRT-LM tool loop. |
+| `app/src/test/java/org/nestbox/app/pilot/VirtualMachineToolsTest.kt` | JVM tests for `vm_power` start/stop actions and Chinese aliases, truthful state returns, task-card action counts, no-slot errors and the still-starting result. |
+| `app/src/androidTest/java/org/nestbox/app/PilotChatVmPowerTest.kt` | Compose tests for the chat VM row's **关机** / **开机** button and busy-state labels. |
 | `docs/LOCAL-MODELS.md` | Public model sources, pinned revisions, sizes, SHA-256 digests, licences and download/trial behaviour. |
 | `docs/CLOUD-PROVIDERS.md` | Provider table, protocol/request shapes, encrypted key storage, connection-test behaviour and verification record. |
 | `licenses/Apache-2.0.txt` | Apache-2.0 licence text for the bundled LiteRT-LM runtime and public Gemma 4/Qwen2.5 models. |
@@ -301,7 +305,7 @@ mandatory:
   same tools. Each local model row now shows whether its metadata supports
   phone operation.
 - **Local phone operation** uses LiteRT-LM function calling in manual mode.
-  `LocalChat` passes nine phone-action OpenAPI tools plus `set_task_plan` and a
+  `LocalChat` passes nine phone-action OpenAPI tools plus `set_task_plan`, `vm_power` and a
   tool-oriented instruction only when `ModelInfo.Llm.supportsFunctionCalling()`
   is true and a target container is available. It turns off LiteRT-LM's
   automatic tool loop (`automaticToolCalling = false`), executes each returned
@@ -311,6 +315,8 @@ mandatory:
   bound is now the local model's context window. `PhoneTools.kt` wraps each
   action as an `OpenApiTool`; `VirtualPhone.kt` performs it through
   `GuestShell.run` in the selected guest, never on the host phone's UI.
+  `vm_power` instead starts or stops the whole virtual phone through `VmClient`
+  via `AndroidVirtualMachinePower`.
 - `open_app` resolves built-in Chinese/English aliases, a package name, or
   Chinese/English labels read from installed third-party APKs under the
   guest's `/data/app`. It resolves the launcher component with
@@ -373,10 +379,12 @@ mandatory:
   Wi-Fi settings page, closed Settings itself, and refused to force-stop the
   launcher.
 - **Cloud phone operation** uses the same nine phone-action tools plus
-  `set_task_plan`. The local and cloud paths now share `PhoneTools.execute`;
-  `CloudAgent` sends tools in each protocol's native function-calling shape and
-  loops until the model returns a text answer. It runs tool calls on
-  `Dispatchers.IO` through the selected `VirtualPhone`, passes the same
+  `set_task_plan` and `vm_power`. Both loops route through `AgentToolExecutor`,
+  which shares `PhoneTools.execute` for guest actions and adds the task-card and
+  whole-VM power tools. `CloudAgent` sends tools in each protocol's native
+  function-calling shape and loops until the model returns a text answer. It
+  runs tool calls on `Dispatchers.IO` through the selected `VirtualPhone` and
+  the Nestbox runtime's `AndroidVirtualMachinePower`, passes the same
   `PhoneActionGate` to the purchase confirmation dialog, reports activity and
   plans through the shared `PhoneTaskReporter`, shows the same pending progress
   labels, and sums reported output tokens over all rounds. Provider-native
@@ -387,6 +395,14 @@ mandatory:
   still execute. If the first round fails with a tool-related HTTP
   400/404/422/501, it retries once as ordinary text chat without tools and
   appends a visible note that no virtual phone was operated.
+- **Virtual phone power** — the VM row above the chat composer shows **关机**
+  while the target virtual phone is running and **开机** when it is stopped,
+  with a spinner during STARTING/STOPPING transitions.
+  `PilotRoot` asks `VmClient` to stop or start the whole virtual phone. Local
+  and cloud agents get `vm_power` (`action=start|stop`) and wait up to 30
+  seconds for the guest to reach RUNNING or STOPPED, returning the observed
+  state instead of claiming success early. This is not the guest's lock-screen,
+  Back or a power-key tap; it never touches the host phone's power.
 - **Agent task card** — `PhoneTaskProgress.kt` defines `set_task_plan` and a
   thread-safe `PhoneTaskReporter`. While phone actions run, an inline card
   replaces the pending assistant bubble in the conversation, directly below the
@@ -447,7 +463,7 @@ mandatory:
   action in the target guest, and the shared `PhoneTaskReporter` observed both
   the plan and the completed action. About 1.9 seconds of agent time were
   measured and the three rounds reported 5+5+6=16 output tokens. Wi-Fi Settings
-  was visible in the guest afterwards, all requests contained the ten agent
+  was visible in the guest afterwards, all requests contained the eleven agent
   tools, the second request carried the plan tool's `role:"tool"` result and the
   third carried the open_settings result. JVM tests cover tool requests and
   responses for all four protocols. A real relay configured by the user then completed
@@ -471,7 +487,20 @@ mandatory:
   the compact preview stayed near the top. The final reply described the
   Wi-Fi settings page and recorded 11.6 seconds at 48.0 tok/s. No crash
   occurred and the task card disappeared when the turn finished. 198 JVM
-  tests pass.
+  tests passed at that point (the current suite has 203).
+- Virtual-phone power was verified on the Samsung SM-F926N. With the running
+  phone selected in chat, tapping **关机** changed the row to **开机** after
+  about 3.1 seconds and removed the running notification; tapping **开机**
+  returned to the running state about 16.4 seconds later. The chat VM row's 3
+  Compose cases, the inline task card's 3 Compose cases and all 3
+  `CloudAgentE2ETest` cases passed. A real DeepSeek relay turn — prompt “Use
+  set_task_plan first with 3 steps, then stop the virtual phone with vm_power,
+  start it again with vm_power, and tell me the final state.” — logged
+  successful `vm_power` calls for stop and start. The inline task card showed
+  “第 2 / 3 步 · 正在关闭虚拟手机”, the row changed 关机 → 开机 → 启动中 →
+  关机, and the final reply said the phone was running after 19.3 seconds. No
+  crash occurred. The JVM suite has 203 passing tests, including 5 for
+  `VirtualMachineTools`.
 - The chat now has a real live virtual-phone preview instead of only the seeded
   task prototype's drawing. When the visible chat has messages and the selected
   virtual phone is running, `PilotPhonePreview` puts a small draggable window at
@@ -614,7 +643,7 @@ mandatory:
   no cloud capability discovery or streaming. The retained seeded
   `PilotTaskScreen` preview is still not wired. Payment-like taps have a
   best-effort confirmation gate, but there is no general confirmation for other
-  destructive actions, no stop control, no agent memory, no screenshot/vision
+  destructive actions, no stop-reply control, no agent memory, no screenshot/vision
   observation and no Android system picture-in-picture. The gate can miss
   unlabeled custom-drawn controls or unusual wording and can show false
   positives for navigation rows; it is not a security boundary. A live preview
@@ -623,7 +652,10 @@ mandatory:
   field by default, supports up to 8000 characters and line breaks, and masked
   password fields cannot be content-verified. Cloud tool loops have no fixed
   step cap, so a stuck model can keep using the provider's API quota until it
-  finishes, errors out or the app is force-stopped. App-name
+  finishes, errors out or the app is force-stopped. The chat **关机** control
+  stops the whole virtual phone immediately, without a confirmation dialog or
+  cancelling the host reply; in-flight guest actions then fail. Leaving and
+  re-entering chat with a stopped selected VM still auto-starts it. App-name
   lookup relies on built-in aliases for system apps and labels read from
   third-party APKs; split-only localizations or apps not installed in the guest
   may fall back to requiring a package name. The tools run as guest root

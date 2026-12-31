@@ -84,9 +84,11 @@ fun PilotChatHomeScreen(
     state: PilotAppState,
     targetVmLabel: String?,
     targetVmId: String?,
+    targetVmState: Int?,
     reservePreviewSpace: Boolean,
     onOpenMenu: () -> Unit,
     onChooseVm: () -> Unit,
+    onToggleVmPower: () -> Unit,
     onSelfOperate: () -> Unit,
     onOpenModelSettings: () -> Unit,
 ) {
@@ -384,7 +386,9 @@ fun PilotChatHomeScreen(
         ) {
             VmContextRow(
                 targetLabel = targetVmLabel,
+                targetState = targetVmState,
                 onChooseVm = onChooseVm,
+                onTogglePower = onToggleVmPower,
                 onSelfOperate = onSelfOperate,
             )
             if (draftAttachments.isNotEmpty()) {

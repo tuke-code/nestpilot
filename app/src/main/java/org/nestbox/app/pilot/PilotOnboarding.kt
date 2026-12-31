@@ -67,7 +67,7 @@ private val onboardingSlides = listOf(
     OnboardingSlide(
         title = "先准备一台\n虚拟手机",
         body = "用 Nestbox ROM 创建虚拟手机，再启动它。不同 Android 版本可以并存，最多同时运行 3 台。",
-        bullets = listOf("管理 ROM：导入文件或下载官方 ROM", "创建、启动、停止、删除虚拟机", "对话页可选目标，「自己操作」可启动并打开"),
+        bullets = listOf("管理 ROM：导入文件或下载官方 ROM", "创建、启动、停止、删除虚拟机（对话页也可直接开关机）", "对话页可选目标，「自己操作」可启动并打开"),
         art = 1,
     ),
     OnboardingSlide(

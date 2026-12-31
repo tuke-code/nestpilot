@@ -13,10 +13,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * Cloud-model phone agent. It sends the same nine OpenAPI phone tools as the
- * local path, runs each requested tool through [PhoneTools] and feeds the JSON
- * result back to the provider until the model answers without a tool call.
- * Requests and tool calls run on the caller's IO dispatcher.
+ * Cloud-model phone agent. It sends the same phone-action, task-plan and
+ * virtual-machine power tools as the local path, runs each requested tool
+ * through [AgentToolExecutor] and feeds the JSON result back to the provider
+ * until the model answers without a tool call. Requests and tool calls run on
+ * the caller's IO dispatcher.
  *
  * There is deliberately no model-round or tool-call budget: a long article, a
  * form with many fields or a multi-page task must not end with an arbitrary
@@ -36,6 +37,7 @@ internal object CloudAgent {
         phoneActionGate: PhoneActionGate? = null,
         taskProgress: PhoneTaskReporter? = null,
         onProgress: (String) -> Unit = {},
+        vmPower: VirtualMachinePower? = null,
     ): CloudChatResult = withContext(Dispatchers.IO) {
         if (!endpoint.isValid()) throw CloudApiException("云端模型配置不完整，请重新配置。")
         val prepared = CloudApi.prepareHistory(history)
@@ -47,6 +49,8 @@ internal object CloudAgent {
         val turns = ArrayList<CloudAgentTurn>()
         for (message in prepared) turns += CloudAgentTurn.Message(message)
         val phone = VirtualPhone(context, phoneTarget, phoneActionGate)
+        val virtualMachinePower = vmPower ?: AndroidVirtualMachinePower(context, phoneTarget)
+        val executor = AgentToolExecutor(phone, virtualMachinePower, taskProgress, onProgress)
         val loopHints = CloudAgentLoopHints()
         var totalTokens: Int? = 0
         var round = 0
@@ -83,21 +87,9 @@ internal object CloudAgent {
             val results = ArrayList<CloudToolResult>()
             for (call in assistant.toolCalls) {
                 currentCoroutineContext().ensureActive()
-                val resultJson = if (call.name == SET_TASK_PLAN_TOOL_NAME) {
-                    onProgress("正在规划任务步骤")
-                    TaskPlanTool.handle(call.arguments, taskProgress)
-                } else {
-                    var actionResult = executeTrackedPhoneTool(
-                        phone = phone,
-                        name = call.name,
-                        argumentsJson = call.arguments,
-                        reporter = taskProgress,
-                        onProgress = onProgress,
-                    )
-                    loopHints.hint(call.name, call.arguments)?.let { hint ->
-                        actionResult = appendLoopHint(actionResult, hint)
-                    }
-                    actionResult
+                var resultJson = executor.execute(call.name, call.arguments)
+                loopHints.hint(call.name, call.arguments)?.let { hint ->
+                    resultJson = appendLoopHint(resultJson, hint)
                 }
                 val isError = runCatching {
                     JSONObject(resultJson).optBoolean("ok", true).not()

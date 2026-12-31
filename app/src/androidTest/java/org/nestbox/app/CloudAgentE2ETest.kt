@@ -28,6 +28,8 @@ import org.nestbox.app.pilot.EndpointStatus
 import org.nestbox.app.pilot.PhoneTaskReporter
 import org.nestbox.app.pilot.PhoneTaskUiState
 import org.nestbox.app.pilot.VirtualPhone
+import org.nestbox.app.pilot.VirtualMachinePower
+import org.nestbox.app.pilot.VmPowerStartResult
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetAddress
@@ -185,7 +187,7 @@ class CloudAgentE2ETest {
             assertEquals("requests", 3, requestBodies.size)
             val firstRequest = JSONObject(requestBodies[0])
             assertEquals("mock-gpt", firstRequest.getString("model"))
-            assertEquals(10, firstRequest.getJSONArray("tools").length())
+            assertEquals(11, firstRequest.getJSONArray("tools").length())
             val firstMessages = firstRequest.getJSONArray("messages")
             assertEquals("system", firstMessages.getJSONObject(0).getString("role"))
             val secondRequest = JSONObject(requestBodies[1])
@@ -206,6 +208,107 @@ class CloudAgentE2ETest {
             runCatching { server.close() }
             serverThread.join(3_000)
             runCatching { phone.press("home") }
+        }
+    }
+
+    @Test(timeout = 90_000)
+    fun cloudAgentExecutesVmPowerThroughMockOpenAi() {
+        val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 45_000
+        val requestBodies = Collections.synchronizedList(mutableListOf<String>())
+        val serverErrors = Collections.synchronizedList(mutableListOf<String>())
+        val responses = listOf(
+            """
+            {"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_power","type":"function","function":{"name":"vm_power","arguments":"{\"action\":\"stop\"}"}}]}}],"usage":{"completion_tokens":5}}
+            """.trimIndent(),
+            """
+            {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"虚拟手机已关闭。"}}],"usage":{"completion_tokens":5}}
+            """.trimIndent(),
+        )
+        val serverThread = thread(name = "mock-openai-power", isDaemon = true) {
+            try {
+                for (responseBody in responses) {
+                    server.accept().use { socket ->
+                        requestBodies += readRequestBody(socket)
+                        val payload = responseBody.toByteArray(Charsets.UTF_8)
+                        val out = socket.getOutputStream()
+                        out.write(
+                            ("HTTP/1.1 200 OK\r\n" +
+                                "Content-Type: application/json\r\n" +
+                                "Content-Length: ${payload.size}\r\n" +
+                                "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8),
+                        )
+                        out.write(payload)
+                        out.flush()
+                    }
+                }
+            } catch (t: Throwable) {
+                serverErrors += t.toString()
+            }
+        }
+        val endpoint = CloudEndpoint(
+            id = "mock-gpt-power",
+            provider = CloudProvider.CUSTOM_OPENAI,
+            name = "Mock GPT",
+            baseUrl = "http://127.0.0.1:${server.localPort}/v1",
+            apiKey = "test-key",
+            modelId = "mock-gpt",
+            status = EndpointStatus.CONNECTED,
+        )
+        val taskStates = Collections.synchronizedList(mutableListOf<PhoneTaskUiState?>())
+        val taskReporter = PhoneTaskReporter { taskStates += it }
+        val power = object : VirtualMachinePower {
+            var state = VmState.RUNNING
+            override fun currentState(): Int = state
+            override fun start(): VmPowerStartResult {
+                state = VmState.RUNNING
+                return VmPowerStartResult.STARTED
+            }
+            override fun stop() {
+                state = VmState.STOPPED
+            }
+        }
+        try {
+            val reply = runBlocking {
+                CloudAgent.complete(
+                    context = app,
+                    endpoint = endpoint,
+                    history = listOf(
+                        ChatMessage(id = 1, role = ChatRole.USER, text = "关闭虚拟手机"),
+                    ),
+                    phoneTarget = containerId,
+                    taskProgress = taskReporter,
+                    onProgress = { progress += it },
+                    vmPower = power,
+                )
+            }
+            assertEquals("虚拟手机已关闭。", reply.text)
+            assertEquals(10, reply.outputTokens)
+            assertEquals(VmState.STOPPED, power.state)
+            assertTrue(progress.any { it.contains("关闭虚拟手机") })
+            assertTrue(
+                "Task card never received the power action: $taskStates",
+                taskStates.any {
+                    it != null && it.action.contains("关闭虚拟手机") && it.completedActions >= 1
+                },
+            )
+            assertTrue("mock server error: $serverErrors", serverErrors.isEmpty())
+            assertEquals("requests", 2, requestBodies.size)
+            val firstRequest = JSONObject(requestBodies[0])
+            assertEquals(11, firstRequest.getJSONArray("tools").length())
+            val secondMessages = JSONObject(requestBodies[1]).getJSONArray("messages")
+            val toolMessage = secondMessages.getJSONObject(secondMessages.length() - 1)
+            assertEquals("tool", toolMessage.getString("role"))
+            assertEquals("call_power", toolMessage.getString("tool_call_id"))
+            val toolResult = toolMessage.getString("content")
+            assertTrue(toolResult.contains("\"ok\":true"))
+            assertTrue(toolResult.contains("\"state\":\"stopped\""))
+            log.append("power_stop_state=").append(power.state).append('\n')
+            log.append("requests=2\n")
+        } finally {
+            taskReporter.finish()
+            runCatching { server.close() }
+            serverThread.join(3_000)
         }
     }
 

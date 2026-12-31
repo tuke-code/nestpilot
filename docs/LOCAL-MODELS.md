@@ -154,13 +154,16 @@ used and any fallback notice for local replies.
 When the installed file advertises function calling and a target virtual phone
 exists, local chat gives the model nine phone-action LiteRT-LM tools
 (`open_app`, `close_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text`,
-`press`, `open_settings`) plus the `set_task_plan` progress tool.
+`press`, `open_settings`) plus the `set_task_plan` progress tool and the
+`vm_power` virtual-machine power tool.
 `LocalChat` runs the loop itself in manual tool-calling mode: it turns off
 LiteRT-LM's automatic tool loop, executes each returned `Message.toolCalls`
 entry, returns the JSON result as `Content.ToolResponse`, and repeats until a
 final text answer. This bypasses LiteRT-LM's hard-coded 25-round automatic cap;
 the installed models' 4096-token context is the practical limit. `VirtualPhone.kt` performs each action
 through the app's root guest shell inside the selected virtual phone.
+`vm_power` does not use the guest shell: it starts or stops the whole virtual
+phone through `AndroidVirtualMachinePower`/`VmClient`.
 `open_app` resolves built-in aliases, package names, or Chinese/English labels
 read from installed third-party APKs, resolves the launcher component and
 verifies the foreground package. `close_app` force-stops the current or named
@@ -292,3 +295,6 @@ Additional check on the Samsung SM-F926N test device on 2026-12-31:
   including model load. The inline task card passed three Compose tests. The
   plan tool is optional: these simple one-step runs did not need it, and the
   card falls back to action counts when no plan is reported.
+- `vm_power` is supplied to tool-capable local models through the same
+  `AgentToolExecutor` and `AndroidVirtualMachinePower` path; a live local-model
+  power run was not repeated (the real stop/start run used the cloud relay).

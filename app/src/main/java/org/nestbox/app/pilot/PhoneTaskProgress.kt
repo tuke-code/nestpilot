@@ -17,7 +17,8 @@ internal val SET_TASK_PLAN_TOOL_JSON = """
 """.trim()
 
 /** All tool definitions exposed to local and cloud phone agents. */
-internal val AGENT_TOOL_JSONS: List<String> = PHONE_TOOL_JSONS + SET_TASK_PLAN_TOOL_JSON
+internal val AGENT_TOOL_JSONS: List<String> =
+    PHONE_TOOL_JSONS + SET_TASK_PLAN_TOOL_JSON + VM_POWER_TOOL_JSON
 
 /** Compose-readable snapshot of the currently running phone task for the inline task card. */
 internal data class PhoneTaskUiState(

@@ -50,6 +50,7 @@ object LocalChat {
         onProgress: (String) -> Unit = {},
         phoneActionGate: PhoneActionGate? = null,
         taskProgress: PhoneTaskReporter? = null,
+        vmPower: VirtualMachinePower? = null,
     ): LocalChatReply {
         val file = File(File(context.filesDir, "models"), model.source.fileName)
         if (!file.isFile || file.length() != model.source.sizeBytes) {
@@ -71,8 +72,15 @@ object LocalChat {
             } else {
                 null
             }
+            val virtualMachinePower = if (canOperatePhone) {
+                vmPower ?: AndroidVirtualMachinePower(context, target!!)
+            } else {
+                null
+            }
             val phoneToolProviders = if (phone != null) {
-                PhoneTools.providers(phone, onProgress) + TaskPlanTool.provider()
+                PhoneTools.providers(phone, onProgress) +
+                    TaskPlanTool.provider() +
+                    VirtualMachineTools.providers(virtualMachinePower, onProgress)
             } else {
                 emptyList()
             }
@@ -107,23 +115,13 @@ object LocalChat {
                 var message = active.sendMessage(prompt)
                 if (canOperatePhone && phone != null) {
                     val gson = Gson()
+                    val executor = AgentToolExecutor(phone, virtualMachinePower, taskProgress, onProgress)
                     while (message.toolCalls.isNotEmpty()) {
                         val contents = ArrayList<Content>()
                         for (call in message.toolCalls) {
                             currentCoroutineContext().ensureActive()
                             val argsJson = gson.toJson(call.arguments)
-                            val resultJson = if (call.name == SET_TASK_PLAN_TOOL_NAME) {
-                                onProgress("正在规划任务步骤")
-                                TaskPlanTool.handle(argsJson, taskProgress)
-                            } else {
-                                executeTrackedPhoneTool(
-                                    phone = phone,
-                                    name = call.name,
-                                    argumentsJson = argsJson,
-                                    reporter = taskProgress,
-                                    onProgress = onProgress,
-                                )
-                            }
+                            val resultJson = executor.execute(call.name, argsJson)
                             contents += Content.ToolResponse(call.name, JsonParser.parseString(resultJson))
                         }
                         message = active.sendMessage(Message.tool(Contents.of(contents)))

@@ -1347,7 +1347,7 @@ fun PilotVmPickerSheet(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "如果选中的虚拟手机还没有启动，发送任务时会先启动它。",
+                    "进入对话时，选中的虚拟手机若未启动会自动启动；在对话页也可以直接开机或关机。",
                     fontSize = 10.sp,
                     lineHeight = 15.sp,
                     color = Color(0xFF84968C),

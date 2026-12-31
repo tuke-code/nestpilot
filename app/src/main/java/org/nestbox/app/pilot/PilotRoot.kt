@@ -427,9 +427,29 @@ fun PilotRoot() {
                     state = state,
                     targetVmLabel = targetVm?.let { androidLabel(it.androidApi) },
                     targetVmId = targetVm?.id,
+                    targetVmState = targetVmStatus?.state,
                     reservePreviewSpace = phonePreviewVisible,
                     onOpenMenu = { menuOpen = true },
                     onChooseVm = { vmPickerOpen = true },
+                    onToggleVmPower = {
+                        val vm = targetVm
+                        if (vm == null) {
+                            toast("还没有虚拟手机，请先创建一台")
+                            backStack = backStack + PilotScreen.Phones
+                        } else {
+                            when (vmStateOf(slots, vm.id)) {
+                                VmState.RUNNING -> {
+                                    VmClient.stop(vm.id)
+                                    toast("正在关闭虚拟手机…")
+                                }
+                                VmState.STOPPED -> if (beginStart(vm.id)) {
+                                    toast("正在启动虚拟手机…")
+                                }
+                                VmState.STARTING -> toast("虚拟手机正在启动，请稍候")
+                                VmState.STOPPING -> toast("虚拟手机正在停止，请稍候")
+                            }
+                        }
+                    },
                     onSelfOperate = {
                         val vm = targetVm
                         if (vm == null) {
@@ -633,7 +653,7 @@ fun PilotRoot() {
                 Text("原型说明", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5C7367))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件；API Key 加密保存在本机。支持工具调用的本地或云端模型可以真实打开或关闭应用、点击/长按、滑动、输入、调节音量和媒体控制，并直接进入常用系统设置栏目；手机操作时左上角小窗会亮起彩色边框提示操作中，对话里会显示带任务计划与步骤进度的任务卡；购买、下单、付款、转账等动作会先弹出确认。云端服务或中转需要支持函数调用，不支持时会退回普通对话并说明未操作手机；通用危险操作确认、视觉读取和停止控制仍在后续。",
+                    "虚拟手机与 ROM 管理已接入本机 Nestbox 运行时。本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件；API Key 加密保存在本机。支持工具调用的本地或云端模型可以真实打开或关闭应用、点击/长按、滑动、输入、调节音量和媒体控制，并直接进入常用系统设置栏目；对话页可直接开机或关机整台虚拟手机，模型也能实际启动或停止它（不是锁屏）；手机操作时左上角小窗会亮起彩色边框提示操作中，对话里会显示带任务计划与步骤进度的任务卡；购买、下单、付款、转账等动作会先弹出确认。云端服务或中转需要支持函数调用，不支持时会退回普通对话并说明未操作手机；通用危险操作确认、视觉读取和停止回复仍在后续。",
                     fontSize = 10.5.sp,
                     lineHeight = 16.sp,
                     color = Color(0xFF7C9085),

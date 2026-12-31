@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import org.nestbox.app.VmState
 
 // ---------------------------------------------------------------------------
 // Chat home
@@ -223,7 +224,9 @@ internal fun SuggestionChip(icon: androidx.compose.ui.graphics.vector.ImageVecto
 @Composable
 internal fun VmContextRow(
     targetLabel: String?,
+    targetState: Int?,
     onChooseVm: () -> Unit,
+    onTogglePower: () -> Unit,
     onSelfOperate: () -> Unit,
 ) {
     Row(
@@ -233,27 +236,35 @@ internal fun VmContextRow(
             .padding(bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Color(0xCCFFFFFF))
-                .border(1.dp, PilotColors.Line, RoundedCornerShape(50))
-                .clickable(onClick = onChooseVm)
-                .padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PIcon(PilotIcons.Phone, 15.dp, PilotColors.Primary)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (targetLabel != null) "$targetLabel · 虚拟手机" else "选择虚拟手机",
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = PilotColors.InkSoft,
-            )
-            Spacer(Modifier.width(5.dp))
-            PIcon(PilotIcons.ChevronDown, 13.dp, PilotColors.InkSoft)
+        Box(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xCCFFFFFF))
+                    .border(1.dp, PilotColors.Line, RoundedCornerShape(50))
+                    .clickable(onClick = onChooseVm)
+                    .padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PIcon(PilotIcons.Phone, 15.dp, PilotColors.Primary)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (targetLabel != null) "$targetLabel · 虚拟手机" else "选择虚拟手机",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PilotColors.InkSoft,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(5.dp))
+                PIcon(PilotIcons.ChevronDown, 13.dp, PilotColors.InkSoft)
+            }
         }
-        Spacer(Modifier.weight(1f))
+        if (targetState != null) {
+            VmPowerPill(state = targetState, onClick = onTogglePower)
+            Spacer(Modifier.width(6.dp))
+        }
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
@@ -269,6 +280,59 @@ internal fun VmContextRow(
             Spacer(Modifier.width(3.dp))
             PIcon(PilotIcons.ChevronRight, 11.dp, PilotColors.PrimaryDeep)
         }
+    }
+}
+
+@Composable
+private fun VmPowerPill(
+    state: Int,
+    onClick: () -> Unit,
+) {
+    val busy = state == VmState.STARTING || state == VmState.STOPPING
+    val running = state == VmState.RUNNING
+    val background = when {
+        busy -> Color(0xFFF1F4F2)
+        running -> PilotColors.AmberSoft
+        else -> Color(0xCCFFFFFF)
+    }
+    val border = if (running) Color(0xFFF0DDBB) else PilotColors.Line
+    val foreground = when {
+        busy -> Color(0xFF7C9085)
+        running -> Color(0xFF8E6A28)
+        else -> PilotColors.PrimaryDeep
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(background)
+            .border(1.dp, border, RoundedCornerShape(50))
+            .clickable(enabled = !busy, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (busy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(11.dp),
+                color = foreground,
+                strokeWidth = 1.5.dp,
+            )
+        } else {
+            PIcon(if (running) PilotIcons.Power else PilotIcons.Play, 12.dp, foreground)
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(
+            when (state) {
+                VmState.STARTING -> "启动中"
+                VmState.STOPPING -> "停止中"
+                VmState.RUNNING -> "关机"
+                else -> "开机"
+            },
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = foreground,
+            maxLines = 1,
+        )
     }
 }
 

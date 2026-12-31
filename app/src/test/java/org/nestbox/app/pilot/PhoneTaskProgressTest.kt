@@ -82,11 +82,12 @@ class PhoneTaskProgressTest {
     }
 
     @Test
-    fun agentToolSchemasIncludeThePlanToolExactlyOnce() {
+    fun agentToolSchemasIncludePlanAndPowerToolsExactlyOnce() {
         val names = AGENT_TOOL_JSONS.map { JSONObject(it).getString("name") }
-        assertEquals(10, names.size)
+        assertEquals(11, names.size)
         assertEquals(names.size, names.toSet().size)
         assertTrue("set_task_plan" in names)
+        assertTrue("vm_power" in names)
         val plan = JSONObject(SET_TASK_PLAN_TOOL_JSON)
         assertEquals("object", plan.getJSONObject("parameters").getString("type"))
         assertTrue(
@@ -95,5 +96,12 @@ class PhoneTaskProgressTest {
         assertTrue(
             plan.getJSONObject("parameters").getJSONObject("properties").has("current"),
         )
+        val power = JSONObject(VM_POWER_TOOL_JSON)
+        assertEquals("object", power.getJSONObject("parameters").getString("type"))
+        val action = power.getJSONObject("parameters")
+            .getJSONObject("properties")
+            .getJSONObject("action")
+        assertEquals("start", action.getJSONArray("enum").getString(0))
+        assertEquals("stop", action.getJSONArray("enum").getString(1))
     }
 }

@@ -60,7 +60,7 @@ failed request.
 
 When a target virtual phone is selected, cloud chat also sends the nine
 phone-action tool definitions from `PHONE_TOOL_JSONS` plus the `set_task_plan`
-tool. Each protocol uses its native shape:
+and `vm_power` tools. Each protocol uses its native shape:
 
 - **OpenAI-compatible Chat**: `tools: [{type:"function", function:{name,
   description, parameters}}]`. An assistant message's
@@ -78,11 +78,13 @@ tool. Each protocol uses its native shape:
   parts (including `functionCall` and `thoughtSignature`) are replayed, and
   results are sent back as user `functionResponse` parts.
 
-`CloudAgent` executes every requested phone-action call through the same
-`PhoneTools` and `VirtualPhone` path as local chat, so the same blocking payment
-confirmation dialog applies. `set_task_plan` is intercepted by the agent and
-updates the shared `PhoneTaskReporter` for the inline task card in the
-conversation; it never touches the virtual phone. There is no fixed
+`CloudAgent` routes every requested call through `AgentToolExecutor`. Phone
+actions use the same `PhoneTools` and `VirtualPhone` path as local chat, so the
+same blocking payment confirmation dialog applies. `set_task_plan` updates the
+shared `PhoneTaskReporter` for the inline task card and never touches the
+virtual phone. `vm_power` controls the whole virtual phone's start/stop state
+through `AndroidVirtualMachinePower`/`VmClient`, waits for the resulting state
+and returns it without touching the guest UI or host phone. There is no fixed
 model-request or tool-call budget; repeated
 identical calls with the same arguments only add an advisory `loop_hint` to the
 tool result and still execute. It sums provider-reported output tokens over
@@ -233,11 +235,15 @@ On 2026-12-30 the following were checked:
   current 1), the second requested `open_settings` with `{"section":"wifi"}`,
   and the third returned final text. The shared `PhoneTaskReporter` observed
   the plan and the completed action; the reply arrived in about 1.9 seconds
-  with 16 output tokens over three rounds. All requests carried the ten agent
+  with 16 output tokens over three rounds. All requests carried the eleven agent
   tools; the second carried the plan tool's `role:"tool"` result and the third
   the open_settings result. Wi-Fi Settings was visible in the guest afterwards.
   A second scripted check then ran 13 tool rounds with 26 `read_screen` calls
   across 14 HTTP requests without hitting any fixed round or tool-call limit.
+  A third check passed a fake `VirtualMachinePower` and sent `vm_power` stop; it
+  verified the `state:"stopped"` tool result, task-card action, eleven tool
+  definitions and 10 output tokens over two rounds without changing the real
+  guest.
 - A real relay configured by the user was exercised from the chat UI. A
   prompted task, “Use set_task_plan first with 3 steps, then open Settings and
   open Wi-Fi settings.”, showed the inline task card with “分身正在操作” and
@@ -247,3 +253,10 @@ On 2026-12-30 the following were checked:
   through the same relay opened NetEase and played a requested song; a pre-fix
   “点歌囚鸟” request hit the removed 12/24 caps. A real retry of that exact
   prompt after the fix remains for the user to confirm.
+- The same real DeepSeek relay was exercised from the chat UI with `vm_power`:
+  prompt “Use set_task_plan first with 3 steps, then stop the virtual phone with
+  vm_power, start it again with vm_power, and tell me the final state.” logged
+  successful stop and start calls. The VM row changed 关机 → 开机 → 启动中 →
+  关机, the inline task card showed “第 2 / 3 步 · 正在关闭虚拟手机”, and the
+  final reply reported running in 19.3 seconds; the host's running notification
+  returned and no crash occurred.
