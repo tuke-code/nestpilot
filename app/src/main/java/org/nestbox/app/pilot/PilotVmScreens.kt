@@ -65,6 +65,7 @@ import java.util.Locale
 private data class OfficialRom(val assetId: String, val title: String, val badge: String)
 
 private val officialRoms = listOf(
+    OfficialRom("nbox-14-arm64", "Android 14", "14"),
     OfficialRom("nbox-13-arm64", "Android 13", "13"),
     OfficialRom("nbox-12-arm64", "Android 12", "12"),
     OfficialRom("nbox-11-arm64", "Android 11", "11"),
