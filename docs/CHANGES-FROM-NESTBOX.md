@@ -628,6 +628,9 @@ unsafe-version block**.
   stays permissive and the Goldfish HAL services remain visible. The default
   profile restores the original property files and removes the created
   copies; the default profile's `ro.hardware` is still ranchu.
+  **Resolved in 1.0.13**: the clipboard regression was reproduced and fixed
+  with the narrow-window helper and camera-provider restart described below;
+  the Android 13 camera and fingerprint providers were then verified working.
 
 ### Upstream Nestbox 0.7.4 merge (Android 14)
 
@@ -668,6 +671,96 @@ release.
   and the in-phone panel reported Android 14 with engine 1.0.12; both virtual
   phones were running at the end of the check.
 
+### Jiqiao 1.0.13 (Android 12+ clipboard bridge fix and Android 14 release)
+
+`main` bumps the app to `versionName = "1.0.13"` / `versionCode = 10013`.
+This is the first GitHub Release since `v1.0.1`; it rolls up the 1.0.2–1.0.12
+work above, the upstream Nestbox 0.7.4 merge (Android 14) and the fix below.
+User-facing notes are in `docs/releases/1.0.13.md`.
+
+- **Regression reproduced**: AOSP Android 12+ `ClipboardService` creates its
+  `EmulatorClipboardMonitor` only when `ro.boot.qemu` is 1 at class
+  initialization. With the identity profiles setting that property to 0, the
+  Android 13 spoofed VM's host clipboard sync failed: the host logged
+  `NestboxClip: gave the guest 27 characters`, but Ctrl+V in a guest text
+  field wrote nothing. The Android 14 default profile (`ro.boot.qemu=1`)
+  pasted the host text correctly. The regression is in the profile's hidden
+  QEMU flag, not in host clipboard code.
+- **Attempts rejected**: a boot-time `ro.boot.qemu=1` followed by setting 0 at
+  `sys.boot_completed` and restarting the camera provider fixed clipboard and
+  camera, but testing showed that an app process still read
+  `Build.IS_EMULATOR=true`: zygote preloads `android.os.Build` while the
+  property is 1, and every app inherits that cached static field. The
+  emulated camera provider also reported 0 cameras when it started during the
+  1 window. A solution that trades the clipboard failure for an emulator flag
+  in every app is not acceptable.
+- **Fix**: profiles keep `ro.boot.qemu=0` at boot, so zygote, `Build` and the
+  camera provider all initialize with the final value.
+  - For non-default profiles on API 31+, `DeviceProfiles.applyImageProperties`
+    adds this hook to the patched init script and installs a small arm64
+    helper (mode 0755) at `/data/local/tmp/clipbridge`:
+    `on property:sys.system_server.start_count=*` →
+    `exec_background /data/local/tmp/clipbridge monitor`.
+  - The helper waits for `system_server`, sets `ro.boot.qemu=1`, watches
+    `/proc/<system_server>/task/*/comm` for the `ClipboardService` handler
+    thread, restores `ro.boot.qemu=0`, and runs
+    `setprop ctl.restart vendor.camera-provider-2-7-google`. The clipboard
+    bridge is created before that handler thread starts; the camera provider
+    is restarted after the property is back at 0. If the thread does not
+    appear within 60 seconds, it restores 0 and exits with an error. If it
+    starts after ClipboardService already exists, it leaves the property
+    alone.
+  - The helper writes the mapped bionic property area directly (the property
+    service refuses to change any `ro.*` after boot), using bionic's seqlock,
+    serial-length and dirty-backup protocol, and validates the property-area
+    magic/version and `prop_info` name before writing. It is silent on
+    success; errors go to stderr. This is the same low-level operation as
+    Magisk's `resetprop`, but limited to `ro.boot.qemu` with `monitor`/`hide`
+    modes.
+  - Source is `app/src/main/cpp/clipbridge.c`. The `buildClipbridge` Gradle
+    task compiles it from source using the pinned NDK clang as the
+    `clipbridge` asset; `VmService` reads that asset and passes the bytes to
+    `DeviceProfiles.prepare`. Every profile application removes the previous
+    helper and installs the one it needs; **Nestbox default** leaves none.
+    The helper/hook are not installed for API <31, where the original boot
+    behavior (0, no helper) is retained.
+  - `DeviceProfilesTest` adds Android 13 (API 33) and API 30 cases, the
+    missing-helper fail-closed case, CRLF/idempotence for the init hook, and
+    existing profile-switch/restore coverage. Debug `TestRunnerActivity`
+    gained an optional `--ei slot N` for starting a second VM in a specific
+    slot during this verification; it is not compiled into release builds.
+- **Verification**: the JVM suite has 274 passing tests. On the SM-F926N
+  (Android 14 host) with the debug APK:
+  - Android 13 `android-13-nestbox`, Samsung Galaxy Note20 profile:
+    booted with `sys.boot_completed=1`; the boot cmdline kept
+    `androidboot.qemu=0`, the manifest kept `ro.boot.qemu=0` and
+    `ro.kernel.qemu=0`, and the final `getprop` also returned 0 after the
+    helper window. An app process logged `Build.IS_EMULATOR=false` and
+    `SystemProperties.get(ro.boot.qemu)=0`. Host→guest paste wrote the full
+    test string (`JIQIAO_MONITOR13_20270102C`); guest→host copy produced
+    `NestboxClip: the guest copied 26 characters`. `dumpsys media.camera`
+    reported 3 devices (2 normal/public); `dumpsys fingerprint` reported
+    `Fingerprint21`, sensor 0 and 0 HAL deaths. `ro.hardware=qcom`,
+    `ro.hardware.egl=adreno`, `ro.hardware.vulkan=ranchu` and the Goldfish
+    services remained.
+  - Android 14 `android-14-nestbox`, default profile: booted API 34 with
+    `ro.boot.qemu=1`, `ro.kernel.qemu=1`, `ro.hardware=ranchu`; host→guest
+    paste wrote `JIQIAO_A14_FINAL_20270102D`, and guest→host copy reported
+    26 characters. `FingerprintProvider/default` was active with 0 HAL
+    deaths. `dumpsys media.camera` reported 0 cameras; that is an upstream
+    Android 14 image limitation (it has no camera HAL libraries), not an
+    effect of these scripts or aliases. The default profile had no helper
+    file and its original `init.ranchu.rc`.
+  - `SettingsTest` (6), `DisplayMenuTest` (6) and `BrandingIdentityTest` (2)
+    pass on the final debug build. Test apps, temporary files and screenshots
+    were removed; both virtual phones were left running.
+- **Release**: `v1.0.13` is tagged after `main` CI passes; the GitHub Actions
+  release workflow builds the unsigned release, signs it with the Jiqiao key,
+  publishes `jiqiao-1.0.13.apk` and `SHA256SUMS`, and uses
+  `docs/releases/1.0.13.md`. Android 14 ROM support, including
+  `nbox-14-arm64` in ROM management and the 489 MB ROM, ships publicly for
+  the first time with this release.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the
@@ -682,7 +775,7 @@ activities/services in `app` (`VmService*`, `DisplayActivity`,
 
 | File | Change |
 | --- | --- |
-| `app/build.gradle.kts` | `applicationId` is `org.nestpilot.app` (namespace stays `org.nestbox.app`); the 1.0.1 release uses `versionCode` 10001, `versionName` `1.0.1`. The legacy `kotlinOptions` block was migrated to `compilerOptions` for Kotlin 2.4.0, and the official `com.google.ai.edge.litertlm:litertlm-android:0.21.0` runtime was added for local models. |
+| `app/build.gradle.kts` | `applicationId` is `org.nestpilot.app` (namespace stays `org.nestbox.app`); the 1.0.13 release uses `versionCode` 10013, `versionName` `1.0.13`. The legacy `kotlinOptions` block was migrated to `compilerOptions` for Kotlin 2.4.0, and the official `com.google.ai.edge.litertlm:litertlm-android:0.21.0` runtime was added for local models. The `buildClipbridge` task compiles `app/src/main/cpp/clipbridge.c` for arm64 Android 12+ with the NDK clang and packages it as the `clipbridge` asset for `DeviceProfiles`. |
 | `gradle/libs.versions.toml` | Kotlin plugin version raised from 2.2.20 to 2.4.0, required by the LiteRT-LM Kotlin metadata. |
 | `app/src/main/AndroidManifest.xml` | Added `.pilot.PilotActivity` as the MAIN/LAUNCHER activity with `adjustResize`; `MainActivity` no longer has a launcher filter and is not exported. It remains in the source for compatibility. `usesCleartextTraffic="true"` lets explicitly configured custom HTTP endpoints work; built-in providers and connection checks still require HTTPS. |
 | `app/src/main/res/values/strings.xml`, `values-zh/strings.xml` | `app_name` is `机巧` / `Jiqiao`; pairing notifications, checks and the in-phone menu use the new brand. Upstream signing, licence and project attribution text remains Nestbox. |
@@ -792,12 +885,13 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/OpenAiChatStreamAccumulatorTest.kt` | JVM tests for SSE content accumulation, fragmented tool-call assembly, usage and malformed chunks. |
 | `app/src/androidTest/java/org/nestbox/app/PilotTaskResilienceUiTest.kt` | Compose device tests for the paused checkpoint card, target mismatch warning and action-log sheet with before/after previews. |
 | `app/src/androidTest/java/org/nestbox/app/pilot/VirtualPhoneRiskGateTest.kt` | Device tests that a delete tap waits for confirmation, denial skips the tap and approval taps exactly once. |
-| `app/src/main/java/org/nestbox/app/DeviceProfiles.kt` | Three Android 13 device identity profiles, validation matching the runtime property limits, `rom.base.json` backup and atomic `rom.json` preparation/switching. |
+| `app/src/main/java/org/nestbox/app/DeviceProfiles.kt` | Three Android 13 device identity profiles, validation matching the runtime property limits, `rom.base.json` backup and atomic `rom.json` preparation/switching; build-label/property text edits, qemu/hardware/EGL aliases, sensor-vendor labels, effective-identity reads, and the Android 12+ clipboard-window helper hook/installation. |
+| `app/src/main/cpp/clipbridge.c` | Arm64 guest helper (`monitor`/`hide`) that temporarily raises `ro.boot.qemu` for ClipboardService initialization, restores 0, and restarts the emulated camera provider; validates and writes the mapped bionic property area directly. |
 | `app/src/main/java/org/nestbox/app/pilot/PilotAutomation.kt` | Task-template/schedule records, JSON codec, SharedPreferences store, AlarmManager scheduling/cancellation, boot/time-change receiver and `PilotActivity` launch intent. |
 | `app/src/main/java/org/nestbox/app/pilot/PilotAutomationScreens.kt` | Templates page, schedules page, template editor, target/time/repeat schedule editor and exact-alarm hint. |
 | `app/src/main/java/org/nestbox/app/pilot/ChatBackup.kt` | ZIP backup writer/validator (bounded entries and sizes, path traversal checks), staged extraction, image copying under fresh names and snapshot path rewriting. |
 | `app/src/main/java/org/nestbox/app/pilot/PilotUpdateDialog.kt` | Pilot-themed update result dialog (version comparison, ROM update names, partial-check warning, release page). |
-| `app/src/test/java/org/nestbox/app/DeviceProfilesTest.kt` | JVM tests for profile uniqueness, runtime-safe values, base-manifest preservation, profile switching and default restore. |
+| `app/src/test/java/org/nestbox/app/DeviceProfilesTest.kt` | JVM tests for profile uniqueness, runtime-safe values, base-manifest preservation, profile switching, default restore, build-label/property edits, and the Android 12+ clipboard-helper hook/API split/installation. |
 | `app/src/test/java/org/nestbox/app/pilot/AutomationCodecTest.kt` | JVM tests for template/schedule encode/decode, invalid-entry filtering and next-run calculation. |
 | `app/src/test/java/org/nestbox/app/pilot/ChatBackupTest.kt` | JVM tests for ZIP round-trip with images/text, image renaming and path mapping, traversal/unknown-file/wrong-format rejection. |
 | `app/src/androidTest/java/org/nestbox/app/pilot/ChatBackupStateTest.kt` | Device state test for rename, backup export, merge import, replace-all import, checkpoint/target handling and pruning live images. |
@@ -1476,29 +1570,38 @@ mandatory:
   originals for **Nestbox default**. They also set `ro.boot.qemu=0`,
   `ro.kernel.qemu=0`, `ro.hardware=qcom` and `ro.hardware.egl=adreno`,
   supported on this image by copies of its ranchu init/HWC/EGL modules and
-  the harmless fstab. CPU ABI and kernel internals remain virtual,
+  the harmless fstab. On Android 12+ the guest hook and helper restore
+  `ro.boot.qemu=0` after ClipboardService initializes its clipboard bridge and
+  restart the emulated camera provider; host↔guest clipboard sync was verified
+  both ways on Android 13 and 14, and the Android 13 profile kept
+  `Build.IS_EMULATOR=false`, 3 camera devices and the active fingerprint
+  provider. CPU ABI and kernel internals remain virtual,
   `ro.bootloader` remains `unknown`, `ro.boot.selinux` cannot be set by a
   profile and remains `permissive`, and Goldfish HAL services plus
-  `ro.hardware.vulkan=ranchu` remain. `ro.boot.qemu=0` may stop Android 12+
-  clipboard sync, and other HAL lookups may be affected by `ro.hardware=qcom`.
+  `ro.hardware.vulkan=ranchu` remain. Other generic HAL lookups still have no
+  aliases.
   Apps can still detect the virtual environment and this cannot satisfy Play
   Integrity or anti-cheat checks. Soda Music still shows its own version/risk
   block after these changes (even after clearing its app data and passing
   its first-run consent); it had reached the consent page after the 1.0.11
   identity spoofing, but the later block returned during app initialization.
   Three Android 13 identities are supplied.
+- The upstream Android 14 ROM image does not include the camera HAL libraries;
+  its camera service reports 0 cameras. The fingerprint provider runs. This is
+  an image limitation, not an effect of these identity aliases; the Android 13
+  image with a spoofed profile enumerates 3 cameras.
 - System picture-in-picture applies to `DisplayActivity` (the full virtual
   phone display), not to the in-app chat preview. It depends on the device's
   PiP support and PiP app-op; the FPS overlay and panel are hidden while in PiP.
-- Upstream 0.7.3 rebuilt the Android 9, 12 and 13 ROMs; the Android 11 ROM is
-  unchanged from 0.7.1. A virtual phone keeps the ROM build it was created
-  from, so guest-side fixes require creating a new phone with the newer ROM;
-  data inside the old virtual phone is not migrated automatically. Host-side
-  runtime fixes apply to existing phones after updating the app and
-  restarting them.
+- Upstream 0.7.4 added the Android 14 ROM (64-bit only); the Android 9, 12 and
+  13 builds from 0.7.3 and the unchanged Android 11 build remain current. A
+  virtual phone keeps the ROM build it was created from, so guest-side fixes
+  require creating a new phone with the newer ROM; data inside the old virtual
+  phone is not migrated automatically. Host-side runtime fixes apply to
+  existing phones after updating the app and restarting them.
 - The update check does not download an APK. Under a GitHub API rate limit it
   falls back to the public Atom feed, which lacks the asset/ROM list, so ROM
-  updates are skipped and the Pilot dialog says so. Nestbox 0.7.2/0.7.3's
+  updates are skipped and the Pilot dialog says so. Nestbox 0.7.2–0.7.4's
   in-app self-updater and check-on-open behavior are intentionally not
   included; Jiqiao keeps its own explicit check and release channel.
 - Phone operation supports local models whose metadata advertises function

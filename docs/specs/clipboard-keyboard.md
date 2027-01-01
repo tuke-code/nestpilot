@@ -63,6 +63,16 @@ same service (syscalls.md section 15.2); the messages are the same:
 - the host sends text → it becomes the guest's clipboard for every user,
   and the guest does not send it back.
 
+With a fake identity profile on Android 12+, the boot value must stay 0 so
+zygote's cached `Build.IS_EMULATOR` remains false. The app then installs a
+small guest helper (`clipbridge`, source in
+`app/src/main/cpp/clipbridge.c`) and an init hook started from
+`sys.system_server.start_count`. The helper temporarily sets `ro.boot.qemu=1`
+while system_server creates this clipboard service, waits for the
+`ClipboardService` handler thread (the clipboard bridge is constructed before
+that thread starts), restores 0, and restarts the emulated camera provider.
+See `docs/CHANGES-FROM-NESTBOX.md` for the verified behavior.
+
 The pipe hub hands the connection to `clip.rs` once the service is named.
 A new connection replaces the old one. Whatever the host set before the
 guest connected is sent as soon as it does.
