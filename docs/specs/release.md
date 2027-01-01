@@ -2,7 +2,7 @@
 
 Status: card R8, done 2026-11-28. The first release, 0.1.0, was made with
 the pipeline below and published at
-`github.com/BrainCluster/nestbox/releases/tag/v0.1.0` (section 8). 0.7.1 (2026-12-30) carries new builds of the Android 9, 11, 12 and 13 ROMs from its tag's `guest/`, and the same 4.4, 5.1 and 7.1 builds as 0.7.0. 0.7.0 (2026-12-29) carries new builds of all seven ROMs, made on 2026-12-28 and 2026-12-29 from its tag's `guest/`. 0.6.5 (2026-12-28) carries the same seven ROM builds as 0.6.4; `guest/` at its tag has two sound patches (`frameworks_av`, `frameworks_wilhelm`) that they do not have yet. 0.6.4 (2026-12-27) carries the same seven ROM builds as 0.6.3 (`guest/` did not change). 0.6.3 (2026-12-26) carries new builds of the Android 5.1, 7.1, 9, 12 and 13 ROMs from its tag's `guest/`, and the same 4.4 and 11 builds as 0.6.2. 0.6.2 (2026-12-26) carries the same seven ROM builds as 0.6.1 (`guest/` did not change). 0.6.1 (2026-12-26) carries the same seven ROM builds as 0.6.0 (`guest/` did not change). 0.6.0 (2026-12-25) carries new builds of the Android 4.4, 5.1 and 7.1 ROMs from its tag's `guest/`, and the same 9, 11, 12 and 13 builds as 0.5.0. 0.5.0 (2026-12-22) carries the same seven ROM builds as 0.4.2 (`guest/` did not change). 0.4.2 (2026-12-20) carries the same seven ROM builds as 0.4.1 (`guest/` did not change). 0.4.1 (2026-12-19) carries the same seven ROM builds as 0.4.0 (`guest/` did not change). 0.4.0 (2026-12-17) carries the same seven ROM builds as 0.3.0 (`guest/` did not change). 0.3.0 (2026-12-15) carries a rebuilt Android 4.4 ROM (`gralloc44.py`, built from `guest/` as at its tag) and the same other six ROM builds as 0.2.3. 0.2.2 (2026-12-11) adds Nestbox's Android 11, 12 and 13 ROMs, built from its tag's `guest/` (rom-build.md section 11), and carries the same four older ROM builds as 0.2.0 (their sources are unchanged in effect: `guest/`'s changes apply to Android 10 and later). 0.2.1 (2026-12-11) carries the same four ROM builds as 0.2.0 (`guest/` did not change). 0.2.0 (2026-12-08) carries all four of Nestbox's ROMs, rebuilt from its
+`github.com/BrainCluster/nestbox/releases/tag/v0.1.0` (section 8). 0.7.3 (2027-01-01) carries the same seven ROM builds as 0.7.2 (`guest/` did not change). 0.7.2 (2027-01-01) was made a pre-release on the day it came out: new Android 11 to 13 guests never finished their first boot (syscalls.md, `adbd`). It carries new builds of the Android 9, 12 and 13 ROMs, made on 2026-12-31 from `guest/` at b17097e or just before it, and the same 4.4, 5.1, 7.1 and 11 builds as 0.7.1; `guest/` at its tag has two patches (`pendingsurface.py`, `satellites.py`) that no ROM has yet: `nb-run` makes the same changes at boot. 0.7.1 (2026-12-30) carries new builds of the Android 9, 11, 12 and 13 ROMs from its tag's `guest/`, and the same 4.4, 5.1 and 7.1 builds as 0.7.0. 0.7.0 (2026-12-29) carries new builds of all seven ROMs, made on 2026-12-28 and 2026-12-29 from its tag's `guest/`. 0.6.5 (2026-12-28) carries the same seven ROM builds as 0.6.4; `guest/` at its tag has two sound patches (`frameworks_av`, `frameworks_wilhelm`) that they do not have yet. 0.6.4 (2026-12-27) carries the same seven ROM builds as 0.6.3 (`guest/` did not change). 0.6.3 (2026-12-26) carries new builds of the Android 5.1, 7.1, 9, 12 and 13 ROMs from its tag's `guest/`, and the same 4.4 and 11 builds as 0.6.2. 0.6.2 (2026-12-26) carries the same seven ROM builds as 0.6.1 (`guest/` did not change). 0.6.1 (2026-12-26) carries the same seven ROM builds as 0.6.0 (`guest/` did not change). 0.6.0 (2026-12-25) carries new builds of the Android 4.4, 5.1 and 7.1 ROMs from its tag's `guest/`, and the same 9, 11, 12 and 13 builds as 0.5.0. 0.5.0 (2026-12-22) carries the same seven ROM builds as 0.4.2 (`guest/` did not change). 0.4.2 (2026-12-20) carries the same seven ROM builds as 0.4.1 (`guest/` did not change). 0.4.1 (2026-12-19) carries the same seven ROM builds as 0.4.0 (`guest/` did not change). 0.4.0 (2026-12-17) carries the same seven ROM builds as 0.3.0 (`guest/` did not change). 0.3.0 (2026-12-15) carries a rebuilt Android 4.4 ROM (`gralloc44.py`, built from `guest/` as at its tag) and the same other six ROM builds as 0.2.3. 0.2.2 (2026-12-11) adds Nestbox's Android 11, 12 and 13 ROMs, built from its tag's `guest/` (rom-build.md section 11), and carries the same four older ROM builds as 0.2.0 (their sources are unchanged in effect: `guest/`'s changes apply to Android 10 and later). 0.2.1 (2026-12-11) carries the same four ROM builds as 0.2.0 (`guest/` did not change). 0.2.0 (2026-12-08) carries all four of Nestbox's ROMs, rebuilt from its
 tag's `guest/` on one pod (`build/pod-all.sh`, 1 h 40 min). Code: `tools/nb.py release`,
 `.github/workflows/release.yml`, `app/.../Updates.kt`,
 `runtime/nb-supervisor/src/rompkg.rs` (ROM updates).
@@ -67,7 +67,8 @@ carries a second build signed with AOSP's public test platform key,
 `guest-net/aosp-platform-test.p12` (password `android`), converted from
 AOSP's `build/target/product/security/platform.pk8` and `.x509.pem`:
 registering a network needs a signature permission there (network.md
-section 6). That key is AOSP's published test key, not a secret.
+section 6). That key is AOSP's published test key, not a secret. NestboxLocation
+(`guest-location/`, gps.md section 5) is signed with it too.
 
 ## 4. Making a release
 
@@ -84,6 +85,13 @@ python tools/nb.py release finish 0.1.0 --publish
 
 Push `main` first and wait until CI passes before you push the tag: the
 release is built from the tagged commit.
+
+Before the tag, make a **new** virtual phone from every ROM the release
+carries, with the release's code: `nb.py instrument --class
+org.nestbox.app.VmJobsTest --arg rom_id=<id>` does it and checks that
+Android stays up. 0.7.2 was
+tested only in guests that were set up already, and new ones crashed in
+their first boot.
 
 `release finish` downloads CI's `nestbox-<version>-unsigned.apk` from the
 draft, signs it with `apksigner` (`--alignment-preserved`, v2 and v3), checks
@@ -192,9 +200,10 @@ the published APK and ship ours. Things its reviewers will ask about:
 - the APK carries native executables named `lib*.so`, which Android runs
   from `nativeLibraryDir` (they are built from `runtime/` in the same
   build);
-- `assets/guest/NestboxNet.apk`, `assets/guest/NestboxNet-platform.apk`
-  and `assets/guest/NestboxDisplay.apk` are built from `guest-net/` and
-  `guest-display/` in the same build (signed with the published keys
+- `assets/guest/NestboxNet.apk`, `assets/guest/NestboxNet-platform.apk`,
+  `assets/guest/NestboxDisplay.apk` and `assets/guest/NestboxLocation.apk`
+  are built from `guest-net/`, `guest-display/` and `guest-location/` in the
+  same build (signed with the published keys
   below);
 - `guest-net/nestboxnet-public.p12` and `guest-net/aosp-platform-test.p12`
   are binary files, keys published on purpose (section 3);
@@ -207,8 +216,9 @@ Obtainium needs nothing: it reads GitHub releases and picks
 
 ## 6. The app online
 
-The app goes online only when the user asks (docs/PLAN.md: no telemetry,
-no network access but user-initiated downloads):
+The app goes online by itself only for the update check when it is opened
+(from 0.7.3, the maintainer's decision of 2027-01-01); everything else the user
+asks for (docs/PLAN.md: no telemetry):
 
 - **Get** next to a system in the Systems tab's Download list
   (`RomCatalog.kt`): the release's ROMs, each at
@@ -226,14 +236,39 @@ no network access but user-initiated downloads):
   the manifest (`<id>.json`) of each installed ROM the release carries, not
   of the others. It compares the tag with the app's version and each
   manifest's `build.version` with the installed ROM's, and says what it
-  found. For a newer app it opens the release page in the browser, and the
-  user installs the APK. Installed ROMs with a later build get an
+  found. A newer app is installed with **Update** (section 6.1); the release
+  page is a button beside it. Installed ROMs with a later build get an
   **Update** button on the Systems tab, whose icon shows how many there
   are; it downloads the release's package, which replaces the installed
   build (section 7). The builds found are kept in the app, so the buttons
   stay until the ROM is updated. ROMs the importer would not replace
-  (unsigned, or without a build version) get none. Nothing else is sent,
-  and nothing is checked on its own.
+  (unsigned, or without a build version) get none. Nothing else is sent.
+- **Check when Nestbox opens** in the same menu, on by default: the same
+  check when the app is opened, at most every 15 minutes. A newer app is
+  offered on a card on the home screen, newer ROMs by the Systems tab's
+  number; without a connection nothing is said.
+
+### 6.1 The app's own update
+
+**Update** in the dialog (`AppUpdate.kt`) downloads `nestbox-<version>.apk`
+into the app's cache and hands it to Android's `PackageInstaller`:
+
+1. The address must be in this project's releases, and the size and SHA-256
+   must be the ones GitHub's answer gives for the file (`size`, `digest`).
+   A release without them has no **Update**, only its page.
+2. The APK must be this app, signed with the key of the installed one, and
+   newer. Android refuses anything else too, but only after the phones were
+   stopped. So a copy someone else signed (a debug build, another shop's)
+   says that it cannot be updated from here.
+3. The virtual phones that run are stopped as with **Stop**: Android kills
+   the processes of an app it replaces. If one does not stop in a minute,
+   the update is given up.
+4. Android asks the user, the first time also whether Nestbox may install
+   apps (`REQUEST_INSTALL_PACKAGES`). Nestbox closes; the phones and ROMs
+   stay, as with any update.
+
+**Cancel** works until the user has answered Android. The download runs
+while the app is open and starts from the beginning after a failure.
 
 ## 7. ROM updates
 
@@ -263,6 +298,8 @@ key, `fixtures/update-rom.pub`).
 | `release verify --unsigned <other checkout> --signed <finish's APK>` | reproduced |
 | `UpdatesTest` (unit) | 3/3 |
 | `HomeScreenTest` (on the phone) | 10/10, with the update dialog and the download address |
+| `AppUpdateTest` (on the phone, 2027-01-01) | 3/3: damaged, cancelled, wrong APKs |
+| `AppUpdateInstallTest` (by hand, a copy with its own id, 2027-01-01) | 0.7.0 to 0.7.2 with a running Android 4.4: it stops in 4 s, Android asks, the phone is kept and starts again; **Cancel** leaves everything |
 | `UpdatesCheckTest` (on the phone, against GitHub) | passes: "no release yet" |
 | `rom test` (an update) | passes |
 | `guest test m5` on Google's image, NestboxNet with its new key | 10/10 |

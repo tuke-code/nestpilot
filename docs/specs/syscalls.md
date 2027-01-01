@@ -214,6 +214,18 @@ anonymous (the `execmod` fallback above); the file stays as it is. Nothing is
 done where the processor keeps the length (nb-a32, old phones). Of 880 old
 games 19 have such code. Test: `nb.py guest cprog vfpvec --arm32`.
 
+**Misaligned accesses** (2027-01-01, arm32). A processor takes `ldr` and `str`
+at any address, but `ldrd`, `strd`, `ldm`, `stm`, `vldr`, `vstr`, `vldm` and
+`vstm` only at a multiple of four. 32-bit kernels do such an access for the
+program; most 64-bit ones send `SIGBUS`. Old games have them, and so has the
+guest's own OpenGL ES library: a command whose length is no multiple of four
+leaves its buffer misaligned for the next, which Android 11's compiler writes
+with `strd`. The shim's `SIGBUS` handler does what the 32-bit kernel did
+(`align.rs`). Not done: pushes (`sp` is never misaligned) and NEON's loads
+with an alignment of their own, which 32-bit kernels refuse too. Any other
+fault, or a `SIGBUS` that was sent, puts the guest's action in place for good
+and reaches it. Test: `nb.py guest cprog align --arm32`.
+
 ## 10. Signals (card H3; spike S2 showed a blocked `SIGSYS` is fatal)
 
 The guest must never block, ignore or replace `SIGSYS`, and must not notice
@@ -224,6 +236,7 @@ that it cannot.
 | `rt_sigaction(SIGSYS, …)` | do not pass. Store the guest's `sigaction` in `state.sig`, return the previously stored one. The guest's handler is never called for our traps |
 | `rt_sigaction` (other signals) | pass with `SIGSYS` removed from `sa_mask`, so it is not blocked while the guest's handler runs |
 | `sigaction` (arm32, the old call) | done as `rt_sigaction` with the same rules. 32-bit bionic's `sigaction()` uses it (its `sigset_t` is too small for `rt_sigaction`); untrapped, it replaced the shim's handler and the next trap killed the process with `SIGSYS` |
+| either, for `SIGBUS`, arm32 | every program has the shim's handler, in front of its own or alone (`misaligned` in `trap.rs`); queries give the guest's back. See misaligned accesses below |
 | either, for `SIGSEGV` with a handler, arm32 | the shim's own handler goes in front (`old_code` in `trap.rs`); queries give the guest's back. Phones of Android 2's time ran code from any readable memory, and Marmalade ("Airplay") games copy theirs into `malloc`'s: a jump into private anonymous read-write memory makes that mapping executable and goes on. If the mapping also holds the thread's stack, SELinux refuses that (`execstack`: it looks where the stack pointer is during the call), so the shim makes the call with the pointer outside it and all signals blocked. Any other fault, or a `SIGSEGV` that was sent, puts the guest's handler in place for good and reaches it. `tools/guest/oldcode.c` (`nb.py guest cprog oldcode --arm32`): 9 checks |
 | `rt_sigprocmask` | **never executed for real inside the handler**: the kernel restores the pre-trap mask from the signal frame on return and the change would be lost. The handler applies the change to `uc_sigmask` in the saved frame (minus `SIGKILL`, `SIGSTOP`, `SIGSYS`) and returns the previous value. Found the hard way in M1: without this the guest shell hangs in `wait`. When entered through the entry table there is no frame, and a real call with `SIGSYS` stripped is made |
 | `rt_sigsuspend`, `rt_sigtimedwait`, `ppoll`, `pselect6`, `epoll_pwait`, `signalfd4` | copy the mask, clear `SIGSYS`, pass |
@@ -323,6 +336,8 @@ Files the launcher writes and binds over guest paths:
 | `/proc/mounts`, `/proc/self/mounts` | static table (root, dev, devpts, proc, sysfs, system, cache, data; from Android 11 also `/mnt/pass_through/0/emulated`, where installd looks for the shared storage in which it deletes the files of an uninstalled app: they stayed, before 2026-12-31). Without it `vold` reads the host's mounts and tries to unmount them |
 | `/proc/filesystems` | static list |
 | `/sbin/adbd` | bound to a non-existent path so the service cannot start. The emulator image's adbd listens on TCP 5555, which would expose a guest root shell on the phone's network |
+| `/apex/com.android.adbd/bin/adbd` (Android 11 and later) | a script that only sleeps. `system_server` starts `adbd` itself when USB debugging is turned on, which the image's SdkSetup does at a new guest's first boot, and crashes if init cannot start it. It was hidden like the others up to 0.7.2, whose new guests therefore never finished their first boot |
+| `init.usb.rc` | a copy that also sets `persist.sys.usb.config` to `none` at `early-boot`: USB debugging is off. Init turns it on for every test build, and some apps do not run with it |
 | `/system/priv-app/MtpDocumentsProvider` (Android 7) | bound to a non-existent path. It asks vold for a FUSE mount the guest cannot have and crashed at every file picker; there is no USB port to serve |
 | `Camera2` in `/system/app`, `/system/product/app` and `/product/app` (Android 5.0 and later) | bound to a non-existent path. The app crashes without a camera; NestboxDisplay answers for it (display-input.md section 11) |
 | `/vendor/etc/permissions/android.hardware.bluetooth.xml` (Android 11 and later) | a file of `<unavailable-feature>` entries for cameras and Bluetooth, which the ROM's other files announce and the guest lacks |
@@ -719,7 +734,12 @@ runs none of Nestbox's loaders (the app, a supervisor), or one of another
 virtual phone. A pid of 0 or below is judged by the group's leader. A process
 that is gone or a zombie is left to the kernel.
 
-Android 14 also reads `cgroup.events` and may write `cgroup.kill`; neither
-is made here yet.
+Android 14 needs nothing more. Android 15 also waits on `cgroup.events` and
+kills through `cgroup.kill` where that exists; neither is made here yet.
+
+From Android 11 a program finds the groups' places in init's
+`/dev/cgroup_info/cgroup.rc`. Init writes none here, so nb-run binds one that
+names the guest's `/` as the cgroup v2 root (on 11 since 2026-12-31: every
+program that started logged some 40 errors without it).
 
 Test: `nb.py guest cprog cgroup`, also with `--arm32`.
