@@ -52,6 +52,20 @@ class ChatHistoryCodecTest {
                 id = 12,
                 role = ChatRole.ASSISTANT,
                 text = "已完成第一步。",
+                phoneActions = listOf(
+                    PhoneActionLogEntry(
+                        index = 1,
+                        tool = "tap_text",
+                        label = "点击「图库」",
+                        arguments = "text=图库",
+                        ok = true,
+                        outcome = "已点击「图库」。",
+                        verified = true,
+                        screenChanged = true,
+                        beforeScreen = "com.example.gallery：\"图库\" 可点",
+                        afterScreen = "com.example.gallery：\"照片\" 可点",
+                    ),
+                ),
                 metrics = ChatMetrics(
                     elapsedMs = 1_250,
                     outputTokens = 42,

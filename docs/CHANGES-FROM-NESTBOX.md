@@ -172,6 +172,66 @@ release is created.
   228 passing tests and `ConversationManagementTest` (2 tests) plus the
   existing `ChatHistoryStoreTest`, language and task-card device tests passed.
 
+### Jiqiao 1.0.5 (task reliability, safety log and streaming)
+
+`main` bumps the app to `versionName = "1.0.5"` / `versionCode = 10005` for the
+phone build. The official GitHub release remains `v1.0.1`; no `v1.0.5` tag or
+release is created.
+
+- **Task guard** (`PhoneTaskGuard.kt`): each UI-changing phone action is
+  bracketed by best-effort accessibility screen snapshots. The result carries
+  `verified` and `screen_changed`; a successful but unchanged screen adds a
+  warning note. Three successful UI actions with no visible change, three
+  failures of the same call, or a fifth identical tracked call pause the task
+  with a deterministic `PhoneTaskGuardException` instead of looping. The guard
+  is shared by both local and cloud agents through `AgentToolExecutor`.
+- **Paused checkpoint card**: after a reply ends with a checkpoint, the chat
+  shows `PausedPhoneTaskCard` with the saved plan, current step, completed
+  action count and last completed action. The direct `continuePhoneTask`
+  button sends the same “继续” through the existing resume path and requires
+  the same conversation and virtual phone target. The card is not shown while
+  a reply is still running.
+- **Empty replies** from `LocalChat` or the cloud agent are retried once
+  automatically, resetting the message bubble and first-token metric. A second
+  empty result becomes a clear error and keeps any task checkpoint.
+- **Action log**: `PhoneActionJournal` records every phone tool (including
+  failures and budget refusals) with tool name, human label, argument summary
+  (input text is masked), outcome, verification state and short before/after
+  screen previews. Entries are attached to the assistant message, persisted
+  in `pilot_chat.json`, exported as text in Markdown and shown in the
+  `手机操作记录` bottom sheet via the reply’s **操作记录** button.
+- **Broader confirmations** (`PhoneActionRisk.kt`): in addition to payment
+  detection, risky labels/pages cover delete/clear/uninstall, send/publish,
+  call/dial, login/register/bind, allow/grant permission and
+  password/two-factor/app-lock/developer-option actions. Confirm/save buttons
+  and raw coordinate taps on those pages inherit the page risk. Confirmation
+  requests carry a category code; the dialog shows a localized risk tag and
+  payment wording stays compatible. `VirtualPhone.tapText`, `tap` and Enter on
+  sensitive pages use the gate; denial returns before any tap/key injection.
+- **Streaming replies**: LiteRT-LM `sendMessageStream` produces partial local
+  replies; OpenAI-compatible Chat Completions uses SSE with synthetic
+  non-streaming JSON accumulation for existing response/tool-call parsers,
+  including tool-call delta assembly. The phone agent and plain OpenAI chat
+  pass `onDelta` up to `PilotAppState`; pending bubbles show partial text and
+  the first visible chunk timestamp is recorded. Other cloud protocols and
+  relays without an event-stream content type fall back to complete replies.
+  The composer’s send button becomes **停止生成** for every in-flight reply:
+  local uses LiteRT `cancelProcess`, cloud HTTP connections are disconnected
+  on coroutine cancellation, and a partial local reply is kept with the
+  `（已停止生成）` marker. `cancelChatTask()` now serves plain text, not only
+  phone tasks.
+- **Verification on the SM-F926N (1.0.5 debug build)**: real Gemma 4 E4B text
+  streamed (`1`…`40` in a single response), the Stop button interrupted a
+  second run (partial 1…35 retained and persisted), and a three-step task
+  paused after three unchanged swipes with seven action-log entries. The log
+  sheet showed tool names, outcomes and before/after screen previews; the
+  paused card showed step/plan/completed counts and a working **继续执行**.
+  `PilotTaskResilienceUiTest` (3 tests), `VirtualPhoneRiskGateTest` (2 tests)
+  and the OpenAI SSE cloud agent test passed on the device; the JVM suite has
+  246 passing tests. The real-provider Anthropic/Gemini/OpenAI Responses
+  streaming paths remain complete-response only and should be tested with
+  credentials separately.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the
@@ -240,6 +300,9 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `ChatAttachments.kt` | Camera-bitmap and picked-URI import; image orientation/scaling to JPEG and UTF-8 text-file reading; referenced-image retention and orphan pruning. |
 | `ChatHistoryStore.kt` | Versioned atomic JSON history, crash-recovery normalisation, interrupted-reply notices, checkpoint/active-task loading, missing-image filtering and unreadable-file archiving. |
 | `ChatHistoryExport.kt` | App-language Markdown export of every conversation: roles, attachments, fenced text files, reply metrics, translated system errors and the unfinished task checkpoint; image bytes and private paths are omitted. |
+| `PhoneTaskGuard.kt` | Before/after accessibility screen probe, verified/unverified result annotations, repeat/unchanged/failure pause limits and bounded `PhoneActionJournal` with before/after previews. |
+| `CloudStreamAccumulator.kt` | OpenAI Chat Completions SSE delta accumulator producing synthetic non-streaming JSON for content, tool calls and usage. |
+| `PilotPhoneActionLog.kt` | Bottom-sheet UI for the per-reply phone action log, status tags and before/after screen previews. |
 | `CloudProviders.kt` | Eleven built-in provider presets plus three custom protocols, default API bases, key-page links, protocols and endpoint validity helpers. |
 | `CloudStore.kt` | Android Keystore AES-256-GCM secret cipher, endpoint JSON codec and encrypted SharedPreferences store. |
 | `CloudApi.kt` | Direct HTTP clients for OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Gemini generateContent; provider model-list fetching/discovery, connection checks that confirm the selected model, image/text attachments, response parsing, error redaction. |
@@ -280,6 +343,11 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/androidTest/java/org/nestbox/app/pilot/ChatHistoryStoreTest.kt` | Device test for atomic history save/load and archiving an unreadable file without overwriting it. |
 | `app/src/test/java/org/nestbox/app/pilot/ChatHistoryExportTest.kt` | JVM tests for Chinese and English Markdown exports, attachment/code-fence rendering, metrics, checkpoints, hidden private paths and timestamped file names. |
 | `app/src/androidTest/java/org/nestbox/app/pilot/ConversationManagementTest.kt` | Device tests for deleting archived/active threads, clearing all history, checkpoint cleanup and pruning referenced images while keeping an unsent draft image. |
+| `app/src/test/java/org/nestbox/app/pilot/PhoneTaskGuardTest.kt` | JVM tests for screen verification, unchanged-screen limit, repeat/failure pause, read-screen polling and input-text masking. |
+| `app/src/test/java/org/nestbox/app/pilot/PhoneActionRiskTest.kt` | JVM tests for payment/delete/send/call/account/permission/security risk labels, sensitive-page confirm/save inheritance, raw taps and localized confirmation messages. |
+| `app/src/test/java/org/nestbox/app/pilot/OpenAiChatStreamAccumulatorTest.kt` | JVM tests for SSE content accumulation, fragmented tool-call assembly, usage and malformed chunks. |
+| `app/src/androidTest/java/org/nestbox/app/PilotTaskResilienceUiTest.kt` | Compose device tests for the paused checkpoint card, target mismatch warning and action-log sheet with before/after previews. |
+| `app/src/androidTest/java/org/nestbox/app/pilot/VirtualPhoneRiskGateTest.kt` | Device tests that a delete tap waits for confirmation, denial skips the tap and approval taps exactly once. |
 | `app/src/androidTest/java/org/nestbox/app/PilotVmPickerPowerTest.kt` | Compose tests for per-row **关机** / **开机** buttons in the virtual-phone picker; power clicks do not select the row. |
 | `app/src/androidTest/java/org/nestbox/app/BrandingIdentityTest.kt` | Device checks for the localized 机巧 / Jiqiao display names, pairing notification copy, the launcher label and the ADB pairing identity/certificate. |
 | `PilotI18n.kt` | Runtime English layer for the new Pilot screens: the `LocalPilotEnglish` composition local, localized `Text`, content descriptions and toast helper. System copy is translated; user text and model replies are left alone. |
@@ -496,8 +564,9 @@ mandatory:
   optional first-token time on each message. Cloud token counts come from
   provider usage fields; local counts come from LiteRT-LM executor stats
   (`plain_steps` plus `mtp_emitted_tokens`). The sheet titled **会话统计**
-  shows reply/session timing, round/reply counts and marks first-token latency
-  as unmeasured because replies are non-streaming. Speed is computed over the
+  shows reply/session timing, round/reply counts and the measured first-token
+  time when streamed chunks arrive; complete/non-streaming responses show it
+  as not recorded. Speed is computed over the
   whole call (including local model loading) and is hidden when tokens are
   unavailable. Local replies also store the backend actually used and any
   fallback notice, both shown in the statistics sheet.
@@ -992,13 +1061,16 @@ mandatory:
   4096-token context, and Gemma 4 E4B's dynamic context tops out at 4096 with
   this file, so larger values offered by other assistant UIs are not available
   here.
-- Chat history, pending requests and draft attachments are memory-only and
-  disappear on process death; copied attachment images are cleared on the
-  next start. Cloud endpoints/keys, default model, local model files,
-  Wi-Fi-only and local-only settings and local-inference performance settings
-  persist.
-- Replies are non-streaming. First-token latency and true per-token arrival
-  speed are therefore not measured; the visible `tok/s` is an average over
+- Earlier preview builds kept chat history, pending requests and draft
+  attachments in memory and cleared copied images on the next start; the
+  1.0.3 through 1.0.5 builds persist the conversation, checkpoint and
+  referenced attachments described above. Cloud endpoints/keys, default model,
+  local model files, Wi-Fi-only and local-only settings and local-inference
+  performance settings still persist.
+- Local LiteRT-LM and OpenAI-compatible Chat Completions replies are streamed;
+  OpenAI Responses, Anthropic Messages and Gemini still use complete
+  responses. First-token latency is recorded only for replies that emitted
+  streamed chunks; the visible `tok/s` is an average over
   total call time and is omitted when the model/provider reports no output
   token count. Local speed includes model loading time.
 - Built-in cloud providers were validated by protocol/unit tests and a

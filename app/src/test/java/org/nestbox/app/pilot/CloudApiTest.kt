@@ -389,6 +389,51 @@ class CloudApiTest {
     }
 
     @Test
+    fun openAiChatStreamsSseDeltasAndParsesTheFinalUsage() = runBlocking {
+        val captured = AtomicReference("")
+        val deltas = mutableListOf<String>()
+        sseServer(
+            captured = captured,
+            chunks = listOf(
+                """{"choices":[{"delta":{"role":"assistant","content":"你"},"finish_reason":null}]}""",
+                """{"choices":[{"delta":{"content":"好"},"finish_reason":null}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":2,"total_tokens":4}}""",
+            ),
+        ) { baseUrl ->
+            val reply = CloudApi.chatWithStats(
+                endpoint(baseUrl = "$baseUrl/v1"),
+                listOf(ChatMessage(1, ChatRole.USER, "你好")),
+                onDelta = { deltas += it },
+            )
+            assertEquals("你好", reply.text)
+            assertEquals(2, reply.outputTokens)
+        }
+        assertTrue(captured.get().contains("\"stream\":true"))
+        assertTrue(captured.get().contains("text/event-stream"))
+        assertEquals(listOf("你", "你好"), deltas)
+    }
+
+    @Test
+    fun nonStreamingOpenAiFallbackJsonStillWorksWhenRelayIgnoresStream() = runBlocking {
+        val captured = AtomicReference("")
+        oneShotServer(
+            status = 200,
+            body = """{"choices":[{"message":{"role":"assistant","content":"普通回复"}}]}""",
+            captured = captured,
+        ) { baseUrl ->
+            val deltas = mutableListOf<String>()
+            val reply = CloudApi.chatWithStats(
+                endpoint(baseUrl = "$baseUrl/v1"),
+                listOf(ChatMessage(1, ChatRole.USER, "你好")),
+                onDelta = { deltas += it },
+            )
+            assertEquals("普通回复", reply.text)
+            assertTrue(deltas.isEmpty())
+        }
+        assertTrue(captured.get().contains("\"stream\":true"))
+    }
+
+    @Test
     fun chatErrorRedactsKeyFromServerMessage() = runBlocking {
         val secret = "sk-super-secret"
         oneShotServer(
@@ -449,6 +494,59 @@ class CloudApiTest {
                             "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8),
                     )
                     out.write(payload)
+                    out.flush()
+                }
+            } catch (_: Exception) {
+            }
+        }
+        try {
+            block("http://127.0.0.1:${server.localPort}")
+        } finally {
+            runCatching { server.close() }
+            responder.join(3_000)
+        }
+    }
+
+    private suspend fun sseServer(
+        captured: AtomicReference<String>,
+        chunks: List<String>,
+        block: suspend (baseUrl: String) -> Unit,
+    ) {
+        val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val responder = thread(start = true, isDaemon = true, name = "test-cloud-sse") {
+            try {
+                server.accept().use { socket ->
+                    val input = socket.getInputStream()
+                    val header = ByteArrayOutputStream()
+                    var matched = 0
+                    while (true) {
+                        val b = input.read()
+                        if (b < 0) break
+                        header.write(b)
+                        matched = when {
+                            b == '\r'.code && (matched == 0 || matched == 2) -> matched + 1
+                            b == '\n'.code && (matched == 1 || matched == 3) -> matched + 1
+                            b == '\r'.code -> 1
+                            else -> 0
+                        }
+                        if (matched == 4) break
+                    }
+                    val headerText = header.toString(Charsets.UTF_8.name())
+                    val length = Regex("(?i)\\bcontent-length:\\s*(\\d+)")
+                        .find(headerText)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    val body = if (length > 0) input.readNBytes(length) else ByteArray(0)
+                    captured.set(headerText + "\r\n" + String(body, Charsets.UTF_8))
+                    val out = socket.getOutputStream()
+                    out.write(
+                        ("HTTP/1.1 200 OK\r\n" +
+                            "Content-Type: text/event-stream; charset=utf-8\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8),
+                    )
+                    for (chunk in chunks) {
+                        out.write("data: $chunk\n\n".toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                    out.write("data: [DONE]\n\n".toByteArray(Charsets.UTF_8))
                     out.flush()
                 }
             } catch (_: Exception) {

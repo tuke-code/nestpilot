@@ -14,6 +14,9 @@ package org.nestbox.app.pilot
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
@@ -28,7 +31,11 @@ import java.net.UnknownHostException
 import java.util.Base64
 import javax.net.ssl.SSLException
 
-class CloudApiException(message: String, val statusCode: Int? = null) : Exception(message)
+class CloudApiException(
+    message: String,
+    val statusCode: Int? = null,
+    val emptyReply: Boolean = false,
+) : Exception(message)
 
 data class CloudChatResult(val text: String, val outputTokens: Int? = null)
 
@@ -576,6 +583,7 @@ object CloudApi {
         endpoint: CloudEndpoint,
         history: List<ChatMessage>,
         systemInstruction: String = DEFAULT_SYSTEM_INSTRUCTION,
+        onDelta: (String) -> Unit = {},
     ): CloudChatResult {
         if (!endpoint.isValid()) throw CloudApiException("云端模型配置不完整，请重新配置。")
         val request = withContext(Dispatchers.IO) {
@@ -584,7 +592,11 @@ object CloudApi {
             if (prepared.first().role != ChatRole.USER) throw CloudApiException("对话历史需要从用户消息开始。")
             buildChatRequest(endpoint, prepared, systemInstruction)
         }
-        val response = execute(request, endpoint, 120_000)
+        val response = if (endpoint.provider.protocol == CloudProtocol.OPENAI_CHAT) {
+            executeOpenAiChatStreaming(endpoint, request.url, JSONObject(request.body.orEmpty()), onDelta)
+        } else {
+            execute(request, endpoint, 120_000)
+        }
         val text = parseChatResponse(endpoint.provider.protocol, response, endpoint.apiKey)
         return CloudChatResult(text, parseOutputTokens(endpoint.provider.protocol, response))
     }
@@ -598,6 +610,9 @@ object CloudApi {
             (URL(request.url).openConnection() as HttpURLConnection)
         } catch (_: Exception) {
             throw CloudApiException("接口地址格式不正确。")
+        }
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion {
+            runCatching { connection.disconnect() }
         }
         try {
             connection.requestMethod = request.method
@@ -619,11 +634,87 @@ object CloudApi {
                 throw CloudApiException(httpErrorMessage(status, body, endpoint.apiKey), status)
             }
             body
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: CloudApiException) {
             throw e
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             throw CloudApiException(friendlyNetworkError(e))
         } finally {
+            cancelHandle?.dispose()
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * Sends an OpenAI-compatible Chat Completions request with `stream: true`,
+     * parses SSE content/tool-call deltas, and returns a synthetic non-streaming
+     * response JSON so the existing agent/chat parsers stay the single source of
+     * truth. The HTTP read is disconnected when the calling coroutine is cancelled.
+     */
+    internal suspend fun executeOpenAiChatStreaming(
+        endpoint: CloudEndpoint,
+        url: String,
+        body: JSONObject,
+        onDelta: (String) -> Unit = {},
+        readTimeoutMs: Int = 120_000,
+    ): String = withContext(Dispatchers.IO) {
+        val requestBody = JSONObject(body.toString()).put("stream", true)
+        val connection = try {
+            (URL(url).openConnection() as HttpURLConnection)
+        } catch (_: Exception) {
+            throw CloudApiException("接口地址格式不正确。")
+        }
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion {
+            runCatching { connection.disconnect() }
+        }
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 20_000
+            connection.readTimeout = readTimeoutMs
+            connection.instanceFollowRedirects = true
+            connection.useCaches = false
+            val headers = authHeaders(endpoint) + commonHeaders() + mapOf(
+                "Content-Type" to "application/json",
+                "Accept" to "text/event-stream",
+            )
+            for ((name, value) in headers) connection.setRequestProperty(name, value)
+            connection.doOutput = true
+            val bytes = requestBody.toString().toByteArray(Charsets.UTF_8)
+            connection.setFixedLengthStreamingMode(bytes.size)
+            connection.outputStream.use { it.write(bytes) }
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val error = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                throw CloudApiException(httpErrorMessage(status, error, endpoint.apiKey), status)
+            }
+            val contentType = connection.contentType.orEmpty().lowercase()
+            if (!contentType.contains("text/event-stream")) {
+                // Some relays ignore stream=true and return the ordinary JSON response.
+                return@withContext connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            }
+            val accumulator = OpenAiChatStreamAccumulator(onDelta)
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val line = reader.readLine() ?: break
+                    if (!line.startsWith("data:")) continue
+                    val data = line.substring(5).trim()
+                    if (data == "[DONE]") break
+                    accumulator.feed(data)
+                }
+            }
+            accumulator.toResponseJson()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: CloudApiException) {
+            throw e
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            throw CloudApiException(friendlyNetworkError(e))
+        } finally {
+            cancelHandle?.dispose()
             connection.disconnect()
         }
     }
@@ -660,7 +751,10 @@ object CloudApi {
             throw CloudApiException("服务响应格式异常，请检查接口地址、协议类型和模型名。")
         }
         return text.trim().ifEmpty {
-            throw CloudApiException("模型没有返回文本，可能被安全策略拦截或模型名不匹配。")
+            throw CloudApiException(
+                "模型没有返回文本，可能被安全策略拦截或模型名不匹配。",
+                emptyReply = true,
+            )
         }
     }
 
@@ -740,9 +834,12 @@ object CloudApi {
         val count = when (protocol) {
             CloudProtocol.OPENAI_CHAT -> {
                 val usage = root.optJSONObject("usage")
-                usage?.optInt("completion_tokens", 0)?.takeIf { it > 0 }
-                    ?: usage?.optInt("output_tokens", 0)
-                    ?: 0
+                val completion = usage?.optInt("completion_tokens", 0) ?: 0
+                if (completion > 0) {
+                    completion
+                } else {
+                    usage?.optInt("output_tokens", 0) ?: 0
+                }
             }
             CloudProtocol.OPENAI_RESPONSES -> root.optJSONObject("usage")?.optInt("output_tokens", 0) ?: 0
             CloudProtocol.ANTHROPIC_MESSAGES -> root.optJSONObject("usage")?.optInt("output_tokens", 0) ?: 0

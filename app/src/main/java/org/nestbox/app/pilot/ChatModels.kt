@@ -47,6 +47,8 @@ data class ChatMessage(
     val progress: String? = null,
     val error: Boolean = false,
     val metrics: ChatMetrics? = null,
+    /** Phone actions performed while producing this reply, including before/after screen previews. */
+    val phoneActions: List<PhoneActionLogEntry> = emptyList(),
 )
 
 /** A persisted conversation or fork shown in the chat-branch sheet. */

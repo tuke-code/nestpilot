@@ -48,7 +48,7 @@ import javax.net.ssl.SSLException
 import kotlin.math.ceil
 import kotlin.math.min
 
-    const val PILOT_VERSION = "1.0.4"
+    const val PILOT_VERSION = "1.0.5"
 
 sealed interface DefaultModel {
     data class Local(val id: String) : DefaultModel
@@ -165,7 +165,7 @@ class PilotAppState(
     internal val currentChatPhoneTarget: String? get() = activeChatPhoneTarget
 
     /** Unfinished phone plan, reusable only by the same conversation and target. */
-    internal var resumablePhoneTask: PhoneTaskResume? = restoredChat?.snapshot?.checkpoint
+    internal var resumablePhoneTask by mutableStateOf<PhoneTaskResume?>(restoredChat?.snapshot?.checkpoint)
         private set
 
     /** Live progress/plan for the inline agent task card; null when no phone action is running. */
@@ -770,6 +770,16 @@ class PilotAppState(
         return cancelChatTask()
     }
 
+    /** Resumes the saved phone task in the same conversation and target without typing “继续”. */
+    fun continuePhoneTask(phoneTarget: String?): String? {
+        if (chatSending) return "上一条消息还在回复中，请稍候。"
+        val checkpoint = resumablePhoneTask ?: return "没有可继续的任务。"
+        if (checkpoint.conversationId != activeConversationId) return "这个检查点属于另一段对话。"
+        if (checkpoint.containerId != phoneTarget) return "请先切回任务原来的虚拟手机，再继续。"
+        if (!hasChatModel()) return "请先选择或配置一个模型。"
+        return sendChatMessage("继续", emptyList(), phoneTarget)
+    }
+
     /**
      * Adds the user turn and a pending assistant bubble, then performs the
      * request off the main thread. Returns a user-facing error if the message
@@ -1148,6 +1158,17 @@ class PilotAppState(
                 }
             }
         }
+        val actionJournal = PhoneActionJournal { entry ->
+            mainHandler.post {
+                updateChatMessage(assistantId) { message ->
+                    message.copy(
+                        phoneActions = (message.phoneActions + entry)
+                            .takeLast(PhoneActionJournal.MAX_ENTRIES),
+                    )
+                }
+                persistChats()
+            }
+        }
         chatPhoneTargetId = phoneTarget?.takeIf { it.isNotBlank() }
         phoneTask = null
         activePhoneTask = null
@@ -1171,77 +1192,153 @@ class PilotAppState(
             var outputTokens: Int? = null
             var backendLabel: String? = null
             var runtimeNotice: String? = null
+            val attemptToken = java.util.concurrent.atomic.AtomicInteger(0)
+            val firstDeltaAt = java.util.concurrent.atomic.AtomicLong(0L)
+            var effectiveResume = resumeTask
+            var attempt = 1
+            var attemptStartedAt = startedAt
             try {
-                val replyText = when {
-                    local != null -> {
-                        val reply = LocalChat.complete(
-                            context = appContext,
-                            model = local,
-                            history = history,
-                            settings = localInference,
-                            phoneTarget = phoneTarget,
-                            onProgress = onProgress,
-                            phoneActionGate = phoneActionGate,
-                            taskProgress = taskReporter,
-                            pauseGate = phoneTaskPauseGate,
-                            resumeTask = resumeTask,
-                        )
-                        outputTokens = reply.outputTokens
-                        backendLabel = reply.backend?.label
-                        runtimeNotice = reply.runtimeNotice
-                        reply.text
-                    }
-                    cloud != null -> {
-                        val reply = if (phoneTarget != null) {
-                            CloudAgent.complete(
-                                context = appContext,
-                                endpoint = cloud,
-                                history = history,
-                                phoneTarget = phoneTarget,
-                                phoneActionGate = phoneActionGate,
-                                taskProgress = taskReporter,
-                                onProgress = onProgress,
-                                pauseGate = phoneTaskPauseGate,
-                                resumeTask = resumeTask,
-                            )
-                        } else {
-                            CloudApi.chatWithStats(cloud, history)
+                while (true) {
+                    val token = attempt
+                    attemptStartedAt = SystemClock.elapsedRealtime()
+                    attemptToken.set(token)
+                    val onDelta: (String) -> Unit = { partial ->
+                        if (attemptToken.get() == token) {
+                            if (partial.isNotEmpty()) {
+                                firstDeltaAt.compareAndSet(0L, SystemClock.elapsedRealtime())
+                            }
+                            mainHandler.post {
+                                if (attemptToken.get() == token) {
+                                    updateChatMessage(assistantId) { message ->
+                                        if (message.pending) {
+                                            message.copy(
+                                                text = partial,
+                                                progress = if (partial.isNotBlank()) null else message.progress,
+                                            )
+                                        } else {
+                                            message
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        outputTokens = reply.outputTokens
-                        reply.text
                     }
-                    else -> throw CloudApiException("请先选择或配置一个模型。")
-                }
-                currentCoroutineContext().ensureActive()
-                completedNormally = true
-                val elapsed = SystemClock.elapsedRealtime() - startedAt
-                updateChatMessage(assistantId) {
-                    it.copy(
-                        text = replyText,
-                        pending = false,
-                        progress = null,
-                        error = false,
-                        metrics = ChatMetrics(
-                            elapsedMs = elapsed,
-                            outputTokens = outputTokens,
-                            modelLabel = modelLabel,
-                            backendLabel = backendLabel,
-                            runtimeNotice = runtimeNotice,
-                        ),
-                    )
+                    try {
+                        val replyText = when {
+                            local != null -> {
+                                val reply = LocalChat.complete(
+                                    context = appContext,
+                                    model = local,
+                                    history = history,
+                                    settings = localInference,
+                                    phoneTarget = phoneTarget,
+                                    onProgress = onProgress,
+                                    phoneActionGate = phoneActionGate,
+                                    taskProgress = taskReporter,
+                                    pauseGate = phoneTaskPauseGate,
+                                    resumeTask = effectiveResume,
+                                    actionJournal = actionJournal,
+                                    onDelta = onDelta,
+                                )
+                                outputTokens = reply.outputTokens
+                                backendLabel = reply.backend?.label
+                                runtimeNotice = reply.runtimeNotice
+                                reply.text
+                            }
+                            cloud != null -> {
+                                val reply = if (phoneTarget != null) {
+                                    CloudAgent.complete(
+                                        context = appContext,
+                                        endpoint = cloud,
+                                        history = history,
+                                        phoneTarget = phoneTarget,
+                                        phoneActionGate = phoneActionGate,
+                                        taskProgress = taskReporter,
+                                        onProgress = onProgress,
+                                        pauseGate = phoneTaskPauseGate,
+                                        resumeTask = effectiveResume,
+                                        actionJournal = actionJournal,
+                                        onDelta = onDelta,
+                                    )
+                                } else {
+                                    CloudApi.chatWithStats(cloud, history, onDelta = onDelta)
+                                }
+                                outputTokens = reply.outputTokens
+                                reply.text
+                            }
+                            else -> throw CloudApiException("请先选择或配置一个模型。")
+                        }
+                        currentCoroutineContext().ensureActive()
+                        completedNormally = true
+                        attemptToken.set(0)
+                        val elapsed = SystemClock.elapsedRealtime() - startedAt
+                        val firstDelta = firstDeltaAt.get().takeIf { it > 0L }
+                        updateChatMessage(assistantId) {
+                            it.copy(
+                                text = replyText,
+                                pending = false,
+                                progress = null,
+                                error = false,
+                                phoneActions = actionJournal.snapshot(),
+                                metrics = ChatMetrics(
+                                    elapsedMs = elapsed,
+                                    firstTokenMs = firstDelta?.let { at -> at - attemptStartedAt },
+                                    outputTokens = outputTokens,
+                                    modelLabel = modelLabel,
+                                    backendLabel = backendLabel,
+                                    runtimeNotice = runtimeNotice,
+                                ),
+                            )
+                        }
+                        break
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        if (t.isEmptyReply() && attempt == 1) {
+                            attemptToken.set(0)
+                            firstDeltaAt.set(0L)
+                            val snapshot = taskReporter.snapshot()
+                            effectiveResume = phoneTaskResumeAfterReply(
+                                conversationId = conversationId,
+                                containerId = phoneTarget,
+                                snapshot = snapshot,
+                                completedNormally = false,
+                                assistantId = assistantId,
+                            ) ?: effectiveResume
+                            outputTokens = null
+                            backendLabel = null
+                            runtimeNotice = null
+                            attempt = 2
+                            updateChatMessage(assistantId) {
+                                it.copy(
+                                    text = "",
+                                    progress = "正在自动重试…",
+                                    pending = true,
+                                    error = false,
+                                )
+                            }
+                            persistChats()
+                            continue
+                        }
+                        throw t
+                    }
                 }
             } catch (ce: CancellationException) {
+                attemptToken.set(0)
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
                 val interrupted = phoneTaskResumeAfterReply(
                     conversationId = conversationId,
                     containerId = phoneTarget,
                     snapshot = taskReporter.snapshot(),
                     completedNormally = false,
+                    assistantId = assistantId,
                 )
+                val partial = chatMessages.firstOrNull { it.id == assistantId }?.text.orEmpty()
                 val text = when {
                     cancelRequested && interrupted != null ->
                         "任务已取消。发送“继续”可以从第 ${interrupted.resumableStep} 步接着执行。"
-                    cancelRequested -> "任务已取消。"
+                    cancelRequested && partial.isNotBlank() ->
+                        partial.trimEnd() + "\n\n（已停止生成）"
                     else -> "已停止生成。"
                 }
                 updateChatMessage(assistantId) {
@@ -1250,22 +1347,36 @@ class PilotAppState(
                         pending = false,
                         progress = null,
                         error = true,
+                        phoneActions = actionJournal.snapshot(),
                         metrics = ChatMetrics(elapsedMs = elapsed, modelLabel = modelLabel),
                     )
                 }
                 throw ce
             } catch (t: Throwable) {
+                attemptToken.set(0)
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
+                val hasPlan = taskReporter.snapshot()?.plan?.isNotEmpty() == true
+                val message = if (t.isEmptyReply()) {
+                    if (hasPlan) {
+                        "模型没有返回文本，已自动重试一次，任务已暂停。可以点击下方“继续执行”。"
+                    } else {
+                        "模型没有返回文本，已自动重试一次。请重新发送。"
+                    }
+                } else {
+                    chatErrorMessage(t)
+                }
                 updateChatMessage(assistantId) {
                     it.copy(
-                        text = chatErrorMessage(t),
+                        text = message,
                         pending = false,
                         progress = null,
                         error = true,
+                        phoneActions = actionJournal.snapshot(),
                         metrics = ChatMetrics(elapsedMs = elapsed, modelLabel = modelLabel),
                     )
                 }
             } finally {
+                attemptToken.set(0)
                 resumablePhoneTask = phoneTaskResumeAfterReply(
                     conversationId = conversationId,
                     containerId = phoneTarget,
@@ -1306,7 +1417,15 @@ class PilotAppState(
         if (index >= 0) chatMessages[index] = transform(chatMessages[index])
     }
 
+    private fun Throwable.isEmptyReply(): Boolean = when (this) {
+        is LocalChatException -> emptyReply
+        is CloudApiException -> emptyReply
+        else -> false
+    }
+
     private fun chatErrorMessage(error: Throwable): String = when (error) {
+        is PhoneTaskGuardException ->
+            error.message?.takeIf { it.isNotBlank() } ?: "任务已暂停。请查看当前界面后发送“继续”。"
         is CloudApiException, is LocalChatException ->
             error.message?.takeIf { it.isNotBlank() } ?: "请求失败，请稍后重试。"
         is OutOfMemoryError -> "内存不足，无法完成回复。请关闭其他应用或改用更小的模型。"

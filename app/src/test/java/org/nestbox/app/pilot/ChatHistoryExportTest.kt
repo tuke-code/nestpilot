@@ -29,6 +29,10 @@ class ChatHistoryExportTest {
         assertTrue(markdown.contains("用时 33.7 秒"))
         assertTrue(markdown.contains("输出 96 tokens"))
         assertTrue(markdown.contains("模型 Gemma 4 E4B"))
+        assertTrue(markdown.contains("手机操作记录："))
+        assertTrue(markdown.contains("1. 点击「图库」 [已确认]"))
+        assertTrue(markdown.contains("操作前：com.example.gallery：\"图库\" 可点"))
+        assertTrue(markdown.contains("操作后：com.example.gallery：\"照片\" 可点"))
         assertFalse("absolute private paths must not be exported", markdown.contains("/data/user/"))
         assertFalse("image files are not embedded", markdown.contains("data:image"))
         assertTrue(markdown.contains("## 未完成的手机任务检查点"))
@@ -60,6 +64,9 @@ class ChatHistoryExportTest {
         assertTrue(markdown.contains("elapsed 33.7s"))
         assertTrue(markdown.contains("output 96 tokens"))
         assertTrue(markdown.contains("model Gemma 4 E4B"))
+        assertTrue(markdown.contains("Phone actions:"))
+        assertTrue(markdown.contains("[verified]"))
+        assertTrue(markdown.contains("Before：com.example.gallery"))
         assertFalse(markdown.contains("/private/"))
         assertTrue(markdown.contains("## Unfinished phone task checkpoint"))
         assertTrue(markdown.contains("- Conversation: 当前任务"))
@@ -102,6 +109,20 @@ class ChatHistoryExportTest {
                     11L,
                     ChatRole.ASSISTANT,
                     "已完成",
+                    phoneActions = listOf(
+                        PhoneActionLogEntry(
+                            index = 1,
+                            tool = "tap_text",
+                            label = "点击「图库」",
+                            arguments = "text=图库",
+                            ok = true,
+                            outcome = "已点击「图库」。",
+                            verified = true,
+                            screenChanged = true,
+                            beforeScreen = "com.example.gallery：\"图库\" 可点",
+                            afterScreen = "com.example.gallery：\"照片\" 可点",
+                        ),
+                    ),
                     metrics = ChatMetrics(
                         elapsedMs = 33_700L,
                         outputTokens = 96,

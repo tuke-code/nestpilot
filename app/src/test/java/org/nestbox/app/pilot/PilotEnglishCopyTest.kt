@@ -106,6 +106,37 @@ class PilotEnglishCopyTest {
     }
 
     @Test
+    fun translatesTaskResilienceActionLogAndRiskTags() {
+        assertEquals("Task paused", PilotEnglishCopy.translate("任务已暂停"))
+        assertEquals("Continue task", PilotEnglishCopy.translate("继续执行"))
+        assertEquals("Stop generating", PilotEnglishCopy.translate("停止生成"))
+        assertEquals("Retrying automatically…", PilotEnglishCopy.translate("正在自动重试…"))
+        assertEquals("Phone action log", PilotEnglishCopy.translate("手机操作记录"))
+        assertEquals("Action log", PilotEnglishCopy.translate("操作记录"))
+        assertEquals("Completed actions: 2", PilotEnglishCopy.translate("已完成 2 个操作"))
+        assertEquals("3 actions", PilotEnglishCopy.translate("共 3 个动作"))
+        assertEquals("No screen change", PilotEnglishCopy.translate("界面无变化"))
+        assertEquals(
+            "部分内容\n\n(Generation stopped)",
+            PilotEnglishCopy.translate("部分内容\n\n（已停止生成）"),
+        )
+        assertEquals(
+            "The model returned no text after one automatic retry, so the task is paused. Tap “Continue task” below.",
+            PilotEnglishCopy.translate("模型没有返回文本，已自动重试一次，任务已暂停。可以点击下方“继续执行”。"),
+        )
+        assertEquals("Payment or order", PilotEnglishCopy.translate("涉及付款或订单"))
+        assertEquals("May delete data", PilotEnglishCopy.translate("可能删除数据"))
+        assertEquals("May send content", PilotEnglishCopy.translate("可能发送内容"))
+        assertEquals("May place a call", PilotEnglishCopy.translate("可能拨打电话"))
+        assertEquals("May grant access", PilotEnglishCopy.translate("可能授权权限"))
+        assertEquals("May change security settings", PilotEnglishCopy.translate("可能修改安全设置"))
+        assertEquals(
+            "Not recorded (no streamed chunks)",
+            PilotEnglishCopy.translate("未记录（未收到流式片段）"),
+        )
+    }
+
+    @Test
     fun leavesUnknownContentAndNamesAlone() {
         assertEquals("My Pixel", PilotEnglishCopy.translate("My Pixel"))
         assertEquals("Hello from the model", PilotEnglishCopy.translate("Hello from the model"))

@@ -466,6 +466,9 @@ internal class VirtualPhone(
     context: Context,
     val containerId: String,
     private val confirmationGate: PhoneActionGate? = null,
+    private val readyCheck: (() -> Unit)? = null,
+    private val screenLoader: (() -> UiScreen)? = null,
+    private val tapInput: ((Int, Int, Boolean) -> Unit)? = null,
 ) {
     private val appContext = context.applicationContext
     private var thirdPartyLabelCache: List<InstalledAppLabels>? = null
@@ -632,23 +635,30 @@ internal class VirtualPhone(
     }
 
     fun tapText(text: String, longPress: Boolean = false): String {
-        ensureReady()
+        (readyCheck ?: { ensureReady() })()
         val query = singleLine(text)
         if (query.isEmpty()) return phoneJson(false, "缺少要点击的文字。")
-        val screen = loadScreen()
+        val screen = if (screenLoader != null) screenLoader.invoke() else loadScreen()
         val node = findTapNode(screen, query)
             ?: return phoneJson(false, "没有找到文字「${compactLabel(query)}」。", {
                 put("visible", JSONArray(visibleLabels(screen)))
             })
-        val risk = tapRiskReason(node.label, screen)
+        val risk = assessTapRisk(node.label, screen)
         if (risk != null) {
             val denied = requireConfirmationOrDeny(
-                "AI 想在虚拟手机（${screen.packageName}）上点击「${compactLabel(node.label)}」。$risk。\n" +
-                    "这可能会产生真实订单、扣款或资金变动。只有点「确认执行」后才会点击；取消不会执行。",
+                riskConfirmationMessage(risk, screen.packageName, label = node.label),
+                risk.kind.code,
             )
             if (denied != null) return phoneJson(false, denied)
         }
-        val result = if (longPress) {
+        val result = if (tapInput != null) {
+            try {
+                tapInput(node.centerX, node.centerY, longPress)
+                GuestShell.Result(0, "")
+            } catch (e: Throwable) {
+                GuestShell.Result(-1, e.message ?: "tap failed")
+            }
+        } else if (longPress) {
             inputLongPress(node.centerX, node.centerY)
         } else {
             inputTap(node.centerX, node.centerY)
@@ -656,8 +666,8 @@ internal class VirtualPhone(
         if (commandFailed(result)) {
             return phoneJson(false, if (longPress) "长按失败：${outputSummary(result.output)}" else "点击失败：${outputSummary(result.output)}")
         }
-        Thread.sleep(700)
-        val foreground = foregroundApp()
+        if (tapInput == null) Thread.sleep(700)
+        val foreground = if (tapInput == null) foregroundApp() else null
         return phoneJson(true, if (longPress) "已长按「${compactLabel(node.label)}」。" else "已点击「${compactLabel(node.label)}」。", {
             put("text", compactLabel(node.label))
             put("x", node.centerX)
@@ -673,11 +683,11 @@ internal class VirtualPhone(
         if (x !in 0 until screen.width || y !in 0 until screen.height) {
             return phoneJson(false, "坐标 ($x, $y) 超出虚拟手机屏幕范围 ${screen.width}x${screen.height}。")
         }
-        val risk = rawTapRiskReason(screen, x, y)
+        val risk = assessRawTapRisk(screen, x, y)
         if (risk != null) {
             val denied = requireConfirmationOrDeny(
-                "AI 想在虚拟手机（${screen.packageName}）上点击屏幕坐标 ($x, $y)。$risk。\n" +
-                    "这可能会产生真实订单、扣款或资金变动。只有点「确认执行」后才会点击；取消不会执行。",
+                riskConfirmationMessage(risk, screen.packageName, label = risk.label, x = x, y = y),
+                risk.kind.code,
             )
             if (denied != null) return phoneJson(false, denied)
         }
@@ -928,10 +938,11 @@ internal class VirtualPhone(
         if (code == 25) return adjustMediaVolume(up = false)
         if (normalized == "enter") {
             val screen = loadScreen()
-            if (isPaymentPage(screen)) {
+            val risk = assessPageRisk(screen)
+            if (risk != null) {
                 val denied = requireConfirmationOrDeny(
-                    "AI 想在虚拟手机（${screen.packageName}）的付款或订单页面按下回车键。\n" +
-                        "这可能提交订单或付款；只有点「确认执行」后才会按下；取消不会执行。",
+                    riskConfirmationMessage(risk, screen.packageName, enter = true),
+                    risk.kind.code,
                 )
                 if (denied != null) return phoneJson(false, denied)
             }
@@ -1017,10 +1028,10 @@ internal class VirtualPhone(
         }
     }
 
-    private fun requireConfirmationOrDeny(message: String): String? {
+    private fun requireConfirmationOrDeny(message: String, riskCode: String): String? {
         val gate = confirmationGate
             ?: return "这一步需要用户确认，但当前没有确认通道，所以没有执行。请告诉用户操作未执行。"
-        if (gate.requestConfirmation(message, risk = "payment")) return null
+        if (gate.requestConfirmation(message, risk = riskCode)) return null
         return "用户没有确认这次操作，因此没有执行。不要重试，也不要改用坐标、脚本或其他方式绕过；请直接告诉用户操作已取消。"
     }
 

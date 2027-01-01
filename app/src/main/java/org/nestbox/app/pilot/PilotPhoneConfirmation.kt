@@ -27,6 +27,16 @@ internal fun PhoneConfirmationDialog(
     onCancel: () -> Unit,
 ) {
     val seconds = (PhoneActionGate.DEFAULT_TIMEOUT_MS / 1000L).toInt()
+    val riskTag = when (request.risk) {
+        "payment" -> "涉及付款或订单"
+        "delete" -> "可能删除数据"
+        "message" -> "可能发送内容"
+        "call" -> "可能拨打电话"
+        "account" -> "可能变更账号"
+        "permission" -> "可能授权权限"
+        "security" -> "可能修改安全设置"
+        else -> null
+    }
     AlertDialog(
         onDismissRequest = onCancel,
         containerColor = PilotColors.Surface,
@@ -42,6 +52,16 @@ internal fun PhoneConfirmationDialog(
         },
         text = {
             Column {
+                if (riskTag != null) {
+                    Text(
+                        riskTag,
+                        fontSize = 10.5.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PilotColors.Coral,
+                    )
+                    Spacer(Modifier.height(5.dp))
+                }
                 Text(
                     request.message,
                     fontSize = 13.5.sp,

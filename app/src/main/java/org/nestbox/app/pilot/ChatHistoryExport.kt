@@ -76,6 +76,7 @@ internal object ChatHistoryExport {
                 }
                 appendAttachments(out, message, english)
                 appendMetrics(out, message, english)
+                appendPhoneActions(out, message, english)
                 out.appendLine()
             }
             out.appendLine("---")
@@ -138,6 +139,38 @@ internal object ChatHistoryExport {
             parts += (if (english) "model " else "模型 ") + it
         }
         if (parts.isNotEmpty()) out.appendLine("_${parts.joinToString(" · ")}_")
+    }
+
+    private fun appendPhoneActions(out: StringBuilder, message: ChatMessage, english: Boolean) {
+        if (message.phoneActions.isEmpty()) return
+        out.appendLine(if (english) "Phone actions:" else "手机操作记录：")
+        for (action in message.phoneActions) {
+            val status = when {
+                !action.ok && action.outcome.contains("用户没有确认") ->
+                    if (english) "not confirmed" else "未确认"
+                !action.ok -> if (english) "failed" else "失败"
+                action.screenChanged == true -> if (english) "verified" else "已确认"
+                action.screenChanged == false -> if (english) "no screen change" else "界面无变化"
+                else -> if (english) "executed" else "已执行"
+            }
+            val label = (if (english) PilotEnglishCopy.translate(action.label) else action.label)
+                .ifBlank { action.tool }
+            out.appendLine("${action.index}. $label [$status]")
+            if (action.arguments.isNotBlank()) {
+                out.appendLine("   ${action.arguments}")
+            }
+            if (action.outcome.isNotBlank()) {
+                val outcome = if (english) PilotEnglishCopy.translate(action.outcome) else action.outcome
+                out.appendLine("   $outcome")
+            }
+            action.beforeScreen?.let {
+                out.appendLine("   ${if (english) "Before" else "操作前"}：$it")
+            }
+            action.afterScreen?.let {
+                out.appendLine("   ${if (english) "After" else "操作后"}：$it")
+            }
+        }
+        out.appendLine()
     }
 
     private fun appendCheckpoint(

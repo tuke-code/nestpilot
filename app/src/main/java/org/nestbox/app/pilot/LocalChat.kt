@@ -14,16 +14,18 @@ import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.ToolCall
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import java.io.File
 
-class LocalChatException(message: String) : Exception(message)
+class LocalChatException(message: String, val emptyReply: Boolean = false) : Exception(message)
 
 data class LocalChatReply(
     val text: String,
@@ -53,6 +55,8 @@ object LocalChat {
         vmPower: VirtualMachinePower? = null,
         pauseGate: PhoneTaskPauseGate? = null,
         resumeTask: PhoneTaskResume? = null,
+        actionJournal: PhoneActionJournal? = null,
+        onDelta: (String) -> Unit = {},
     ): LocalChatReply {
         val file = File(File(context.filesDir, "models"), model.source.fileName)
         if (!file.isFile || file.length() != model.source.sizeBytes) {
@@ -116,13 +120,21 @@ object LocalChat {
                 )
                 conversation = active
                 pauseGate?.awaitResumed()
-                var message = active.sendMessage(prompt)
+                val streamVisible = !model.id.lowercase().contains("deepseek") &&
+                    !model.name.lowercase().contains("deepseek")
+                var turn = streamTurn(active, Message.user(Contents.of(prompt)), onDelta, streamVisible)
                 if (canOperatePhone && phone != null) {
                     val gson = Gson()
-                    val executor = AgentToolExecutor(phone, virtualMachinePower, taskProgress, onProgress)
-                    while (message.toolCalls.isNotEmpty()) {
+                    val executor = AgentToolExecutor(
+                        phone,
+                        virtualMachinePower,
+                        taskProgress,
+                        onProgress,
+                        actionJournal,
+                    )
+                    while (turn.toolCalls.isNotEmpty()) {
                         val contents = ArrayList<Content>()
-                        for (call in message.toolCalls) {
+                        for (call in turn.toolCalls) {
                             currentCoroutineContext().ensureActive()
                             pauseGate?.awaitResumed()
                             val argsJson = gson.toJson(call.arguments)
@@ -130,12 +142,15 @@ object LocalChat {
                             contents += Content.ToolResponse(call.name, JsonParser.parseString(resultJson))
                         }
                         pauseGate?.awaitResumed()
-                        message = active.sendMessage(Message.tool(Contents.of(contents)))
+                        turn = streamTurn(
+                            active,
+                            Message.tool(Contents.of(contents)),
+                            onDelta,
+                            streamVisible,
+                        )
                     }
                 }
-                val rawText = message.contents.contents
-                    .filterIsInstance<Content.Text>()
-                    .joinToString("") { it.text }
+                val rawText = turn.rawText
                 val text = visibleLocalReply(rawText)
                 if (text.isEmpty()) {
                     throw LocalChatException(
@@ -144,11 +159,12 @@ object LocalChat {
                         } else {
                             "本地模型只生成了思考过程，没有给出最终回答。"
                         },
+                        emptyReply = true,
                     )
                 }
                 // LiteRT-LM reports decode steps through executor stats. When
                 // MTP is active its emitted tokens are counted as well.
-                val stats = message.executorStats?.metrics
+                val stats = turn.finish?.executorStats?.metrics
                 val plain = stats?.get("plain_steps")?.toInt() ?: 0
                 val mtp = stats?.get("mtp_emitted_tokens")?.toInt() ?: 0
                 LocalChatReply(
@@ -158,6 +174,10 @@ object LocalChat {
                     runtimeNotice = opened.warning,
                 )
             } catch (ce: CancellationException) {
+                try {
+                    conversation?.cancelProcess()
+                } catch (_: Throwable) {
+                }
                 throw ce
             } catch (e: LocalChatException) {
                 throw e
@@ -174,6 +194,46 @@ object LocalChat {
                 }
             }
         }
+    }
+
+    private data class LocalStreamTurn(
+        val rawText: String,
+        val toolCalls: List<ToolCall>,
+        val finish: Message?,
+    )
+
+    private suspend fun streamTurn(
+        active: Conversation,
+        input: Message,
+        onDelta: (String) -> Unit,
+        streamVisible: Boolean,
+    ): LocalStreamTurn {
+        val raw = StringBuilder()
+        var toolCalls: List<ToolCall> = emptyList()
+        var finish: Message? = null
+        onDelta("")
+        active.sendMessageStream(input).collect { chunk ->
+            val piece = chunk.contents.contents
+                .filterIsInstance<Content.Text>()
+                .joinToString("") { it.text }
+            if (piece.isNotEmpty()) {
+                val current = raw.toString()
+                val next = when {
+                    current.isEmpty() -> piece
+                    piece.startsWith(current) && piece.length > current.length -> piece
+                    current.endsWith(piece) -> current
+                    else -> current + piece
+                }
+                if (next != current) {
+                    raw.setLength(0)
+                    raw.append(next)
+                    if (streamVisible) onDelta(visibleLocalReply(next))
+                }
+            }
+            if (chunk.toolCalls.isNotEmpty()) toolCalls = (toolCalls + chunk.toolCalls).distinct()
+            if (chunk.finishReason != null) finish = chunk
+        }
+        return LocalStreamTurn(raw.toString(), toolCalls, finish)
     }
 
     private fun buildPrompt(history: List<ChatMessage>): String {

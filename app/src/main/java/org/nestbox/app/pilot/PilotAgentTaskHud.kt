@@ -309,3 +309,125 @@ private fun TaskPlanRow(
         )
     }
 }
+
+/**
+ * A persisted checkpoint shown after a task was paused, cancelled or ended
+ * with an error. Unlike the live card it never pulses; it offers one direct
+ * “继续执行” action instead of requiring the user to type “继续”.
+ */
+@Composable
+internal fun PausedPhoneTaskCard(
+    task: PhoneTaskResume,
+    targetMatches: Boolean,
+    onResume: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val total = task.plan.size
+    val current = task.resumableStep
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(PilotColors.Paper)
+            .border(1.5.dp, Color(0xFFC7E5D8), shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PIcon(PilotIcons.Pause, 16.dp, PilotColors.Primary)
+            Spacer(Modifier.width(7.dp))
+            Text("任务已暂停", fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, color = PilotColors.Ink)
+            Spacer(Modifier.weight(1f))
+            Text(
+                "第 $current / $total 步",
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = PilotColors.Primary,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            task.plan.forEachIndexed { index, step ->
+                val done = index + 1 < current
+                val active = index + 1 == current
+                Row(verticalAlignment = Alignment.Top) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 5.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    done -> Color(0xFF72CFAB)
+                                    active -> PilotColors.Primary
+                                    else -> Color(0xFFC7D2CC)
+                                },
+                            ),
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        step,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) PilotColors.Ink else PilotColors.Muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "已完成 ${task.completedActions} 个操作",
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
+                color = PilotColors.Muted,
+                maxLines = 1,
+            )
+            task.lastCompletedAction?.takeIf { it.isNotBlank() }?.let { last ->
+                Text(" · ", fontSize = 10.5.sp, lineHeight = 15.sp, color = PilotColors.Muted)
+                Text("最近完成：", fontSize = 10.5.sp, lineHeight = 15.sp, color = PilotColors.Muted, maxLines = 1)
+                Text(
+                    last,
+                    modifier = Modifier.weight(1f),
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                    color = PilotColors.InkSoft,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (!targetMatches) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "请先切回任务原来的虚拟手机，再继续。",
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
+                color = PilotColors.Coral,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(if (targetMatches) PilotColors.Ink else Color(0xFFD7DEDA))
+                .clickable(enabled = targetMatches, onClick = onResume)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PIcon(PilotIcons.Play, 14.dp, if (targetMatches) Color.White else PilotColors.Muted)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "继续执行",
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (targetMatches) Color.White else PilotColors.Muted,
+            )
+        }
+    }
+}

@@ -41,6 +41,7 @@ import java.net.ServerSocket
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /**
@@ -476,6 +477,63 @@ class CloudAgentE2ETest {
             assertEquals(26, progress.count { it.contains("读取虚拟手机界面") })
             assertTrue("mock server error: $serverErrors", serverErrors.isEmpty())
             log.append("rounds=13\ntool_calls=26\nrequests=14\n")
+        } finally {
+            runCatching { server.close() }
+            serverThread.join(3_000)
+        }
+    }
+
+    @Test(timeout = 120_000)
+    fun cloudAgentStreamsOpenAiFinalAnswerDeltas() {
+        val captured = AtomicReference("")
+        val deltas = Collections.synchronizedList(mutableListOf<String>())
+        val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+        val serverThread = thread(name = "mock-openai-stream", isDaemon = true) {
+            try {
+                server.accept().use { socket ->
+                    captured.set(readRequestBody(socket))
+                    val out = socket.getOutputStream()
+                    out.write(
+                        ("HTTP/1.1 200 OK\r\n" +
+                            "Content-Type: text/event-stream; charset=utf-8\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8),
+                    )
+                    for (chunk in listOf("你", "好")) {
+                        val data = """{"choices":[{"delta":{"content":"$chunk"},"finish_reason":null}]}"""
+                        out.write("data: $data\n\n".toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                    out.write(
+                        """data: {"choices":[{"delta":{},"finish_reason":"stop"}]}""".toByteArray(Charsets.UTF_8),
+                    )
+                    out.write("\n\ndata: [DONE]\n\n".toByteArray(Charsets.UTF_8))
+                    out.flush()
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            val endpoint = CloudEndpoint(
+                id = "stream-e2e",
+                provider = CloudProvider.CUSTOM_OPENAI,
+                name = "Stream mock",
+                baseUrl = "http://127.0.0.1:${server.localPort}/v1",
+                apiKey = "test-key",
+                modelId = "mock-gpt",
+                status = EndpointStatus.CONNECTED,
+            )
+            val reply = kotlinx.coroutines.runBlocking {
+                CloudAgent.complete(
+                    context = app,
+                    endpoint = endpoint,
+                    history = listOf(ChatMessage(1, ChatRole.USER, "你好")),
+                    phoneTarget = containerId,
+                    onDelta = { deltas += it },
+                )
+            }
+            assertEquals("你好", reply.text)
+            assertTrue(captured.get().contains("\"stream\":true"))
+            assertEquals(listOf("", "你", "你好"), deltas)
         } finally {
             runCatching { server.close() }
             serverThread.join(3_000)

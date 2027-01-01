@@ -215,6 +215,28 @@ internal object ChatHistoryCodec {
         message.attachments.forEach { attachments.put(encodeAttachment(it)) }
         item.put("attachments", attachments)
         message.metrics?.let { item.put("metrics", encodeMetrics(it)) }
+        if (message.phoneActions.isNotEmpty()) {
+            val actions = JSONArray()
+            message.phoneActions.takeLast(PhoneActionJournal.MAX_ENTRIES).forEach {
+                actions.put(encodePhoneAction(it))
+            }
+            item.put("phoneActions", actions)
+        }
+        return item
+    }
+
+    private fun encodePhoneAction(entry: PhoneActionLogEntry): JSONObject {
+        val item = JSONObject()
+        item.put("index", entry.index)
+        item.put("tool", entry.tool)
+        item.put("label", entry.label)
+        item.put("arguments", entry.arguments)
+        item.put("ok", entry.ok)
+        item.put("outcome", entry.outcome)
+        item.put("verified", entry.verified ?: JSONObject.NULL)
+        item.put("screenChanged", entry.screenChanged ?: JSONObject.NULL)
+        item.put("beforeScreen", entry.beforeScreen ?: JSONObject.NULL)
+        item.put("afterScreen", entry.afterScreen ?: JSONObject.NULL)
         return item
     }
 
@@ -352,6 +374,22 @@ internal object ChatHistoryCodec {
         }
         val metrics = obj.optJSONObject("metrics")?.let { readMetrics(it) }
         if (!obj.isNull("metrics") && obj.optJSONObject("metrics") == null) changed = true
+        val phoneActions = ArrayList<PhoneActionLogEntry>()
+        val rawActions = obj.optJSONArray("phoneActions")
+        if (rawActions != null) {
+            for (i in 0 until rawActions.length()) {
+                val item = rawActions.optJSONObject(i)
+                if (item == null) {
+                    changed = true
+                    continue
+                }
+                val read = readPhoneAction(item)
+                if (read.changed) changed = true
+                read.entry?.let { phoneActions += it }
+            }
+        } else if (!obj.isNull("phoneActions")) {
+            changed = true
+        }
         return MessageRead(
             ChatMessage(
                 id = id,
@@ -362,8 +400,49 @@ internal object ChatHistoryCodec {
                 progress = progress,
                 error = error,
                 metrics = metrics,
+                phoneActions = phoneActions,
             ),
             changed,
+        )
+    }
+
+    private data class PhoneActionRead(val entry: PhoneActionLogEntry?, val changed: Boolean)
+
+    private fun readPhoneAction(obj: JSONObject): PhoneActionRead {
+        var changed = false
+        val tool = obj.stringOrNull("tool")?.takeIf { it.isNotBlank() }
+            ?: return PhoneActionRead(null, true)
+        val index = obj.longOrNull("index")?.coerceIn(0L, 1_000_000L)?.toInt() ?: 0
+        if (obj.longOrNull("index") == null) changed = true
+        val ok = when (val rawOk = obj.opt("ok")) {
+            is Boolean -> rawOk
+            else -> {
+                changed = true
+                false
+            }
+        }
+        fun nullableBool(name: String): Boolean? = when (val value = obj.opt(name)) {
+            null, JSONObject.NULL -> null
+            is Boolean -> value
+            else -> {
+                changed = true
+                null
+            }
+        }
+        return PhoneActionRead(
+            entry = PhoneActionLogEntry(
+                index = index,
+                tool = tool.take(80),
+                label = obj.stringOrNull("label").orEmpty().take(240),
+                arguments = obj.stringOrNull("arguments").orEmpty().take(240),
+                ok = ok,
+                outcome = obj.stringOrNull("outcome").orEmpty().take(500),
+                verified = nullableBool("verified"),
+                screenChanged = nullableBool("screenChanged"),
+                beforeScreen = readNullableString(obj, "beforeScreen")?.take(320),
+                afterScreen = readNullableString(obj, "afterScreen")?.take(320),
+            ),
+            changed = changed,
         )
     }
 

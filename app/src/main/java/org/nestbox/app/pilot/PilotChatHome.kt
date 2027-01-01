@@ -101,6 +101,7 @@ fun PilotChatHomeScreen(
     var pendingExportText by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
     var statsMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var actionLogMessageId by remember { mutableStateOf<Long?>(null) }
     val ttsReady = remember { mutableStateOf(false) }
     val tts = remember {
         TextToSpeech(context.applicationContext) { status ->
@@ -414,6 +415,11 @@ fun PilotChatHomeScreen(
                                     val error = state.forkConversationFrom(message.id)
                                     if (error != null) toast(error) else toast("已创建分支")
                                 },
+                                onActions = if (message.phoneActions.isNotEmpty()) {
+                                    { actionLogMessageId = message.id }
+                                } else {
+                                    null
+                                },
                                 onStats = if (message.metrics != null) {
                                     { statsMessage = message }
                                 } else {
@@ -422,6 +428,20 @@ fun PilotChatHomeScreen(
                             )
                         }
                         Spacer(Modifier.height(15.dp))
+                    }
+                    val checkpoint = state.resumablePhoneTask?.takeIf {
+                        it.conversationId == state.activeConversationId
+                    }
+                    if (!state.chatSending && checkpoint != null) {
+                        Spacer(Modifier.height(4.dp))
+                        PausedPhoneTaskCard(
+                            task = checkpoint,
+                            targetMatches = checkpoint.containerId == targetVmId,
+                            onResume = {
+                                val error = state.continuePhoneTask(targetVmId)
+                                if (error != null) toast(error)
+                            },
+                        )
                     }
                 }
             }
@@ -462,6 +482,7 @@ fun PilotChatHomeScreen(
                 onPlus = { showAttachmentSheet = true },
                 onModel = { showModelSheet = true },
                 onSend = { send() },
+                onStop = { state.cancelChatTask() },
             )
         }
     }
@@ -566,6 +587,18 @@ fun PilotChatHomeScreen(
             shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         ) {
             ChatStatsSheet(state = state, message = message)
+        }
+    }
+
+    actionLogMessageId?.let { id ->
+        state.chatMessages.firstOrNull { it.id == id }?.let { message ->
+            ModalBottomSheet(
+                onDismissRequest = { actionLogMessageId = null },
+                containerColor = PilotColors.Paper,
+                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+            ) {
+                PhoneActionLogSheet(message = message)
+            }
         }
     }
 }
@@ -806,14 +839,29 @@ private fun ChatMessageItem(message: ChatMessage) {
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         if (message.pending) {
+            if (message.text.isNotBlank()) {
+                Text(
+                    message.text,
+                    fontSize = 14.5.sp,
+                    lineHeight = 23.5.sp,
+                    color = Color(0xFF1B3329),
+                    translate = false,
+                )
+                Spacer(Modifier.height(6.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(15.dp),
                     color = PilotColors.Primary,
                     strokeWidth = 2.dp,
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(message.progress ?: "正在思考…", fontSize = 13.sp, color = PilotColors.Muted)
+                Text(
+                    message.progress ?: if (message.text.isNotBlank()) "正在生成…" else "正在思考…",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = PilotColors.Muted,
+                )
             }
         } else {
             Text(
@@ -837,6 +885,7 @@ private fun AssistantActionRow(
     onRegenerate: () -> Unit,
     onDelete: () -> Unit,
     onFork: () -> Unit,
+    onActions: (() -> Unit)? = null,
     onStats: (() -> Unit)?,
 ) {
     var confirmRegenerate by remember(message.id) { mutableStateOf(false) }
@@ -852,6 +901,7 @@ private fun AssistantActionRow(
         }
         MessageActionButton(PilotIcons.Delete, "删除本轮", enabled) { confirmDelete = true }
         MessageActionButton(PilotIcons.Branch, "创建分支", enabled, onFork)
+        if (onActions != null) MessageActionButton(PilotIcons.File, "操作记录", enabled, onActions)
         if (onStats != null) MessageActionButton(PilotIcons.Chart, "查看统计", enabled, onStats)
         val metricsText = formatChatMetrics(message.metrics)
         if (metricsText.isNotEmpty()) {
@@ -939,6 +989,7 @@ private fun ChatStatsSheet(state: PilotAppState, message: ChatMessage) {
     val metrics = message.metrics
     val elapsed = metrics?.elapsedMs ?: 0L
     val tokens = metrics?.outputTokens
+    val firstToken = metrics?.firstTokenMs
     val rounds = state.chatMessages.count { it.role == ChatRole.USER }
     val replies = state.chatMessages.filter { it.role == ChatRole.ASSISTANT && !it.pending }
     val totalElapsed = replies.sumOf { it.metrics?.elapsedMs ?: 0L }
@@ -983,7 +1034,7 @@ private fun ChatStatsSheet(state: PilotAppState, message: ChatMessage) {
         ChatStatRow("本回复用时", formatChatDuration(elapsed))
         ChatStatRow("本回复输出", tokens?.let { "$it tokens" } ?: "未记录")
         ChatStatRow("输出速度", speed?.let { String.format(Locale.US, "%.1f tok/s", it) } ?: "未记录")
-        ChatStatRow("首字延迟", "未记录（非流式）")
+        ChatStatRow("首字延迟", firstToken?.let { formatChatDuration(it) } ?: "未记录（未收到流式片段）")
         ChatStatRow("会话累计用时", formatChatDuration(totalElapsed))
         metrics?.runtimeNotice?.let { notice ->
             Spacer(Modifier.height(4.dp))
@@ -996,7 +1047,7 @@ private fun ChatStatsSheet(state: PilotAppState, message: ChatMessage) {
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "当前为一次性完整响应，未启用流式传输，因此不记录首字延迟；输出速度按本次调用总耗时估算。本地模型的耗时会包含每次回复的模型加载时间。",
+            "流式回复会记录首个可见片段到达时间；非流式协议或提供商不返回片段时显示未记录。输出速度按本次调用总耗时估算。本地模型的耗时会包含每次回复的模型加载时间。",
             fontSize = 9.5.sp,
             lineHeight = 14.sp,
             color = PilotColors.Muted,
@@ -1178,6 +1229,7 @@ private fun RealChatComposer(
     onPlus: () -> Unit,
     onModel: () -> Unit,
     onSend: () -> Unit,
+    onStop: () -> Unit,
 ) {
     val shape = RoundedCornerShape(26.dp)
     Column(
@@ -1266,12 +1318,12 @@ private fun RealChatComposer(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(if (canSend && !sending) PilotColors.Ink else Color(0xFFCDD7D1))
-                    .clickable(enabled = canSend && !sending, onClick = onSend),
+                    .background(if (sending || canSend) PilotColors.Ink else Color(0xFFCDD7D1))
+                    .clickable(enabled = sending || canSend, onClick = if (sending) onStop else onSend),
                 contentAlignment = Alignment.Center,
             ) {
                 if (sending) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = PilotColors.White, strokeWidth = 2.dp)
+                    PIcon(PilotIcons.Stop, 18.dp, PilotColors.White, "停止生成")
                 } else {
                     PIcon(PilotIcons.ArrowUp, 20.dp, PilotColors.White, "发送")
                 }

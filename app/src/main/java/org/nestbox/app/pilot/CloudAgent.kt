@@ -40,6 +40,8 @@ internal object CloudAgent {
         vmPower: VirtualMachinePower? = null,
         pauseGate: PhoneTaskPauseGate? = null,
         resumeTask: PhoneTaskResume? = null,
+        actionJournal: PhoneActionJournal? = null,
+        onDelta: (String) -> Unit = {},
     ): CloudChatResult = withContext(Dispatchers.IO) {
         if (!endpoint.isValid()) throw CloudApiException("云端模型配置不完整，请重新配置。")
         val prepared = CloudApi.prepareHistory(history)
@@ -52,8 +54,13 @@ internal object CloudAgent {
         for (message in prepared) turns += CloudAgentTurn.Message(message)
         val phone = VirtualPhone(context, phoneTarget, phoneActionGate)
         val virtualMachinePower = vmPower ?: AndroidVirtualMachinePower(context, phoneTarget)
-        val executor = AgentToolExecutor(phone, virtualMachinePower, taskProgress, onProgress)
-        val loopHints = CloudAgentLoopHints()
+        val executor = AgentToolExecutor(
+            phone,
+            virtualMachinePower,
+            taskProgress,
+            onProgress,
+            actionJournal,
+        )
         val systemInstruction =
             PHONE_AGENT_SYSTEM_INSTRUCTION + resumeTask?.instructionSuffix().orEmpty()
         var totalTokens: Int? = 0
@@ -62,16 +69,26 @@ internal object CloudAgent {
         while (true) {
             currentCoroutineContext().ensureActive()
             pauseGate?.awaitResumed()
+            onDelta("")
             round++
             val body = CloudToolProtocol.buildBody(endpoint, turns, systemInstruction)
             val responseJson = try {
-                CloudApi.executeAgentRequest(endpoint, CloudToolProtocol.url(endpoint), body)
+                if (endpoint.provider.protocol == CloudProtocol.OPENAI_CHAT) {
+                    CloudApi.executeOpenAiChatStreaming(
+                        endpoint,
+                        CloudToolProtocol.url(endpoint),
+                        body,
+                        onDelta,
+                    )
+                } else {
+                    CloudApi.executeAgentRequest(endpoint, CloudToolProtocol.url(endpoint), body)
+                }
             } catch (e: CloudApiException) {
                 if (round == 1 && isToolUnsupportedError(e)) {
                     // Some relays/models support chat but reject the tools
                     // field. Keep ordinary chat working and say plainly that
                     // no phone action was taken.
-                    val fallback = CloudApi.chatWithStats(endpoint, history)
+                    val fallback = CloudApi.chatWithStats(endpoint, history, onDelta = onDelta)
                     return@withContext CloudChatResult(
                         fallback.text + pilotLocalized(context, FALLBACK_NOTICE),
                         fallback.outputTokens,
@@ -85,7 +102,10 @@ internal object CloudAgent {
             if (assistant.toolCalls.isEmpty()) {
                 val text = assistant.text.trim()
                 if (text.isEmpty()) {
-                    throw CloudApiException("模型没有返回文本，可能被安全策略拦截或模型名不匹配。")
+                    throw CloudApiException(
+                        "模型没有返回文本，可能被安全策略拦截或模型名不匹配。",
+                        emptyReply = true,
+                    )
                 }
                 return@withContext CloudChatResult(text, totalTokens)
             }
@@ -96,10 +116,7 @@ internal object CloudAgent {
             for (call in assistant.toolCalls) {
                 currentCoroutineContext().ensureActive()
                 pauseGate?.awaitResumed()
-                var resultJson = executor.execute(call.name, call.arguments)
-                loopHints.hint(call.name, call.arguments)?.let { hint ->
-                    resultJson = appendLoopHint(resultJson, hint)
-                }
+                val resultJson = executor.execute(call.name, call.arguments)
                 val isError = runCatching {
                     JSONObject(resultJson).optBoolean("ok", true).not()
                 }.getOrDefault(false)
@@ -114,11 +131,6 @@ internal object CloudAgent {
 
     private fun combineTokens(current: Int?, added: Int?): Int? =
         if (current != null && added != null) current + added else null
-
-    private fun appendLoopHint(resultJson: String, hint: String): String =
-        runCatching {
-            JSONObject(resultJson).put("loop_hint", hint).toString()
-        }.getOrDefault(resultJson)
 
     /**
      * Best-effort recognition of a provider/relay that rejects tool definitions.

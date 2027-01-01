@@ -14,7 +14,14 @@ internal class AgentToolExecutor(
     private val vmPower: VirtualMachinePower?,
     private val taskProgress: PhoneTaskReporter?,
     private val onProgress: (String) -> Unit,
+    actionJournal: PhoneActionJournal? = null,
 ) {
+    private val taskGuard = PhoneTaskGuard(
+        reporter = taskProgress,
+        journal = actionJournal ?: PhoneActionJournal(),
+        screenProbe = { runCatching { phone.readScreen() }.getOrNull() },
+    )
+
     fun execute(name: String, argumentsJson: String?): String = when {
         name == SET_TASK_PLAN_TOOL_NAME -> {
             onProgress("正在规划任务步骤")
@@ -22,6 +29,8 @@ internal class AgentToolExecutor(
         }
         VirtualMachineTools.isTool(name) ->
             executeTrackedVirtualMachineTool(vmPower, argumentsJson, taskProgress, onProgress)
-        else -> executeTrackedPhoneTool(phone, name, argumentsJson, taskProgress, onProgress)
+        else -> taskGuard.execute(name, argumentsJson) {
+            executeTrackedPhoneTool(phone, name, argumentsJson, taskProgress, onProgress)
+        }
     }
 }
