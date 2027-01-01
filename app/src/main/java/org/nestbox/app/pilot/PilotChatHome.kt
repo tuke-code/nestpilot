@@ -98,6 +98,7 @@ fun PilotChatHomeScreen(
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
     var showConversationSheet by remember { mutableStateOf(false) }
+    var pendingExportText by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
     var statsMessage by remember { mutableStateOf<ChatMessage?>(null) }
     val ttsReady = remember { mutableStateOf(false) }
@@ -136,6 +137,31 @@ fun PilotChatHomeScreen(
         tts.stop()
         if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nestpilot-reply") != TextToSpeech.SUCCESS) {
             toast("无法朗读这条回复")
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/markdown"),
+    ) { uri ->
+        val text = pendingExportText
+        pendingExportText = null
+        if (uri != null && text != null) {
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    try {
+                        val output = context.contentResolver.openOutputStream(uri)
+                        if (output == null) {
+                            false
+                        } else {
+                            output.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                            true
+                        }
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                toast(if (saved) "已导出全部对话" else "导出失败，请检查存储空间。")
+            }
         }
     }
 
@@ -265,6 +291,8 @@ fun PilotChatHomeScreen(
                 onClick = {
                     if (state.chatSending) {
                         toast("当前回复还没结束，请稍候")
+                    } else if (importing) {
+                        toast("附件还在处理中，请稍候")
                     } else {
                         showConversationSheet = true
                     }
@@ -491,6 +519,42 @@ fun PilotChatHomeScreen(
                     val error = state.switchConversation(id)
                     if (error != null) toast(error) else showConversationSheet = false
                 },
+                onDelete = { id ->
+                    val error = state.deleteConversation(
+                        id,
+                        keepAttachmentPaths = draftAttachments
+                            .mapNotNull { it.path.takeIf { path -> path.isNotBlank() } }
+                            .toSet(),
+                    )
+                    if (error != null) {
+                        toast(error)
+                    } else {
+                        showConversationSheet = false
+                        toast("已删除对话")
+                    }
+                },
+                onClearAll = {
+                    val error = state.clearAllConversations(
+                        keepAttachmentPaths = draftAttachments
+                            .mapNotNull { it.path.takeIf { path -> path.isNotBlank() } }
+                            .toSet(),
+                    )
+                    if (error != null) {
+                        toast(error)
+                    } else {
+                        showConversationSheet = false
+                        toast("已清空全部对话")
+                    }
+                },
+                onExport = {
+                    if (state.chatConversations.isEmpty()) {
+                        toast("没有可导出的对话。")
+                    } else {
+                        pendingExportText = state.exportChatHistoryMarkdown()
+                        showConversationSheet = false
+                        exportLauncher.launch(chatExportFileName())
+                    }
+                },
             )
         }
     }
@@ -511,7 +575,12 @@ private fun ConversationBranchesSheet(
     state: PilotAppState,
     onDismiss: () -> Unit,
     onSwitch: (Long) -> Unit,
+    onDelete: (Long) -> Unit,
+    onClearAll: () -> Unit,
+    onExport: () -> Unit,
 ) {
+    var deleteTarget by remember { mutableStateOf<ChatConversation?>(null) }
+    var confirmClearAll by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -596,10 +665,108 @@ private fun ConversationBranchesSheet(
                     } else {
                         PIcon(PilotIcons.ChevronRight, 15.dp, PilotColors.Muted)
                     }
+                    Spacer(Modifier.width(2.dp))
+                    if (!state.chatSending) {
+                        RoundIconButton(
+                            icon = PilotIcons.Delete,
+                            contentDescription = "删除对话：${conversation.title}",
+                            onClick = { deleteTarget = conversation },
+                            size = 30.dp,
+                            iconSize = 16.dp,
+                            tint = PilotColors.Muted,
+                        )
+                    }
                 }
             }
         }
+        if (state.chatConversations.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    onClick = onExport,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        "导出全部对话",
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = PilotColors.PrimaryDeep,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                TextButton(
+                    onClick = { confirmClearAll = true },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        "清空全部对话",
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = PilotColors.Coral,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Text(
+                "导出为 Markdown 文本，图片文件不包含在导出中。",
+                fontSize = 9.5.sp,
+                lineHeight = 14.sp,
+                color = PilotColors.Muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Spacer(Modifier.height(8.dp))
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("删除这段对话？") },
+            text = { Text("这段对话及其任务检查点会被删除，删除后无法恢复。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteTarget = null
+                        onDelete(target.id)
+                    },
+                ) {
+                    Text("删除", color = PilotColors.Coral, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text("取消", color = PilotColors.Muted)
+                }
+            },
+            containerColor = PilotColors.Surface,
+        )
+    }
+    if (confirmClearAll) {
+        AlertDialog(
+            onDismissRequest = { confirmClearAll = false },
+            title = { Text("清空全部对话？") },
+            text = { Text("所有对话、分支和任务检查点都会被删除，且无法恢复。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClearAll = false
+                        onClearAll()
+                    },
+                ) {
+                    Text("清空全部", color = PilotColors.Coral, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearAll = false }) {
+                    Text("取消", color = PilotColors.Muted)
+                }
+            },
+            containerColor = PilotColors.Surface,
+        )
     }
 }
 

@@ -48,7 +48,7 @@ import javax.net.ssl.SSLException
 import kotlin.math.ceil
 import kotlin.math.min
 
-    const val PILOT_VERSION = "1.0.3"
+    const val PILOT_VERSION = "1.0.4"
 
 sealed interface DefaultModel {
     data class Local(val id: String) : DefaultModel
@@ -104,7 +104,11 @@ internal fun sharedPilotAppState(context: Context): PilotAppState {
  * unfinished phone-task checkpoints are persisted under `files/` as well.
  */
 @Stable
-class PilotAppState(context: Context) {
+class PilotAppState(
+    context: Context,
+    chatHistoryFile: File = File(context.applicationContext.filesDir, "pilot_chat.json"),
+    private val chatAttachmentDirectory: File = ChatAttachments.directory(context.applicationContext),
+) {
     private val appContext = context.applicationContext
     private val modelPrefs = appContext.getSharedPreferences("pilot_model_prefs", Context.MODE_PRIVATE)
     private val cloudStore = CloudEndpointStore(appContext)
@@ -113,8 +117,8 @@ class PilotAppState(context: Context) {
     private val chatScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val downloadJobs = ConcurrentHashMap<String, Job>()
     private val downloadConnections = ConcurrentHashMap<String, HttpURLConnection>()
-    private val chatStore = ChatHistoryStore(File(appContext.filesDir, "pilot_chat.json"))
-    private val chatLoad = chatStore.load(ChatAttachments.directory(appContext))
+    private val chatStore = ChatHistoryStore(chatHistoryFile)
+    private val chatLoad = chatStore.load(chatAttachmentDirectory)
     private val restoredChat = (chatLoad as? ChatHistoryStore.LoadResult.Loaded)?.history
 
     val localModels = mutableStateListOf<LocalModel>().apply {
@@ -182,17 +186,11 @@ class PilotAppState(context: Context) {
         when (val load = chatLoad) {
             is ChatHistoryStore.LoadResult.Loaded -> {
                 val history = load.history
-                val referenced = history.snapshot.conversations.asSequence()
-                    .flatMap { it.messages.asSequence() }
-                    .flatMap { it.attachments.asSequence() }
-                    .filter { it.kind == ChatAttachmentKind.IMAGE }
-                    .map { it.path }
-                    .toSet()
-                ChatAttachments.pruneUnreferenced(appContext, referenced)
                 if (history.needsRewrite) persistChats()
+                if (!history.needsRewrite || !chatSaveFailed) pruneUnreferencedImages()
             }
             is ChatHistoryStore.LoadResult.Empty ->
-                ChatAttachments.pruneUnreferenced(appContext, emptySet())
+                pruneUnreferencedImages()
             is ChatHistoryStore.LoadResult.Unreadable ->
                 Log.w("JiqiaoChatHistory", "history was not loaded; backup=${load.backup?.absolutePath}")
         }
@@ -978,6 +976,62 @@ class PilotAppState(context: Context) {
         return null
     }
 
+    /**
+     * Deletes one saved conversation or the active thread. Deleting the active
+     * thread starts a fresh empty one; deleting an archived thread leaves the
+     * active thread alone. Only a checkpoint owned by this conversation is
+     * removed. Unsent attachment paths supplied by the caller are preserved
+     * when unreferenced images are pruned after a successful save.
+     */
+    fun deleteConversation(id: Long, keepAttachmentPaths: Set<String> = emptySet()): String? {
+        if (chatSending) return "正在回复中，请稍候。"
+        val isActive = id == activeConversationId
+        val index = chatConversations.indexOfFirst { it.id == id }
+        if (!isActive && index < 0) return "找不到这段对话。"
+        if (isActive) {
+            if (index >= 0) chatConversations.removeAt(index)
+            chatMessages.clear()
+            activeConversationId = nextConversationId++
+        } else {
+            chatConversations.removeAt(index)
+        }
+        if (resumablePhoneTask?.conversationId == id) resumablePhoneTask = null
+        persistChats()
+        if (!chatSaveFailed) pruneUnreferencedImages(keepAttachmentPaths)
+        return null
+    }
+
+    /** Removes every conversation, branch and task checkpoint; starts empty. */
+    fun clearAllConversations(keepAttachmentPaths: Set<String> = emptySet()): String? {
+        if (chatSending) return "正在回复中，请稍候。"
+        chatConversations.clear()
+        chatMessages.clear()
+        resumablePhoneTask = null
+        activePhoneTask = null
+        activeTaskOwner = null
+        phoneTask = null
+        activeConversationId = nextConversationId++
+        persistChats()
+        if (!chatSaveFailed) pruneUnreferencedImages(keepAttachmentPaths)
+        return null
+    }
+
+    /** Readable, app-language Markdown transcript of every saved conversation. */
+    internal fun exportChatHistoryMarkdown(): String {
+        syncActiveConversation()
+        return ChatHistoryExport.markdown(
+            snapshot = ChatHistorySnapshot(
+                conversations = chatConversations.toList(),
+                activeConversationId = activeConversationId,
+                activePhoneTargetId = chatPhoneTargetId,
+                checkpoint = resumablePhoneTask,
+                activeTask = activePhoneTask,
+            ),
+            exportedAt = System.currentTimeMillis(),
+            english = isEnglishUi(appContext),
+        )
+    }
+
     private fun conversationTitle(messages: List<ChatMessage>): String {
         val first = messages.firstOrNull { it.role == ChatRole.USER && it.text.isNotBlank() }
             ?.text
@@ -1044,6 +1098,17 @@ class PilotAppState(context: Context) {
             false
         }
         chatSaveFailed = !saved
+    }
+
+    /** Prunes unreferenced private images, optionally keeping unsent draft files. */
+    private fun pruneUnreferencedImages(extraKeep: Set<String> = emptySet()) {
+        val referenced = chatConversations.asSequence()
+            .flatMap { it.messages.asSequence() }
+            .flatMap { it.attachments.asSequence() }
+            .filter { it.kind == ChatAttachmentKind.IMAGE }
+            .map { it.path }
+            .toSet()
+        ChatAttachments.pruneUnreferenced(chatAttachmentDirectory, referenced + extraKeep)
     }
 
     /**

@@ -133,6 +133,45 @@ or release is created.
   not lost. `ChatHistoryStoreTest` passed on the device; the JVM suite has
   224 passing tests.
 
+### Jiqiao 1.0.4 (conversation management)
+
+`main` bumps the app to `versionName = "1.0.4"` / `versionCode = 10004` for the
+phone build. The official GitHub release remains `v1.0.1`; no `v1.0.4` tag or
+release is created.
+
+- The conversation branch sheet now has a delete control on every saved
+  conversation, plus **导出全部对话** (export all) and **清空全部对话** (clear
+  all). Delete and clear are behind explicit confirmation dialogs.
+- `PilotAppState.deleteConversation` removes one archived conversation without
+  touching the active thread, or turns an active delete into a fresh empty
+  thread. `clearAllConversations` removes every conversation and branch. Both
+  drop the stored task checkpoint only when it belongs to removed history, save
+  atomically, and then prune image files no longer referenced by any remaining
+  conversation. Unsent composer attachment paths are passed in and kept.
+  If the save fails, image pruning is skipped.
+- Export is `ChatHistoryExport.markdown`: all conversations in newest-first
+  order, the active marker, message text, attachment names and text-file
+  contents as fenced blocks, reply metrics, translated system/error copy, and
+  the unfinished checkpoint. It never writes absolute private paths or image
+  bytes. Labels follow the app language. The UI generates a timestamped
+  `jiqiao-chats-YYYYMMDD-HHmmss.md` through
+  `ActivityResultContracts.CreateDocument("text/markdown")`; cancelling the
+  picker leaves history untouched.
+- Branch-sheet mutations are also covered by the new device test
+  `ConversationManagementTest`: deleting an archived thread removes only its
+  checkpoint and image, deleting the active thread clears the view and starts
+  empty, clearing all removes both threads/checkpoint/images, and a draft
+  image survives every operation. JVM export tests cover Chinese/English
+  labels, code fences, metrics, checkpoints and absence of private paths.
+- Verification on the SM-F926N: the branch sheet showed both saved test
+  conversations with delete controls and the export/clear footer. Exporting
+  created `Download/jiqiao-chats-20270101-172723.md`; its content contained
+  both conversations and the unfinished checkpoint. Deleting the inactive
+  thread left one active conversation and its checkpoint; clearing all left
+  `conversations = 0`, no checkpoint and the welcome screen. The JVM suite has
+  228 passing tests and `ConversationManagementTest` (2 tests) plus the
+  existing `ChatHistoryStoreTest`, language and task-card device tests passed.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the
@@ -200,6 +239,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `ChatModels.kt` | Chat message, attachment, per-reply metrics (including local backend and fallback notice) and conversation/branch records. |
 | `ChatAttachments.kt` | Camera-bitmap and picked-URI import; image orientation/scaling to JPEG and UTF-8 text-file reading; referenced-image retention and orphan pruning. |
 | `ChatHistoryStore.kt` | Versioned atomic JSON history, crash-recovery normalisation, interrupted-reply notices, checkpoint/active-task loading, missing-image filtering and unreadable-file archiving. |
+| `ChatHistoryExport.kt` | App-language Markdown export of every conversation: roles, attachments, fenced text files, reply metrics, translated system errors and the unfinished task checkpoint; image bytes and private paths are omitted. |
 | `CloudProviders.kt` | Eleven built-in provider presets plus three custom protocols, default API bases, key-page links, protocols and endpoint validity helpers. |
 | `CloudStore.kt` | Android Keystore AES-256-GCM secret cipher, endpoint JSON codec and encrypted SharedPreferences store. |
 | `CloudApi.kt` | Direct HTTP clients for OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Gemini generateContent; provider model-list fetching/discovery, connection checks that confirm the selected model, image/text attachments, response parsing, error redaction. |
@@ -238,6 +278,8 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/PhoneTaskControlTest.kt` | JVM tests for resume command matching, checkpoint selection/retention, the 继续 instruction and pause-gate suspension. |
 | `app/src/test/java/org/nestbox/app/pilot/ChatHistoryCodecTest.kt` | JVM tests for history round-trip (branches, metrics, text/image attachments, checkpoint), pending-reply repair, live-task checkpoint recovery, missing/traversal image filtering, damaged-entry handling and version rejection. |
 | `app/src/androidTest/java/org/nestbox/app/pilot/ChatHistoryStoreTest.kt` | Device test for atomic history save/load and archiving an unreadable file without overwriting it. |
+| `app/src/test/java/org/nestbox/app/pilot/ChatHistoryExportTest.kt` | JVM tests for Chinese and English Markdown exports, attachment/code-fence rendering, metrics, checkpoints, hidden private paths and timestamped file names. |
+| `app/src/androidTest/java/org/nestbox/app/pilot/ConversationManagementTest.kt` | Device tests for deleting archived/active threads, clearing all history, checkpoint cleanup and pruning referenced images while keeping an unsent draft image. |
 | `app/src/androidTest/java/org/nestbox/app/PilotVmPickerPowerTest.kt` | Compose tests for per-row **关机** / **开机** buttons in the virtual-phone picker; power clicks do not select the row. |
 | `app/src/androidTest/java/org/nestbox/app/BrandingIdentityTest.kt` | Device checks for the localized 机巧 / Jiqiao display names, pairing notification copy, the launcher label and the ADB pairing identity/certificate. |
 | `PilotI18n.kt` | Runtime English layer for the new Pilot screens: the `LocalPilotEnglish` composition local, localized `Text`, content descriptions and toast helper. System copy is translated; user text and model replies are left alone. |
@@ -470,6 +512,11 @@ mandatory:
   thread. Title generation and "branch · …" naming are independent of the
   reference app. Starting a new chat archives the current conversation rather
   than deleting it.
+- The same branch sheet has per-conversation delete, **导出全部对话** and
+  **清空全部对话**. Delete/clear are confirmed, saved before images are
+  pruned, and keep unsent draft attachment paths supplied by the composer.
+  Export uses the system create-document picker and writes current-language
+  Markdown without image bytes or absolute private paths.
 - Deleting/regenerating edits only the active conversation. Image attachment
   files are shared by reference between branches and are not removed
   immediately by those actions; on the next clean history load,

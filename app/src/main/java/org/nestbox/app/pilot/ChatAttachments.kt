@@ -46,7 +46,11 @@ object ChatAttachments {
      * after a clean history load, while no draft is being edited.
      */
     fun pruneUnreferenced(context: Context, keepPaths: Set<String>) {
-        val dir = directory(context)
+        pruneUnreferenced(directory(context), keepPaths)
+    }
+
+    /** Same as [pruneUnreferenced], for a supplied private attachment directory. */
+    fun pruneUnreferenced(dir: File, keepPaths: Set<String>) {
         if (!dir.isDirectory) return
         val directory = runCatching { dir.canonicalFile }.getOrDefault(dir)
         val keep = keepPaths.mapNotNull { path ->

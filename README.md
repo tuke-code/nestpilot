@@ -44,6 +44,7 @@ The agent opened NetEase Cloud Music (网易云音乐) inside the Android 13 vir
 - **Visible plan and progress.** While a task runs, an inline task card shows the model’s steps, the current action and a progress bar. The card is part of the conversation and scrolls with it.
 - **Pause, cancel and continue.** Tapping **Take over** pauses the agent while you use the phone; returning resumes it. Tasks can be cancelled and later continued from their last completed step. Stopping the target virtual phone also cancels its task.
 - **Persistent conversations and recovery.** Conversations, branches, the selected virtual phone and the last phone-task checkpoint are saved in app-private storage. After the app process ends, the thread and checkpoint return; an unfinished reply is marked interrupted and the app does not replay actions by itself. Sending **继续** or **Continue** makes the model read the screen first and resume from the saved step and completed-action record. Image attachments referenced by saved messages are kept.
+- **Conversation management.** Delete one conversation, clear all conversations, or export all saved conversations as a Markdown file through the system document picker. Deleting or clearing removes the owned task checkpoint, branch records and unreferenced image attachments; unsent draft attachments are kept. Markdown exports include message text, attachment names, included text files, reply metrics and an unfinished checkpoint, but not image files themselves.
 - **Live phone preview.** When the chat has messages and the target virtual phone is running, a draggable live preview appears in the upper-left. Tapping it opens the full phone display.
 - **Local and cloud models.** Download public LiteRT-LM models for on-device inference with GPU or CPU and model-dependent performance settings, or configure DeepSeek, Qwen, Kimi, GLM, Doubao, SiliconFlow, OpenAI, Anthropic, Gemini, OpenRouter, xAI or a custom endpoint. API keys are encrypted with Android Keystore on the phone.
 - **Cloud and local tool calling.** Tool-capable models operate the phone through function calling. A relay that rejects tools falls back to plain text and explicitly says no phone action was taken.
@@ -92,7 +93,7 @@ Pushing a `v*` tag runs [.github/workflows/release.yml](.github/workflows/releas
 
 ## Known limitations
 
-- Chat history and the last task checkpoint persist in app-private storage. There is not yet a UI to delete one conversation, clear all history or export it.
+- Chat history is stored in app-private storage and is not separately encrypted. Markdown exports include text and attachment names but not image files, and there is not yet an import/restore flow for an exported file.
 - Phone control depends on a model and provider that support tool calling. Local models can be slow or choose the wrong control; local context windows are limited (the currently bundled models use up to 4096 tokens).
 - The payment confirmation gate is heuristic and only covers payment-like actions. Other consequential actions are not gated.
 - Local chat is text-only for attachments; cloud image input requires a vision-capable model. The local trial screen is for text inference only and has no tools.

@@ -86,6 +86,26 @@ class PilotEnglishCopyTest {
     }
 
     @Test
+    fun translatesConversationManagementCopy() {
+        assertEquals("Conversation deleted", PilotEnglishCopy.translate("已删除对话"))
+        assertEquals("All conversations cleared", PilotEnglishCopy.translate("已清空全部对话"))
+        assertEquals("Conversations exported", PilotEnglishCopy.translate("已导出全部对话"))
+        assertEquals("Delete this conversation?", PilotEnglishCopy.translate("删除这段对话？"))
+        assertEquals("Clear all conversations?", PilotEnglishCopy.translate("清空全部对话？"))
+        assertEquals("Clear all", PilotEnglishCopy.translate("清空全部"))
+        assertEquals("Export all conversations", PilotEnglishCopy.translate("导出全部对话"))
+        assertEquals("Clear all conversations", PilotEnglishCopy.translate("清空全部对话"))
+        assertEquals(
+            "Exported as Markdown text; image files are not included.",
+            PilotEnglishCopy.translate("导出为 Markdown 文本，图片文件不包含在导出中。"),
+        )
+        assertEquals(
+            "Delete conversation: My tasks",
+            PilotEnglishCopy.translate("删除对话：My tasks"),
+        )
+    }
+
+    @Test
     fun leavesUnknownContentAndNamesAlone() {
         assertEquals("My Pixel", PilotEnglishCopy.translate("My Pixel"))
         assertEquals("Hello from the model", PilotEnglishCopy.translate("Hello from the model"))
