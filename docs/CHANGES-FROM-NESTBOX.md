@@ -17,6 +17,10 @@ base it was started from, as requested in
   `8546ae7…` and upstream `ecde4c0…`). The only conflict was the release
   version block in `app/build.gradle.kts`; NestPilot keeps its own
   NestPilot identity (now `versionCode = 10001` / `versionName = "1.0.1"`).
+- Latest upstream sync: merge commit `671775f` merges upstream main through
+  `b17097e` (`Stopping apps for real, idle CPU use on Android 11, ES 3 buffer
+  copies`). It merged cleanly; Jiqiao's `PilotActivity` notification home
+  entry in `VmService.kt` was preserved.
 
 ### What Nestbox 0.7.1 adds
 
@@ -45,6 +49,39 @@ base it was started from, as requested in
   a full `python tools/nb.py build` from this merged source produces the same
   0.7.1 native runtime. Source-only `./gradlew` builds with stale 0.7.0
   libraries do not include the pipe fix.
+
+### Upstream sync after 0.7.1 (through `b17097e`)
+
+Upstream main gained three commits on 2026-12-31 that are not yet part of an
+upstream release tag:
+
+- **`5c24895` — graphics memory leaks, ES 3 calls on ES 2, and app fixes for
+  Android 9 to 13.** Renderer color-buffer references, window/context and
+  file-descriptor leaks, uniform-block/vertex-array handling on ES 2, and
+  guest-process diagnostics; runtime fixes for `sigaltstack`, and
+  `/proc/net/xt_qtaguid` on Android 6–9, plus stopping leftover guest
+  processes at boot;
+  Android 9 context cleanup (`deadcontext.py`); split-APK permission support
+  in `gametest.py`.
+- **`32d64e3` — OpenGL ES 3 for Android 9 to 13; Android 11 redraws, shared
+  folders.** The renderer exposes ES 3 calls from API 28 when the host driver
+  can make an ES 3 context (no program binaries); Android 11 partial software
+  redraw, 16-bit readback, vertex-array and related fixes; `/storage/emulated/<n>`
+  paths for shared storage; cleanup of folders left by uninstalled apps;
+  netlink dump fixes; `hostmap.py` for Android 12/13 buffer copies.
+- **`b17097e` — stopping apps for real, idle CPU use on Android 11, ES 3 buffer
+  copies.** Process-group stopping via `cgroup.procs` (all processes end and
+  folders are removed); Android 11 camera/radio/JDWP and idle-CPU fixes;
+  Android 12/13 sensor first readings and logcat service restarts; buffer
+  copies and partial reads; Android 11 32-bit partial redraws; tests for
+  cgroups, ES 3 and camera emulation.
+
+The existing official ROMs remain the `v0.7.1` builds. Some guest-side fixes
+in this sync (`deadcontext.py`, `hostmap.py`, and rebuilt `guest/` changes)
+only take effect once upstream publishes rebuilt ROMs; the app keeps
+downloading the latest official ROMs from `BrainCluster/nestbox`. Host
+renderer/runtime changes are part of the merged source and CI-built native
+libraries.
 
 ## Kept from Nestbox
 
