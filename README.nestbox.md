@@ -15,7 +15,7 @@
   <img alt="Licence: GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-1c242c">
 </p>
 
-Nestbox runs a complete Android system (Android 4.4 KitKat up to Android 13)
+Nestbox runs a complete Android system (Android 4.4 KitKat up to Android 14)
 inside an ordinary app. Each **virtual phone** boots its own init, system
 server, launcher and apps, with its own storage, settings and installed
 apps, and you use it full screen like a second phone. Old games and apps
@@ -83,9 +83,9 @@ virtual phone:
 
 - Full-screen display with multi-touch, the Back, Home and Recents keys,
   the phone's volume keys, and screen rotation.
-- Graphics through the phone's GPU (OpenGL ES 2.0, with the Android
-  emulator's renderer ported to run on the phone), or on the CPU where the
-  GPU cannot run it.
+- Graphics through the phone's GPU (OpenGL ES 2.0, and 3.0 on Android 9 and
+  later if the phone has it, with the Android emulator's renderer ported to
+  run on the phone), or on the CPU where the GPU cannot run it.
 - Internet through the phone's connection, shown to apps as Wi-Fi.
   Optional ad blocking per virtual phone (on by default).
 - Sound on the phone's speaker or headphones, and the phone's microphone
@@ -105,8 +105,9 @@ virtual phone:
 
 **Privacy and distribution**
 
-- No accounts, no ads, no telemetry. Nestbox goes online only when you ask
-  it to: downloading a ROM, or checking for updates.
+- No accounts, no ads, no telemetry. Nestbox itself goes online only to
+  ask GitHub for a newer version when you open it, which you can turn off in
+  the menu, and for what you download.
 - No Google apps or services are included. You can install microG or any
   app store yourself.
 - Reproducible builds: the release APK can be rebuilt byte for byte from

@@ -629,6 +629,45 @@ unsafe-version block**.
   profile restores the original property files and removes the created
   copies; the default profile's `ro.hardware` is still ranchu.
 
+### Upstream Nestbox 0.7.4 merge (Android 14)
+
+`main` merged upstream `v0.7.4` (`5d4f064`) as merge commit `197ccbb` on
+2027-01-02. Jiqiao stays at `versionName = "1.0.12"` / `versionCode = 10012`;
+this update does not bump the app version, create a tag, or create a
+release.
+
+- **Upstream content**: v0.7.4 carries the Android 14 guest and ROM support
+  (`nbox-14-arm64`, API 34, 64-bit only) and the translated 32-bit guest
+  start/app-opening speedups. The Android 9, 11, 12 and 13 ROM builds are
+  unchanged from 0.7.3; the upstream in-app self-updater and check-on-open
+  behavior remain intentionally excluded by Jiqiao.
+- **Fork integration**: `PilotVmScreens.kt`'s custom official-ROM list now
+  includes `nbox-14-arm64` ("Android 14"), so it can be downloaded from
+  Jiqiao's ROM manager. `RomCatalog.kt` kept Jiqiao's `Updates.ROM_REPO`
+  URL while taking upstream's Android 14 catalog entry. Version conflicts
+  were resolved to 10012 / 1.0.12. `README.nestbox.md` was resynchronized
+  with the upstream v0.7.4 README, and the README feature/limitations text
+  and the about tagline now cover Android 14.
+- **Native libraries**: the ignored local `jniLibs` were updated from the
+  upstream v0.7.4 release APK (`SHA-256
+  069174c9a33e6a2f4bf499f105d0ae62e5a73dc3d13efbd638c97fd82b54c87d`,
+  matching the release's `SHA256SUMS`; signer certificate SHA-256
+  `d77b90808cef71204e1a7a2d19588e32593fece0971d82d0b512bc7d6c182a43`).
+  CI continues to rebuild the runtime from source.
+- **Verification**: 271 JVM tests pass; `SettingsTest` (6),
+  `DisplayMenuTest` (6) and `BrandingIdentityTest` (2) pass. The existing
+  Android 13 virtual phone kept its data, booted after the update
+  (`sys.boot_completed=1`) and still reported its configured qcom/adreno and
+  zero-QEMU identity properties. Through Jiqiao's ROM manager, the Android 14
+  ROM downloaded and installed as a 488 MB signed build
+  (`2027.01.01.1413`). A new Android 14 virtual phone was created as
+  `android-14-nestbox` at 1080×1920 / 420 dpi with the default Nestbox
+  identity, started, and verified with `sys.boot_completed=1`,
+  `ro.build.version.release=14`, `ro.build.version.sdk=34` and its
+  `Nestbox/nbox14_arm64/nbox14_arm64:14/...` fingerprint. Its display opened
+  and the in-phone panel reported Android 14 with engine 1.0.12; both virtual
+  phones were running at the end of the check.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the
