@@ -388,6 +388,42 @@ release is created.
   unchanged from upstream outside Jiqiao's helper tools; CI's `CI / apk`
   rebuilds it from source.
 
+### Jiqiao 1.0.8 (effective device identity viewer)
+
+`main` bumps the app to `versionName = "1.0.8"` / `versionCode = 10008` for the
+phone build. The official GitHub release remains `v1.0.1`; no `v1.0.8` tag or
+release is created.
+
+- **In-app identity verification** (`DeviceProfiles.kt`, `SettingsScreen.kt`):
+  the virtual-phone settings page now has a **查看当前生效身份 / Show effective
+  identity** button under the device profiles. When the virtual phone is
+  running it launches `/system/bin/getprop` inside the guest through
+  `GuestShell.run` on an IO dispatcher, parses `[key]: [value]` lines and shows
+  a scrollable dialog with the live values of the Build-facing identity
+  properties: model, brand, manufacturer, device, name, board, first API
+  level, build fingerprint, display id, incremental, security patch, serial,
+  SoC manufacturer/model and hardware. A failure (or a stopped VM) produces a
+  clear message instead of stale values; the button is disabled while the VM
+  is stopped. The panel notes that the saved profile applies at the next
+  start, that hardware/CPU ABI/emulator flags are not spoofed, and that it is
+  reading actual guest properties rather than echoing the selected profile.
+- **Why Android Settings can still say “Nestbox phone”**: that subtitle is the
+  saved `Settings.Global.DEVICE_NAME`, used by AOSP Android 13's
+  `DeviceNamePreferenceController`; it is initialised from `Build.MODEL` on
+  the guest's first boot and is not updated when the selected spoof profile
+  changes. It is not `ro.product.model`. The viewer and its footnote explain
+  this; the user can rename the device name inside the guest settings if
+  desired. The new profile's primary Build values (`Build.MODEL`,
+  `Build.BRAND`, `Build.MANUFACTURER`, `Build.FINGERPRINT`, etc.) are
+  governed by `ro.product.model` and the other properties shown in the
+  dialog, not by the device-name label.
+- **Verification**: 258 JVM tests pass (added a getprop parser test). On the
+  SM-F926N with the 1.0.8 debug build and the Samsung Galaxy Note20 profile,
+  the viewer showed `SM-N9810` / `samsung` / `samsung` / `c1q` / `c1qzcx` /
+  `samsung/c1qzcx/c1q:13/TP1A.220624.014/N9810ZCSDHYD1:user/release-keys` /
+  `RFCN702N0TW`, plus `ro.hardware=ranchu`. `SettingsTest` (6 tests, run in
+  English) still passes.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the

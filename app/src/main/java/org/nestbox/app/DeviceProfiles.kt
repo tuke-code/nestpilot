@@ -2,6 +2,7 @@
 // Copyright (C) 2026 tuke-code and NestPilot contributors
 package org.nestbox.app
 
+import android.content.Context
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
@@ -29,6 +30,28 @@ object DeviceProfiles {
         val detail: String,
         /** Added to the manifest's `boot_props`. Values must pass [validProperty]. */
         val props: Map<String, String>,
+    )
+
+    /**
+     * The properties shown by the settings "effective identity" viewer. These
+     * are read back from the running guest, not from the selected profile.
+     */
+    internal val identityReportProperties: List<String> = listOf(
+        "ro.product.model",
+        "ro.product.brand",
+        "ro.product.manufacturer",
+        "ro.product.device",
+        "ro.product.name",
+        "ro.product.board",
+        "ro.product.first_api_level",
+        "ro.build.fingerprint",
+        "ro.build.display.id",
+        "ro.build.version.incremental",
+        "ro.build.version.security_patch",
+        "ro.serialno",
+        "ro.soc.manufacturer",
+        "ro.soc.model",
+        "ro.hardware",
     )
 
     val profiles: List<Profile> = listOf(
@@ -164,6 +187,41 @@ object DeviceProfiles {
     fun find(id: String?): Profile = profiles.firstOrNull { it.id == id } ?: profiles.first()
 
     fun label(id: String?): String = find(id).label
+
+    /**
+     * Parses the `[key]: [value]` lines printed by Android's `getprop`. Lines
+     * that are not property lines (for example a supervisor message sharing
+     * stderr) are ignored.
+     */
+    internal fun parseGuestProperties(output: String): Map<String, String> {
+        val properties = LinkedHashMap<String, String>()
+        val pattern = Regex("^\\[([^\\]]+)\\]: \\[(.*)\\]$")
+        for (line in output.lineSequence()) {
+            val match = pattern.matchEntire(line.trimEnd('\r')) ?: continue
+            properties[match.groupValues[1]] = match.groupValues[2]
+        }
+        return properties
+    }
+
+    /**
+     * Reads the effective identity from a running guest. Blocking: call from
+     * a background dispatcher. Returns null when the guest is not running or
+     * its property store cannot be read.
+     */
+    internal fun readEffectiveIdentity(context: Context, containerId: String): Map<String, String>? {
+        if (!Vm.isRunning(context, containerId)) return null
+        val result = GuestShell.run(
+            context.applicationContext,
+            listOf("/system/bin/getprop"),
+            timeoutSeconds = 30,
+            containerId = containerId,
+        )
+        val all = parseGuestProperties(result.output)
+        if (all["ro.product.model"].isNullOrBlank()) return null
+        return identityReportProperties.mapNotNull { key ->
+            all[key]?.let { value -> key to value }
+        }.toMap()
+    }
 
     /**
      * Prepares `<container>/rom.json` for the selected profile.

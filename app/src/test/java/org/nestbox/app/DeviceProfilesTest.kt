@@ -106,4 +106,32 @@ class DeviceProfilesTest {
         assertFalse(DeviceProfiles.validProperty("ro.x", "a".repeat(92)))
         assertTrue(DeviceProfiles.validProperty("ro.x", "a".repeat(91)))
     }
+
+    @Test
+    fun parsesGuestGetpropOutputForTheIdentityReport() {
+        val output = listOf(
+            "[ro.product.model]: [SM-N9810]",
+            "[ro.product.brand]: [samsung]",
+            "[ro.build.fingerprint]: [samsung/c1qzcx/c1q:13/TP1A.220624.014/N9810ZCSDHYD1:user/release-keys]",
+            "[ro.product.first_api_level]: [29]",
+            "[empty.value]: []",
+            "[bracket.value]: [a [b] c]",
+            "some noise that is not a property line",
+            "",
+        ).joinToString("\n")
+        val parsed = DeviceProfiles.parseGuestProperties(output)
+        assertEquals("SM-N9810", parsed["ro.product.model"])
+        assertEquals("samsung", parsed["ro.product.brand"])
+        assertEquals(
+            "samsung/c1qzcx/c1q:13/TP1A.220624.014/N9810ZCSDHYD1:user/release-keys",
+            parsed["ro.build.fingerprint"],
+        )
+        assertEquals("29", parsed["ro.product.first_api_level"])
+        assertEquals("", parsed["empty.value"])
+        assertEquals("a [b] c", parsed["bracket.value"])
+        assertEquals(6, parsed.size)
+        assertTrue(DeviceProfiles.identityReportProperties.contains("ro.product.model"))
+        assertTrue(DeviceProfiles.identityReportProperties.contains("ro.build.fingerprint"))
+        assertFalse(DeviceProfiles.identityReportProperties.contains("ro.hardware.egl"))
+    }
 }

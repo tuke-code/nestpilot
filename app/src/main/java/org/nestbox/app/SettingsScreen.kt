@@ -16,12 +16,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -31,12 +36,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** One virtual phone's settings screen (cards K7, K8). */
 data class SettingsState(
@@ -82,6 +93,11 @@ fun SettingsScreen(state: SettingsState, actions: SettingsActions, modifier: Mod
     var gpsAlt by remember(c.id) { mutableStateOf(c.settings.gpsAlt) }
     var deviceProfile by remember(c.id) { mutableStateOf(DeviceProfiles.normalize(c.settings.deviceProfile)) }
     var screen by remember(c.id) { mutableStateOf(c.screen) }
+    val identityContext = LocalContext.current.applicationContext
+    val identityScope = rememberCoroutineScope()
+    var identityReading by remember(c.id) { mutableStateOf(false) }
+    var identityError by remember(c.id) { mutableStateOf<String?>(null) }
+    var identityReport by remember(c.id) { mutableStateOf<Map<String, String>?>(null) }
     val settings = Library.Settings(
         gpu = gpu, clipboard = clipboard, microphone = microphone, mixSound = mixSound, sensors = sensors,
         rootForApps = rootForApps,
@@ -246,6 +262,58 @@ fun SettingsScreen(state: SettingsState, actions: SettingsActions, modifier: Mod
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             DeviceProfileChoice(deviceProfile) { deviceProfile = it }
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = {
+                    if (identityReading) return@OutlinedButton
+                    identityReading = true
+                    identityError = null
+                    identityReport = null
+                    identityScope.launch {
+                        val report = withContext(Dispatchers.IO) {
+                            runCatching { DeviceProfiles.readEffectiveIdentity(identityContext, c.id) }.getOrNull()
+                        }
+                        identityReading = false
+                        if (report.isNullOrEmpty()) {
+                            identityError = identityContext.getString(R.string.settings_identity_read_failed)
+                        } else {
+                            identityReport = report
+                        }
+                    }
+                },
+                enabled = state.running && !identityReading,
+                modifier = Modifier.fillMaxWidth().testTag("settings-read-identity"),
+            ) {
+                if (identityReading) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    stringResource(
+                        if (identityReading) R.string.settings_identity_reading else R.string.settings_identity_show,
+                    ),
+                )
+            }
+            if (!state.running) {
+                Text(
+                    stringResource(R.string.settings_identity_need_running),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            identityError?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("settings-identity-error"),
+                )
+            }
+            Text(
+                stringResource(R.string.settings_identity_saved_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             SectionHeading(stringResource(R.string.settings_logs_title))
             Text(
@@ -258,6 +326,52 @@ fun SettingsScreen(state: SettingsState, actions: SettingsActions, modifier: Mod
             }
             if (state.exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
+    }
+
+    identityReport?.let { report ->
+        AlertDialog(
+            onDismissRequest = { identityReport = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(stringResource(R.string.settings_identity_dialog_title)) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        stringResource(R.string.settings_identity_live_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    for (key in DeviceProfiles.identityReportProperties) {
+                        Text(
+                            key,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            report[key].orEmpty().ifEmpty { "—" },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(R.string.settings_identity_limit_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { identityReport = null }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
     }
 }
 

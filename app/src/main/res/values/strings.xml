@@ -266,6 +266,14 @@
     <string name="settings_device_detail">The model, brand, build and serial that apps inside the virtual phone see. Only identity properties change; CPU ABI, hardware and emulator features stay those of the image. This does not bypass Play Integrity or anti-cheat checks. Takes effect at the next start.</string>
     <string name="settings_device_default_title">Nestbox default</string>
     <string name="settings_device_default_detail">Uses the image\'s original identity.</string>
+    <string name="settings_identity_show">Show effective identity</string>
+    <string name="settings_identity_reading">Reading from virtual phone…</string>
+    <string name="settings_identity_need_running">Start the virtual phone to read its current identity.</string>
+    <string name="settings_identity_read_failed">Couldn\'t read the identity. Make sure the virtual phone is running and try again.</string>
+    <string name="settings_identity_saved_note">The saved profile applies at the next start. If you just changed it, save, stop the virtual phone and start it again before reading.</string>
+    <string name="settings_identity_dialog_title">Effective identity</string>
+    <string name="settings_identity_live_note">Read from the running virtual phone. These are the values apps see through Build and system properties, not the selected profile.</string>
+    <string name="settings_identity_limit_note">Hardware, CPU ABI and emulator flags are not spoofed. The subtitle under Settings → About is the saved device name, initialised from the model on first boot and not updated when the profile changes; it is not ro.product.model. The values above are what apps read.</string>
     <string name="vm_device_profile_failed">Could not apply the selected device identity. Check the virtual phone\'s files and try again.</string>
     <string name="settings_logs_title">Logs</string>
     <string name="settings_logs_note">Saves the logs of this virtual phone as a zip file, for a bug report. They can contain the names of apps and websites used in it; look through them before sharing.</string>
