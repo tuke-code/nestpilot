@@ -5,6 +5,7 @@ package org.nestbox.app
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -23,6 +24,8 @@ import java.nio.file.StandardCopyOption
 object DeviceProfiles {
     const val DEFAULT_ID = Library.Settings.DEVICE_PROFILE_DEFAULT
     private const val MAX_VALUE_BYTES = 91
+    private const val LONG_SENSOR_VENDOR = "The Android Open Source Project"
+    private const val FUSED_SENSOR_VENDOR = "AOSP"
 
     data class Profile(
         val id: String,
@@ -30,6 +33,10 @@ object DeviceProfiles {
         val detail: String,
         /** Added to the manifest's `boot_props`. Values must pass [validProperty]. */
         val props: Map<String, String>,
+        /** Replaces the guest sensor HAL's vendor label; null leaves the image's label. */
+        val sensorVendor: String? = null,
+        /** Replaces the guest SensorService's fused-sensor label; at most 4 characters. */
+        val fusedSensorVendor: String? = null,
     )
 
     /**
@@ -96,6 +103,8 @@ object DeviceProfiles {
                 productPartition("system", "samsung", "samsung", "SM-N9810", "c1qzcx", "qssi") +
                 productPartition("system_ext", "samsung", "samsung", "SM-N9810", "c1qzcx", "qssi") +
                 productPartition("product", "samsung", "samsung", "SM-N9810", "c1qzcx", "qssi"),
+            sensorVendor = "Samsung Electronics Co., Ltd.",
+            fusedSensorVendor = "SEC",
         ),
         Profile(
             id = "xiaomi_12x",
@@ -137,6 +146,8 @@ object DeviceProfiles {
                 productPartition("product", "Xiaomi", "QUALCOMM", "miproduct", "psyche", "missi") +
                 productPartition("system", "qti", "QUALCOMM", "missi", "missi", "missi") +
                 productPartition("system_ext", "qti", "QUALCOMM", "missi", "missi", "missi"),
+            sensorVendor = "Xiaomi Communications Co., Ltd.",
+            fusedSensorVendor = "MI",
         ),
         Profile(
             id = "oneplus_8",
@@ -178,6 +189,8 @@ object DeviceProfiles {
                 productPartition("system", "OnePlus", "OnePlus", "IN2010", "OnePlus8_CH", "OnePlus8") +
                 productPartition("system_ext", "OnePlus", "OnePlus", "IN2010", "OnePlus8_CH", "OnePlus8") +
                 productPartition("product", "OnePlus", "OnePlus", "IN2010", "OnePlus8_CH", "OnePlus8"),
+            sensorVendor = "OnePlus Technology Co., Ltd.",
+            fusedSensorVendor = "1+",
         ),
     )
 
@@ -232,12 +245,16 @@ object DeviceProfiles {
      */
     fun prepare(containerDir: File, profileId: String?): Boolean {
         val manifest = File(containerDir, "rom.json")
-        if (!manifest.isFile) return true // a legacy container without a manifest
-        val base = File(containerDir, "rom.base.json")
         val profile = find(profileId)
-        return try {
+        // Sensor vendor labels live inside two guest libraries. This is
+        // independent of the container manifest, so apply it even to legacy
+        // containers and restore the originals for the default profile.
+        val sensorsOk = applySensorVendors(containerDir, profile)
+        if (!manifest.isFile) return sensorsOk // a legacy container without a manifest
+        val base = File(containerDir, "rom.base.json")
+        val manifestOk = try {
             if (!base.isFile) {
-                if (profile.id == DEFAULT_ID) return true
+                if (profile.id == DEFAULT_ID) return sensorsOk
                 val original = manifest.readText()
                 JSONObject(original) // do not keep a damaged manifest as the base
                 writeAtomic(base, original)
@@ -256,7 +273,123 @@ object DeviceProfiles {
         } catch (_: Exception) {
             false
         }
+        return manifestOk && sensorsOk
     }
+
+    /**
+     * Replaces the sensor-vendor labels in the guest's sensor HAL and
+     * SensorService library. The originals are kept under
+     * `.device-base/sensor-vendor/` outside the guest root, so switching back
+     * to the default profile restores them. Only the known vendor strings are
+     * changed; sensor capabilities, names and code are untouched.
+     *
+     * The Android 13 goldfish sensors HAL lives in vendor/lib64/hw and carries
+     * "The Android Open Source Project". SensorService's fused sensors carry
+     * the short vendor "AOSP" in system/lib64/libsensorservice.so. Other ROMs
+     * without these files or strings are left alone.
+     */
+    internal fun applySensorVendors(containerDir: File, profile: Profile): Boolean {
+        val root = File(containerDir, "root")
+        if (!root.isDirectory) return true
+        val backups = File(containerDir, ".device-base/sensor-vendor")
+        var ok = true
+        val hwDir = File(root, "vendor/lib64/hw")
+        val halFiles = hwDir.listFiles()?.filter { file ->
+            file.isFile && file.name.endsWith(".so") &&
+                file.name.contains("sensors", ignoreCase = true)
+        }.orEmpty()
+        for (file in halFiles) {
+            if (!patchVendorFile(root, file, backups, LONG_SENSOR_VENDOR, profile.sensorVendor)) ok = false
+        }
+        val fused = File(root, "system/lib64/libsensorservice.so")
+        if (fused.isFile && !patchVendorFile(root, fused, backups, FUSED_SENSOR_VENDOR, profile.fusedSensorVendor)) {
+            ok = false
+        }
+        return ok
+    }
+
+    private fun patchVendorFile(
+        root: File,
+        target: File,
+        backups: File,
+        placeholder: String,
+        vendor: String?,
+    ): Boolean {
+        return try {
+            val relative = target.relativeTo(root).invariantSeparatorsPath
+            val backup = File(backups, relative)
+            val original: ByteArray
+            if (backup.isFile) {
+                original = backup.readBytes()
+            } else {
+                val current = target.readBytes()
+                // Do not adopt a file that no longer carries the original
+                // string: it may be a future ROM's build with another vendor.
+                if (!hasNullTerminatedString(current, placeholder)) return true
+                backup.parentFile?.mkdirs()
+                backup.writeBytes(current)
+                original = current
+            }
+            if (!hasNullTerminatedString(original, placeholder)) return true
+            val wanted = if (vendor == null) {
+                original
+            } else {
+                replaceNullTerminatedString(original, placeholder, vendor) ?: return false
+            }
+            if (!target.readBytes().contentEquals(wanted)) {
+                RandomAccessFile(target, "rw").use { stream ->
+                    stream.setLength(0)
+                    stream.write(wanted)
+                }
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Replaces the one null-terminated [placeholder] in [bytes] with
+     * [replacement], zero-filling the rest of the original fixed-length slot.
+     * Returns null when the placeholder is missing or ambiguous, or the
+     * replacement is longer than the slot.
+     */
+    internal fun replaceNullTerminatedString(bytes: ByteArray, placeholder: String, replacement: String): ByteArray? {
+        val needle = placeholder.toByteArray(Charsets.UTF_8)
+        val value = replacement.toByteArray(Charsets.UTF_8)
+        if (value.isEmpty() || value.size > needle.size) return null
+        if (value.any { it !in 0x20..0x7e }) return null
+        val index = findUniqueNullTerminated(bytes, needle) ?: return null
+        val patched = bytes.copyOf()
+        patched.fill(0, index, index + needle.size)
+        value.copyInto(patched, index)
+        return patched
+    }
+
+    private fun hasNullTerminatedString(bytes: ByteArray, text: String): Boolean =
+        findUniqueNullTerminated(bytes, text.toByteArray(Charsets.UTF_8)) != null
+
+    private fun findUniqueNullTerminated(bytes: ByteArray, needle: ByteArray): Int? {
+        if (needle.isEmpty()) return null
+        var found = -1
+        var i = 0
+        while (i <= bytes.size - needle.size - 1) {
+            var match = true
+            for (j in needle.indices) {
+                if (bytes[i + j] != needle[j]) {
+                    match = false
+                    break
+                }
+            }
+            if (match && bytes[i + needle.size].toInt() == 0) {
+                if (found >= 0) return null
+                found = i
+            }
+            i++
+        }
+        return found.takeIf { it >= 0 }
+    }
+
 
     /** Matches the runtime's manifest validation: ASCII graphic text, at most 91 value bytes. */
     internal fun validProperty(key: String, value: String): Boolean {

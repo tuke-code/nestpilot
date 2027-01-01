@@ -263,7 +263,7 @@
     <string name="settings_translated32_note">这台手机不支持 32 位：系统的 32 位代码会以翻译方式运行，速度较慢。</string>
     <string name="settings_changes_next">更改会在虚拟机下次启动时生效。</string>
     <string name="settings_device_title">设备身份</string>
-    <string name="settings_device_detail">虚拟机中的应用看到的型号、品牌、版本和序列号。只会更改这些身份属性；CPU ABI、硬件和模拟器特性仍使用系统镜像原本的值。这不是绕过 Play Integrity 或反作弊检测的手段。下次启动时生效。</string>
+    <string name="settings_device_detail">虚拟机中的应用看到的型号、品牌、版本、序列号和传感器厂商名。只会更改这些身份标签；CPU ABI、硬件和模拟器特性仍使用系统镜像原本的值。这不是绕过 Play Integrity 或反作弊检测的手段。下次启动时生效。</string>
     <string name="settings_device_default_title">Nestbox 默认</string>
     <string name="settings_device_default_detail">使用系统镜像原本的机型身份。</string>
     <string name="settings_identity_show">查看当前生效身份</string>

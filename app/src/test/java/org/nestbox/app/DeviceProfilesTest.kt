@@ -2,6 +2,7 @@ package org.nestbox.app
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -133,5 +134,89 @@ class DeviceProfilesTest {
         assertTrue(DeviceProfiles.identityReportProperties.contains("ro.product.model"))
         assertTrue(DeviceProfiles.identityReportProperties.contains("ro.build.fingerprint"))
         assertFalse(DeviceProfiles.identityReportProperties.contains("ro.hardware.egl"))
+    }
+
+    @Test
+    fun profilesHaveBoundedSensorVendorLabels() {
+        for (profile in DeviceProfiles.profiles) {
+            val longVendor = profile.sensorVendor
+            val fusedVendor = profile.fusedSensorVendor
+            if (profile.id == DeviceProfiles.DEFAULT_ID) {
+                assertEquals(null, longVendor)
+                assertEquals(null, fusedVendor)
+                continue
+            }
+            assertTrue("${profile.id} long sensor vendor", longVendor != null && longVendor.isNotEmpty())
+            assertTrue("${profile.id} long sensor vendor too long", longVendor!!.length <= "The Android Open Source Project".length)
+            assertTrue("${profile.id} fused sensor vendor", fusedVendor != null && fusedVendor.isNotEmpty())
+            assertTrue("${profile.id} fused sensor vendor too long", fusedVendor!!.length <= 4)
+            for (vendor in listOf(longVendor, fusedVendor)) {
+                assertTrue("$vendor must be printable ASCII", vendor.all { it in ' '..'~' })
+                assertFalse("$vendor must not contain AOSP", vendor.contains("AOSP", ignoreCase = true))
+            }
+        }
+    }
+
+    @Test
+    fun replacesOnlyKnownNullTerminatedVendorStrings() {
+        val placeholder = "The Android Open Source Project"
+        val original = ("prefix" + placeholder + "\u0000tail").toByteArray(Charsets.ISO_8859_1)
+        val patched = DeviceProfiles.replaceNullTerminatedString(original, placeholder, "Samsung Electronics Co., Ltd.")
+        assertTrue(patched != null)
+        val text = String(patched!!, Charsets.ISO_8859_1)
+        assertTrue(text.startsWith("prefixSamsung Electronics Co., Ltd.\u0000"))
+        assertTrue(text.endsWith("tail"))
+        assertEquals(original.size, patched.size)
+        assertFalse(text.contains(placeholder))
+
+        // Too long, missing, empty and ambiguous slots are refused.
+        assertEquals(null, DeviceProfiles.replaceNullTerminatedString(original, placeholder, "x".repeat(placeholder.length + 1)))
+        assertEquals(null, DeviceProfiles.replaceNullTerminatedString(original, placeholder, ""))
+        assertEquals(null, DeviceProfiles.replaceNullTerminatedString(original, "not present", "x"))
+        val twice = (placeholder + "\u0000" + placeholder + "\u0000").toByteArray(Charsets.ISO_8859_1)
+        assertEquals(null, DeviceProfiles.replaceNullTerminatedString(twice, placeholder, "Samsung"))
+        val short = "AOSP\u0000Gravity".toByteArray(Charsets.ISO_8859_1)
+        val shortPatched = DeviceProfiles.replaceNullTerminatedString(short, "AOSP", "SEC")
+        assertTrue(shortPatched != null)
+        assertEquals("SEC\u0000\u0000Gravity", String(shortPatched!!, Charsets.ISO_8859_1))
+    }
+
+    @Test
+    fun sensorVendorFilesSwitchWithTheProfileAndRestoreOnDefault() {
+        val dir = temp.newFolder("sensor-container")
+        val root = File(dir, "root")
+        val halRel = "vendor/lib64/hw/android.hardware.sensors@2.1-impl.ranchu.so"
+        val serviceRel = "system/lib64/libsensorservice.so"
+        val hal = File(root, halRel).apply {
+            parentFile!!.mkdirs()
+            writeBytes("ELF".toByteArray() + ByteArray(8) + "The Android Open Source Project".toByteArray() + byteArrayOf(0) + "end".toByteArray())
+        }
+        val service = File(root, serviceRel).apply {
+            parentFile!!.mkdirs()
+            writeBytes("ELF".toByteArray() + ByteArray(8) + "AOSP".toByteArray() + byteArrayOf(0) + "Gravity Sensor".toByteArray())
+        }
+        val originalHal = hal.readBytes()
+        val originalService = service.readBytes()
+
+        assertTrue(DeviceProfiles.applySensorVendors(dir, DeviceProfiles.find("samsung_note20")))
+        assertTrue(String(hal.readBytes(), Charsets.ISO_8859_1).contains("Samsung Electronics Co., Ltd.\u0000"))
+        assertTrue(String(service.readBytes(), Charsets.ISO_8859_1).contains("SEC\u0000"))
+        assertFalse(String(hal.readBytes(), Charsets.ISO_8859_1).contains("The Android Open Source Project"))
+        assertFalse(String(service.readBytes(), Charsets.ISO_8859_1).contains("AOSP"))
+        assertTrue(File(dir, ".device-base/sensor-vendor/$halRel").isFile)
+        assertTrue(File(dir, ".device-base/sensor-vendor/$serviceRel").isFile)
+
+        assertTrue(DeviceProfiles.applySensorVendors(dir, DeviceProfiles.find("xiaomi_12x")))
+        assertTrue(String(hal.readBytes(), Charsets.ISO_8859_1).contains("Xiaomi Communications Co., Ltd.\u0000"))
+        assertFalse(String(hal.readBytes(), Charsets.ISO_8859_1).contains("Samsung Electronics Co., Ltd."))
+        assertTrue(String(service.readBytes(), Charsets.ISO_8859_1).contains("MI\u0000"))
+        assertFalse(String(service.readBytes(), Charsets.ISO_8859_1).contains("AOSP"))
+
+        assertTrue(DeviceProfiles.applySensorVendors(dir, DeviceProfiles.find(null)))
+        assertArrayEquals(originalHal, hal.readBytes())
+        assertArrayEquals(originalService, service.readBytes())
+
+        // A container without these guest files is harmless.
+        assertTrue(DeviceProfiles.applySensorVendors(temp.newFolder("no-guest"), DeviceProfiles.find("oneplus_8")))
     }
 }

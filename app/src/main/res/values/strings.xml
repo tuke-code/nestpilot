@@ -263,7 +263,7 @@
     <string name="settings_translated32_note">This phone has no 32-bit support: the system\'s 32-bit code runs translated, which is slower.</string>
     <string name="settings_changes_next">Changes take effect when the virtual phone starts next.</string>
     <string name="settings_device_title">Device identity</string>
-    <string name="settings_device_detail">The model, brand, build and serial that apps inside the virtual phone see. Only identity properties change; CPU ABI, hardware and emulator features stay those of the image. This does not bypass Play Integrity or anti-cheat checks. Takes effect at the next start.</string>
+    <string name="settings_device_detail">The model, brand, build, serial and sensor-vendor names that apps inside the virtual phone see. Only those identity labels change; CPU ABI, hardware and emulator features stay those of the image. This does not bypass Play Integrity or anti-cheat checks. Takes effect at the next start.</string>
     <string name="settings_device_default_title">Nestbox default</string>
     <string name="settings_device_default_detail">Uses the image\'s original identity.</string>
     <string name="settings_identity_show">Show effective identity</string>

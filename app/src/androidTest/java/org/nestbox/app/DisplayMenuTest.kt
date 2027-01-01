@@ -32,6 +32,7 @@ class DisplayMenuTest {
         override fun screenshot() { calls += "screenshot" }
         override fun stats() { calls += "stats" }
         override fun toggleFpsHud() { calls += "fps" }
+        override fun enterPictureInPicture() { calls += "pip" }
         override fun openSettings() { calls += "settings" }
         override fun backToNestbox() { calls += "back" }
         override fun stop() { calls += "stop" }

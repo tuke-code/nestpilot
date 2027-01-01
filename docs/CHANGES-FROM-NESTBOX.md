@@ -424,6 +424,43 @@ release is created.
   `RFCN702N0TW`, plus `ro.hardware=ranchu`. `SettingsTest` (6 tests, run in
   English) still passes.
 
+### Jiqiao 1.0.9 (sensor vendor labels)
+
+`main` bumps the app to `versionName = "1.0.9"` / `versionCode = 10009` for the
+phone build. The official GitHub release remains `v1.0.1`; no `v1.0.9` tag or
+release is created.
+
+- **Sensor vendor spoofing** (`DeviceProfiles.kt`): Android 13's sensor list
+  showed `The Android Open Source Project` for the goldfish sensor HAL and
+  `AOSP` for SensorService's fused sensors. For a non-default device profile,
+  `DeviceProfiles.prepare` now edits only those two vendor-label strings,
+  before `VmService` launches the supervisor:
+  - `root/vendor/lib64/hw/android.hardware.sensors*.so`: the 31-byte
+    `The Android Open Source Project` slot becomes the profile's sensor
+    manufacturer; the replacement must fit the fixed slot.
+  - `root/system/lib64/libsensorservice.so`: the 4-byte `AOSP` slot becomes a
+    short fused-sensor vendor. The AOSP slot is only four bytes, so the
+    profiles use `SEC`, `MI` and `1+` for Samsung, Xiaomi and OnePlus.
+  - Originals are kept under `.device-base/sensor-vendor/` inside each
+    container, outside the guest root. Every start restores the original
+    bytes first and then applies the selected profile; **Nestbox default**
+    restores the original AOSP labels. Unknown files, missing placeholder
+    strings or over-long replacements are refused rather than guessed.
+- **Scope**: only the vendor labels change. Sensor names (such as
+  `Goldfish 3-axis Accelerometer`), capabilities, ranges and sensor data are
+  untouched. This is tested against the nested Android 13 ROM layout; other
+  ROM versions are patched only if the same sensor files and vendor strings
+  are found. No sensor capability or ABI spoofing is claimed.
+- **Verification**: 261 JVM tests pass, including checks that every profile's
+  vendor labels fit their slots, byte-exact replacement/zero-fill tests, and
+  file tests covering Samsung → Xiaomi → Nestbox default restoration.
+  On the SM-F926N, a `dumpsys sensorservice` dump from the running Android 13
+  guest after applying the Samsung profile showed the three physical sensors
+  with `Samsung Electronics Co., Ltd.` and every fused SensorService sensor
+  with `SEC`; no `AOSP` or `The Android Open Source Project` remained in the
+  sensor list. The identity settings description now mentions sensor-vendor
+  names.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the
