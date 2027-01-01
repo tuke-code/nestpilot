@@ -132,6 +132,7 @@ class DeviceProfilesTest {
             assertEquals("${profile.id} characteristics", "phone", profile.props["ro.build.characteristics"])
             assertTrue("${profile.id} build.product", !profile.props["ro.build.product"].isNullOrBlank())
             assertEquals("${profile.id} hardware", "qcom", profile.props["ro.hardware"])
+            assertEquals("${profile.id} EGL hardware", "adreno", profile.props["ro.hardware.egl"])
             for (value in profile.props.values) {
                 assertFalse("${profile.id} leaks Nestbox: $value", value.contains("Nestbox", ignoreCase = true))
                 assertFalse("${profile.id} leaks nbox: $value", value.contains("nbox", ignoreCase = true))
@@ -384,6 +385,12 @@ class DeviceProfilesTest {
             parentFile!!.mkdirs()
             writeBytes(byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 2, 3))
         }
+        val eglSources = listOf("libEGL", "libGLESv1_CM", "libGLESv2").map { library ->
+            File(root, "vendor/lib64/egl/${library}_emulation.so").apply {
+                parentFile!!.mkdirs()
+                writeBytes("ELF-$library".toByteArray())
+            }
+        }
         val originalInit = init.readBytes()
         val originalFstab = fstab.readBytes()
 
@@ -400,16 +407,34 @@ class DeviceProfilesTest {
         assertArrayEquals(hwcSource.readBytes(), hwcAlias.readBytes())
         assertTrue(File(dir, ".device-base/image-props-created/vendor/etc/init/hw/init.qcom.rc").isFile)
         assertTrue(File(dir, ".device-base/image-props-created/vendor/lib64/hw/hwcomposer.qcom.so").isFile)
+        for (source in eglSources) {
+            val relative = source.relativeTo(root).invariantSeparatorsPath.replace("_emulation.so", "_adreno.so")
+            val alias = File(root, relative)
+            assertTrue("missing EGL alias ${alias.name}", alias.isFile)
+            assertArrayEquals(source.readBytes(), alias.readBytes())
+            assertTrue(File(dir, ".device-base/image-props-created/$relative").isFile)
+        }
 
         assertTrue(DeviceProfiles.applyImageProperties(dir, DeviceProfiles.find("xiaomi_12x")))
         assertEquals(init.readText(), initAlias.readText())
         assertArrayEquals(hwcSource.readBytes(), hwcAlias.readBytes())
+        for (source in eglSources) {
+            val relative = source.relativeTo(root).invariantSeparatorsPath.replace("_emulation.so", "_adreno.so")
+            val alias = File(root, relative)
+            assertArrayEquals(source.readBytes(), alias.readBytes())
+        }
 
         assertTrue(DeviceProfiles.applyImageProperties(dir, DeviceProfiles.find(null)))
         assertArrayEquals(originalInit, init.readBytes())
         assertArrayEquals(originalFstab, fstab.readBytes())
         assertFalse(initAlias.exists())
         assertFalse(hwcAlias.exists())
+        for (source in eglSources) {
+            val relative = source.relativeTo(root).invariantSeparatorsPath.replace("_emulation.so", "_adreno.so")
+            val alias = File(root, relative)
+            assertFalse("EGL alias not removed: ${alias.name}", alias.exists())
+            assertFalse(File(dir, ".device-base/image-props-created/$relative").exists())
+        }
         assertFalse(File(dir, ".device-base/image-props-created/vendor/etc/init/hw/init.qcom.rc").exists())
         assertFalse(File(dir, ".device-base/image-props-created/vendor/lib64/hw/hwcomposer.qcom.so").exists())
     }

@@ -135,6 +135,7 @@ object DeviceProfiles {
                 "ro.build.product" to "c1q",
                 "ro.build.characteristics" to "phone",
                 "ro.hardware" to "qcom",
+                "ro.hardware.egl" to "adreno",
                 "ro.debuggable" to "0",
                 "ro.adb.secure" to "1",
                 "ro.boot.qemu" to "0",
@@ -203,6 +204,7 @@ object DeviceProfiles {
                 "ro.build.product" to "psyche",
                 "ro.build.characteristics" to "phone",
                 "ro.hardware" to "qcom",
+                "ro.hardware.egl" to "adreno",
                 "ro.debuggable" to "0",
                 "ro.adb.secure" to "1",
                 "ro.boot.qemu" to "0",
@@ -271,6 +273,7 @@ object DeviceProfiles {
                 "ro.build.product" to "OnePlus8",
                 "ro.build.characteristics" to "phone",
                 "ro.hardware" to "qcom",
+                "ro.hardware.egl" to "adreno",
                 "ro.debuggable" to "0",
                 "ro.adb.secure" to "1",
                 "ro.boot.qemu" to "0",
@@ -535,6 +538,20 @@ object DeviceProfiles {
                         containerDir,
                         "vendor/lib64/hw/hwcomposer.ranchu.so",
                         "vendor/lib64/hw/hwcomposer.$hardware.so",
+                    )
+                ) {
+                    ok = false
+                }
+            }
+        }
+        val egl = profile.props["ro.hardware.egl"]
+        if (egl != null && egl != "emulation" && validHardwareName(egl)) {
+            for (library in listOf("libEGL", "libGLESv1_CM", "libGLESv2")) {
+                if (!createImageCopyIfMissing(
+                        root,
+                        containerDir,
+                        "vendor/lib64/egl/${library}_emulation.so",
+                        "vendor/lib64/egl/${library}_$egl.so",
                     )
                 ) {
                     ok = false
