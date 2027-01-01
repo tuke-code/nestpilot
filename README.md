@@ -8,7 +8,7 @@
 
 **An AI operator for Android virtual phones.** Give it a goal in natural language; a local or cloud model with tool calling opens apps, reads the screen, taps, types, swipes and checks the result inside a virtual phone running on your Android device.
 
-Jiqiao (机巧, “clever/ingenious”) is a **separate project** built on the [Nestbox](https://github.com/BrainCluster/nestbox) codebase. It is not a feature of Nestbox itself. The split and credit terms were discussed with the Nestbox maintainer in [BrainCluster/nestbox#35](https://github.com/BrainCluster/nestbox/issues/35).
+Jiqiao (机巧, “clever/ingenious”) is a **separate project** built on the [Nestbox](https://github.com/BrainCluster/nestbox) codebase. It is not a feature of Nestbox itself. The split and credit terms were discussed with the Nestbox maintainer in [BrainCluster/nestbox#35](https://github.com/BrainCluster/nestbox/issues/35). It can run Nestbox's official Android virtual phones from Android 4.4 through Android 14, including the new Android 14 ROM.
 
 **Status: 1.0.1** — first public release series, usable, but still early. See [Known limitations](#known-limitations).
 

@@ -626,6 +626,19 @@ the storage service answers; an app that dies while its file is loaded.
 `run` directory, where the supervisor serves it (network.md). Other calls
 on those paths are unchanged.
 
+Android's system server, when its connection to netd is refused, sleeps five
+seconds before it tries again, and the boot waits for it. Two cases
+(2027-01-01), both a matter of which side is faster:
+
+- **`netd`.** From Android 6 system_server looks up netd's binder service
+  once it is connected, so the supervisor opens its socket only when the
+  guest's own netd listens. A `connect` that finds no socket yet waits for
+  it, up to five seconds (`net.rs`, `connect_netd`). Android 5 and older have
+  no such service: the socket is there from the start.
+- **`mdns`.** Not served: netd's own. init creates the socket and netd
+  listens on it at the end of its start. The shim listens on it as soon as it
+  is bound, so an early client is accepted when netd gets there.
+
 ## 18. 32-bit guest programs (M6, card R2)
 
 The SDK's emulator image is 64-bit only; Nestbox's own ROM has the arm32
@@ -743,3 +756,25 @@ names the guest's `/` as the cgroup v2 root (on 11 since 2026-12-31: every
 program that started logged some 40 errors without it).
 
 Test: `nb.py guest cprog cgroup`, also with `--arm32`.
+
+## 22. Android 14 (card E11, 2027-01-01)
+
+Everything here is done only for a guest of API 34 or newer (`PROFILE_APEXD`
+in the shim), except where a line says otherwise.
+
+| What Android 14 does | What it gets |
+|---|---|
+| `apexd` mounts each `.apex` file through a loop device; flattened modules are no longer known. It runs twice: `--bootstrap` for a few modules, then for all | `nb.py rootfs fetch` unpacks every module to `/apex/<name>` and leaves the `.apex` files in place. `/dev/loop-control` and `/dev/block/loop<n>` are memfds that accept apexd's ioctls (`nb-shim/src/loopdev.rs`), and `/sys/block/loop<n>/queue/read_ahead_kb` exists. The mount of a loop device on `/apex/<name>@<version>` becomes a mount link (section 16.2) to the unpacked module. A loop device mounted anywhere else is `ENODEV` |
+| apexd's first list of modules and the linker's configuration are each bound twice, first for the modules of the bootstrap stage, then for all | both are links that the shim points at the one init binds last. With the second list the links `/apex/*@*` go, so that the second apexd finds free mount points; nb-run removes them too at every boot |
+| `vold` looks at `/data/user/0` itself (`lstat`), onto which it bound `/data/data` | a mount link is a directory there too, with the device of `/data/data`. When vold saw a link, `system_server` wiped the user's data and asked for recovery |
+| ART loads no code from a file the process may write (`access(W_OK)`) | the host lets the guest write every file of the container. For regular files of the system and of apps, a process that is not root is answered from the guest's owner and mode (`nb_abi::may_write`) |
+| `bpfloader` fails without `/sys/fs/bpf`, and init then shuts the guest down | a script that only sets `bpf.progs_loaded` |
+| `netd` takes cgroup v2 only at `/sys/fs/cgroup`, and asks for the program it attached (`BPF_PROG_QUERY`) | the groups' folder is bound there; the query answers one program |
+| `system_server` checks owner, mode and SELinux label of what bpfloader pinned for 464XLAT, and aborts | nb-run makes the files with those labels below `<run>/bpf/net_shared` |
+| `system_server` starts `adbd` itself when USB debugging is turned on, and crashes when init cannot | `/apex/com.android.adbd/bin/adbd` is a script that sleeps, from Android 11 on. It was hidden before |
+| the graphics pipe is `/dev/goldfish_pipe_dprctd` | the same pipe, for every version |
+| the graphics encoder asks `rcGetHostExtensionsString` and sends `rcSetProcessMetadata` | the renderer knows both |
+| the audio HAL calls `pcm_writei` and `pcm_readi` | `libtinyalsa.so` has them, for every version |
+
+`pm install` refuses apps made for versions before 6.0; see
+apps-and-files.md section 1.1.
