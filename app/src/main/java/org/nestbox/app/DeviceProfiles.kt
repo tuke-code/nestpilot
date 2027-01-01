@@ -24,8 +24,37 @@ import java.nio.file.StandardCopyOption
 object DeviceProfiles {
     const val DEFAULT_ID = Library.Settings.DEVICE_PROFILE_DEFAULT
     private const val MAX_VALUE_BYTES = 91
+    private const val ANDROID_RELEASE = "13"
     private const val LONG_SENSOR_VENDOR = "The Android Open Source Project"
     private const val FUSED_SENSOR_VENDOR = "AOSP"
+    private const val SAMSUNG_FINGERPRINT =
+        "samsung/c1qzcx/c1q:13/TP1A.220624.014/N9810ZCSDHYD1:user/release-keys"
+    private const val SAMSUNG_QSSI_FINGERPRINT =
+        "samsung/c1qzcx/qssi:13/TP1A.220624.014/N9810ZCSDHYD1:user/release-keys"
+    private const val SAMSUNG_VENDOR_FINGERPRINT =
+        "samsung/c1qzcx/c1q:11/RP1A.200720.012/N9810ZCSDHYD1:user/release-keys"
+    private const val XIAOMI_FINGERPRINT =
+        "Xiaomi/psyche/psyche:13/TKQ1.221114.001/V816.0.10.0.TLDCNXM:user/release-keys"
+    private const val XIAOMI_PRODUCT_FINGERPRINT =
+        "Xiaomi/psyche/missi:13/TKQ1.221114.001/V816.0.10.0.TLDCNXM:user/release-keys"
+    private const val XIAOMI_SYSTEM_FINGERPRINT =
+        "qti/missi/missi:13/TKQ1.221114.001/V816.0.10.0.TLDCNXM:user/release-keys"
+    private const val XIAOMI_VENDOR_FINGERPRINT =
+        "Xiaomi/psyche/psyche:13/RKQ1.211001.001/V816.0.10.0.TLDCNXM:user/release-keys"
+    private const val ONEPLUS_FINGERPRINT =
+        "OnePlus/OnePlus8_CH/OnePlus8:13/RKQ1.211119.001/Q.179e8ec_c9aaf-13eb9:user/release-keys"
+    private val IMAGE_PROPERTY_FILES = listOf(
+        "system/build.prop",
+        "system_ext/etc/build.prop",
+        "product/etc/build.prop",
+        "vendor/build.prop",
+        "vendor/odm/etc/build.prop",
+        "odm/etc/build.prop",
+        "vendor/vendor_dlkm/etc/build.prop",
+        "vendor_dlkm/etc/build.prop",
+        "vendor/odm_dlkm/etc/build.prop",
+        "odm_dlkm/etc/build.prop",
+    )
 
     data class Profile(
         val id: String,
@@ -33,6 +62,12 @@ object DeviceProfiles {
         val detail: String,
         /** Added to the manifest's `boot_props`. Values must pass [validProperty]. */
         val props: Map<String, String>,
+        /**
+         * Replaces existing `key=value` lines in the guest's text property
+         * files. Used for values with spaces that `boot_props` cannot carry,
+         * such as build descriptions and dates.
+         */
+        val textProps: Map<String, String> = emptyMap(),
         /** Replaces the guest sensor HAL's vendor label; null leaves the image's label. */
         val sensorVendor: String? = null,
         /** Replaces the guest SensorService's fused-sensor label; at most 4 characters. */
@@ -55,6 +90,9 @@ object DeviceProfiles {
         "ro.build.display.id",
         "ro.build.version.incremental",
         "ro.build.version.security_patch",
+        "ro.build.description",
+        "ro.build.characteristics",
+        "ro.debuggable",
         "ro.serialno",
         "ro.soc.manufacturer",
         "ro.soc.model",
@@ -90,19 +128,40 @@ object DeviceProfiles {
                 "ro.build.version.incremental" to "N9810ZCSDHYD1",
                 "ro.build.version.security_patch" to "2025-03-01",
                 "ro.build.date.utc" to "1745218394",
-                "ro.build.fingerprint" to
-                    "samsung/c1qzcx/c1q:13/TP1A.220624.014/N9810ZCSDHYD1:user/release-keys",
-                "ro.product.build.fingerprint" to
-                    "samsung/c1qzcx/qssi:13/TP1A.220624.014/N9810ZCSDHYD1:user/release-keys",
-                "ro.system.build.fingerprint" to
-                    "samsung/c1qzcx/qssi:13/TP1A.220624.014/N9810ZCSDHYD1:user/release-keys",
-                "ro.vendor.build.fingerprint" to
-                    "samsung/c1qzcx/c1q:11/RP1A.200720.012/N9810ZCSDHYD1:user/release-keys",
+                "ro.build.product" to "c1q",
+                "ro.build.characteristics" to "phone",
+                "ro.debuggable" to "0",
+                "ro.adb.secure" to "1",
+                "ro.vendor.build.security_patch" to "2025-03-01",
+                "ro.build.fingerprint" to SAMSUNG_FINGERPRINT,
+                "ro.product.build.fingerprint" to SAMSUNG_QSSI_FINGERPRINT,
+                "ro.system.build.fingerprint" to SAMSUNG_QSSI_FINGERPRINT,
+                "ro.vendor.build.fingerprint" to SAMSUNG_VENDOR_FINGERPRINT,
             ) + productPartition("vendor", "samsung", "samsung", "SM-N9810", "c1qzcx", "c1q") +
                 productPartition("odm", "samsung", "samsung", "SM-N9810", "c1qzcx", "c1q") +
                 productPartition("system", "samsung", "samsung", "SM-N9810", "c1qzcx", "qssi") +
                 productPartition("system_ext", "samsung", "samsung", "SM-N9810", "c1qzcx", "qssi") +
-                productPartition("product", "samsung", "samsung", "SM-N9810", "c1qzcx", "qssi"),
+                productPartition("product", "samsung", "samsung", "SM-N9810", "c1qzcx", "qssi") +
+                productPartition("vendor_dlkm", "samsung", "samsung", "SM-N9810", "c1qzcx", "c1q") +
+                productPartition("odm_dlkm", "samsung", "samsung", "SM-N9810", "c1qzcx", "c1q") +
+                partitionBuildProps(
+                    "TP1A.220624.014", "N9810ZCSDHYD1", "1745218394",
+                    mapOf(
+                        "ro.system.build" to SAMSUNG_QSSI_FINGERPRINT,
+                        "ro.product.build" to SAMSUNG_QSSI_FINGERPRINT,
+                        "ro.system_ext.build" to SAMSUNG_QSSI_FINGERPRINT,
+                        "ro.vendor.build" to SAMSUNG_VENDOR_FINGERPRINT,
+                        "ro.odm.build" to SAMSUNG_FINGERPRINT,
+                        "ro.vendor_dlkm.build" to SAMSUNG_VENDOR_FINGERPRINT,
+                        "ro.odm_dlkm.build" to SAMSUNG_FINGERPRINT,
+                    ),
+                ),
+            textProps = buildTextProps(
+                flavor = "c1qzcx-user",
+                id = "TP1A.220624.014",
+                incremental = "N9810ZCSDHYD1",
+                buildDate = "Mon Apr 21 06:53:14 UTC 2025",
+            ),
             sensorVendor = "Samsung Electronics Co., Ltd.",
             fusedSensorVendor = "SEC",
         ),
@@ -133,19 +192,40 @@ object DeviceProfiles {
                 "ro.build.version.incremental" to "V816.0.10.0.TLDCNXM",
                 "ro.build.version.security_patch" to "2024-10-01",
                 "ro.build.date.utc" to "1728524876",
-                "ro.build.fingerprint" to
-                    "Xiaomi/psyche/psyche:13/TKQ1.221114.001/V816.0.10.0.TLDCNXM:user/release-keys",
-                "ro.product.build.fingerprint" to
-                    "Xiaomi/psyche/missi:13/TKQ1.221114.001/V816.0.10.0.TLDCNXM:user/release-keys",
-                "ro.system.build.fingerprint" to
-                    "qti/missi/missi:13/TKQ1.221114.001/V816.0.10.0.TLDCNXM:user/release-keys",
-                "ro.vendor.build.fingerprint" to
-                    "Xiaomi/psyche/psyche:13/RKQ1.211001.001/V816.0.10.0.TLDCNXM:user/release-keys",
+                "ro.build.product" to "psyche",
+                "ro.build.characteristics" to "phone",
+                "ro.debuggable" to "0",
+                "ro.adb.secure" to "1",
+                "ro.vendor.build.security_patch" to "2024-10-01",
+                "ro.build.fingerprint" to XIAOMI_FINGERPRINT,
+                "ro.product.build.fingerprint" to XIAOMI_PRODUCT_FINGERPRINT,
+                "ro.system.build.fingerprint" to XIAOMI_SYSTEM_FINGERPRINT,
+                "ro.vendor.build.fingerprint" to XIAOMI_VENDOR_FINGERPRINT,
             ) + productPartition("vendor", "Xiaomi", "Xiaomi", "2112123AC", "psyche", "psyche") +
                 productPartition("odm", "Xiaomi", "Xiaomi", "2112123AC", "psyche", "psyche") +
                 productPartition("product", "Xiaomi", "QUALCOMM", "miproduct", "psyche", "missi") +
                 productPartition("system", "qti", "QUALCOMM", "missi", "missi", "missi") +
-                productPartition("system_ext", "qti", "QUALCOMM", "missi", "missi", "missi"),
+                productPartition("system_ext", "qti", "QUALCOMM", "missi", "missi", "missi") +
+                productPartition("vendor_dlkm", "Xiaomi", "Xiaomi", "2112123AC", "psyche", "psyche") +
+                productPartition("odm_dlkm", "Xiaomi", "Xiaomi", "2112123AC", "psyche", "psyche") +
+                partitionBuildProps(
+                    "TKQ1.221114.001", "V816.0.10.0.TLDCNXM", "1728524876",
+                    mapOf(
+                        "ro.system.build" to XIAOMI_SYSTEM_FINGERPRINT,
+                        "ro.product.build" to XIAOMI_PRODUCT_FINGERPRINT,
+                        "ro.system_ext.build" to XIAOMI_SYSTEM_FINGERPRINT,
+                        "ro.vendor.build" to XIAOMI_VENDOR_FINGERPRINT,
+                        "ro.odm.build" to XIAOMI_FINGERPRINT,
+                        "ro.vendor_dlkm.build" to XIAOMI_VENDOR_FINGERPRINT,
+                        "ro.odm_dlkm.build" to XIAOMI_FINGERPRINT,
+                    ),
+                ),
+            textProps = buildTextProps(
+                flavor = "missi_phoneext4_cn-user",
+                id = "TKQ1.221114.001",
+                incremental = "V816.0.10.0.TLDCNXM",
+                buildDate = "Thu Oct 10 01:47:56 UTC 2024",
+            ),
             sensorVendor = "Xiaomi Communications Co., Ltd.",
             fusedSensorVendor = "MI",
         ),
@@ -176,19 +256,40 @@ object DeviceProfiles {
                 "ro.build.version.incremental" to "Q.179e8ec_c9aaf-13eb9",
                 "ro.build.version.security_patch" to "2024-04-05",
                 "ro.build.date.utc" to "1713154784",
-                "ro.build.fingerprint" to
-                    "OnePlus/OnePlus8_CH/OnePlus8:13/RKQ1.211119.001/Q.179e8ec_c9aaf-13eb9:user/release-keys",
-                "ro.product.build.fingerprint" to
-                    "OnePlus/OnePlus8_CH/OnePlus8:13/RKQ1.211119.001/Q.179e8ec_c9aaf-13eb9:user/release-keys",
-                "ro.system.build.fingerprint" to
-                    "OnePlus/OnePlus8_CH/OnePlus8:13/RKQ1.211119.001/Q.179e8ec_c9aaf-13eb9:user/release-keys",
-                "ro.vendor.build.fingerprint" to
-                    "OnePlus/OnePlus8_CH/OnePlus8:13/RKQ1.211119.001/Q.179e8ec_c9aaf-13eb9:user/release-keys",
+                "ro.build.product" to "OnePlus8",
+                "ro.build.characteristics" to "phone",
+                "ro.debuggable" to "0",
+                "ro.adb.secure" to "1",
+                "ro.vendor.build.security_patch" to "2024-04-05",
+                "ro.build.fingerprint" to ONEPLUS_FINGERPRINT,
+                "ro.product.build.fingerprint" to ONEPLUS_FINGERPRINT,
+                "ro.system.build.fingerprint" to ONEPLUS_FINGERPRINT,
+                "ro.vendor.build.fingerprint" to ONEPLUS_FINGERPRINT,
             ) + productPartition("vendor", "OnePlus", "OnePlus", "IN2010", "OnePlus8_CH", "OnePlus8") +
                 productPartition("odm", "OnePlus", "OnePlus", "IN2010", "OnePlus8_CH", "OnePlus8") +
                 productPartition("system", "OnePlus", "OnePlus", "IN2010", "OnePlus8_CH", "OnePlus8") +
                 productPartition("system_ext", "OnePlus", "OnePlus", "IN2010", "OnePlus8_CH", "OnePlus8") +
-                productPartition("product", "OnePlus", "OnePlus", "IN2010", "OnePlus8_CH", "OnePlus8"),
+                productPartition("product", "OnePlus", "OnePlus", "IN2010", "OnePlus8_CH", "OnePlus8") +
+                productPartition("vendor_dlkm", "OnePlus", "OnePlus", "IN2010", "OnePlus8_CH", "OnePlus8") +
+                productPartition("odm_dlkm", "OnePlus", "OnePlus", "IN2010", "OnePlus8_CH", "OnePlus8") +
+                partitionBuildProps(
+                    "RKQ1.211119.001", "Q.179e8ec_c9aaf-13eb9", "1713154784",
+                    mapOf(
+                        "ro.system.build" to ONEPLUS_FINGERPRINT,
+                        "ro.product.build" to ONEPLUS_FINGERPRINT,
+                        "ro.system_ext.build" to ONEPLUS_FINGERPRINT,
+                        "ro.vendor.build" to ONEPLUS_FINGERPRINT,
+                        "ro.odm.build" to ONEPLUS_FINGERPRINT,
+                        "ro.vendor_dlkm.build" to ONEPLUS_FINGERPRINT,
+                        "ro.odm_dlkm.build" to ONEPLUS_FINGERPRINT,
+                    ),
+                ),
+            textProps = buildTextProps(
+                flavor = "qssi-user",
+                id = "RKQ1.211119.001",
+                incremental = "Q.179e8ec_c9aaf-13eb9",
+                buildDate = "Mon Apr 15 04:19:44 UTC 2024",
+            ),
             sensorVendor = "OnePlus Technology Co., Ltd.",
             fusedSensorVendor = "1+",
         ),
@@ -241,20 +342,27 @@ object DeviceProfiles {
      *
      * The first non-default selection saves the untouched manifest as
      * `rom.base.json`. Every later start rebuilds `rom.json` from that base.
-     * Returns false if a manifest cannot be read or written.
+     * Identity properties are also written into the guest's text property
+     * files (for values with spaces and for partition properties init does
+     * not let a boot property override). Returns false if a manifest or one
+     * of those files cannot be read or written.
      */
     fun prepare(containerDir: File, profileId: String?): Boolean {
         val manifest = File(containerDir, "rom.json")
         val profile = find(profileId)
+        // Build and product properties live in text property files too.
+        // Apply them before the manifest, and restore them for the default
+        // profile, even on legacy containers without a manifest.
+        val buildPropsOk = applyImageProperties(containerDir, profile)
         // Sensor vendor labels live inside two guest libraries. This is
         // independent of the container manifest, so apply it even to legacy
         // containers and restore the originals for the default profile.
         val sensorsOk = applySensorVendors(containerDir, profile)
-        if (!manifest.isFile) return sensorsOk // a legacy container without a manifest
+        if (!manifest.isFile) return buildPropsOk && sensorsOk // a legacy container without a manifest
         val base = File(containerDir, "rom.base.json")
         val manifestOk = try {
             if (!base.isFile) {
-                if (profile.id == DEFAULT_ID) return sensorsOk
+                if (profile.id == DEFAULT_ID) return buildPropsOk && sensorsOk
                 val original = manifest.readText()
                 JSONObject(original) // do not keep a damaged manifest as the base
                 writeAtomic(base, original)
@@ -273,7 +381,96 @@ object DeviceProfiles {
         } catch (_: Exception) {
             false
         }
-        return manifestOk && sensorsOk
+        return manifestOk && sensorsOk && buildPropsOk
+    }
+
+    /**
+     * Rewrites existing identity lines in the guest's text property files.
+     * The runtime cannot carry values containing spaces in `boot_props`, and
+     * Android 13 loads the product/ODM partition files too late for some
+     * boot properties to override. Originals are kept under
+     * `.device-base/image-props/`; every start restores them first and then
+     * applies the selected profile (the default profile only restores).
+     * Missing files or keys are left alone for other ROM layouts.
+     */
+    internal fun applyImageProperties(containerDir: File, profile: Profile): Boolean {
+        val root = File(containerDir, "root")
+        if (!root.isDirectory) return true
+        val backups = File(containerDir, ".device-base/image-props")
+        var ok = true
+        if (backups.isDirectory) {
+            backups.walkTopDown().filter { it.isFile && !it.name.endsWith(".tmp") }.forEach { backup ->
+                val relative = backup.relativeTo(backups).invariantSeparatorsPath
+                val target = File(root, relative)
+                try {
+                    if (target.isFile && target.parentFile?.isDirectory == true) {
+                        val original = backup.readBytes()
+                        if (!target.readBytes().contentEquals(original)) target.writeBytes(original)
+                    }
+                } catch (_: Exception) {
+                    ok = false
+                }
+            }
+        }
+        if (profile.id == DEFAULT_ID) return ok
+        val replacements = LinkedHashMap<String, String>()
+        for ((key, value) in profile.props) {
+            // Hardware and kernel/emulator properties are deliberately not
+            // written into files: they select guest hardware and the renderer.
+            if (key.startsWith("ro.hardware") || key.startsWith("ro.kernel.") || key.startsWith("ro.boot.")) {
+                continue
+            }
+            replacements[key] = value
+        }
+        replacements.putAll(profile.textProps)
+        if (replacements.isEmpty()) return ok
+        for (relative in IMAGE_PROPERTY_FILES) {
+            val target = File(root, relative)
+            if (!target.isFile) continue
+            try {
+                val original = target.readText()
+                val patched = patchPropertyText(original, replacements)
+                if (patched == original) continue
+                val backup = File(backups, relative)
+                if (!backup.isFile) {
+                    backup.parentFile?.mkdirs()
+                    writeAtomic(backup, original)
+                }
+                target.writeText(patched)
+            } catch (_: Exception) {
+                ok = false
+            }
+        }
+        return ok
+    }
+
+    /**
+     * Replaces existing `key=value` lines for [replacements], preserving line
+     * endings, comments and every other line. Keys absent from [text] are not
+     * added.
+     */
+    internal fun patchPropertyText(text: String, replacements: Map<String, String>): String {
+        if (replacements.isEmpty() || text.isEmpty()) return text
+        val out = StringBuilder(text.length + 64)
+        val lines = text.split("\n")
+        for (index in lines.indices) {
+            val raw = lines[index]
+            val carriageReturn = raw.endsWith("\r")
+            val line = if (carriageReturn) raw.dropLast(1) else raw
+            var replacement: String? = null
+            if (!line.trimStart().startsWith("#")) {
+                val equals = line.indexOf('=')
+                if (equals > 0) {
+                    val key = line.substring(0, equals)
+                    val value = replacements[key]
+                    if (value != null) replacement = "$key=$value"
+                }
+            }
+            out.append(replacement ?: line)
+            if (carriageReturn) out.append('\r')
+            if (index < lines.lastIndex) out.append('\n')
+        }
+        return out.toString()
     }
 
     /**
@@ -398,6 +595,46 @@ object DeviceProfiles {
         }
         if (value.isEmpty() || value.toByteArray(Charsets.UTF_8).size > MAX_VALUE_BYTES) return false
         return value.all { it in '!'..'~' }
+    }
+
+    private fun partitionBuildProps(
+        id: String,
+        incremental: String,
+        dateUtc: String,
+        fingerprints: Map<String, String>,
+    ): Map<String, String> = buildMap {
+        for ((prefix, fingerprint) in fingerprints) {
+            put("$prefix.id", id)
+            put("$prefix.tags", "release-keys")
+            put("$prefix.type", "user")
+            put("$prefix.version.incremental", incremental)
+            put("$prefix.version.release", ANDROID_RELEASE)
+            put("$prefix.version.sdk", "33")
+            put("$prefix.date.utc", dateUtc)
+            put("$prefix.fingerprint", fingerprint)
+        }
+    }
+
+    private fun buildTextProps(
+        flavor: String,
+        id: String,
+        incremental: String,
+        buildDate: String,
+    ): Map<String, String> {
+        val partitions = listOf(
+            "ro.build",
+            "ro.system.build",
+            "ro.product.build",
+            "ro.system_ext.build",
+            "ro.vendor.build",
+            "ro.odm.build",
+            "ro.vendor_dlkm.build",
+            "ro.odm_dlkm.build",
+        )
+        return buildMap {
+            put("ro.build.description", "$flavor $ANDROID_RELEASE $id $incremental release-keys")
+            for (prefix in partitions) put("$prefix.date", buildDate)
+        }
     }
 
     private fun productPartition(

@@ -510,6 +510,65 @@ created.
   com.luna.music` result. The temporary guest package and host test packages
   were removed after the check.
 
+### Jiqiao 1.0.11 (deeper identity and build-label spoofing)
+
+`main` bumps the app to `versionName = "1.0.11"` / `versionCode = 10011`.
+The official GitHub release remains `v1.0.1`; no `v1.0.11` tag or release is
+created.
+
+- **Deeper identity spoofing** (`DeviceProfiles.kt`): the Android 13 guest
+  still exposed `ro.build.description` and `ro.build.date`, per-partition
+  `ro.product.*`/`ro.*.build.*` labels, `ro.build.characteristics=emulator`,
+  `ro.debuggable=1` and `ro.adb.secure=0`, while the 1.0.6–1.0.10 profiles
+  covered mostly manifest properties without spaces.
+  - `Profile.props` now adds the build product/characteristics, debug and
+    secure-adb flags, vendor security patch, `vendor_dlkm`/`odm_dlkm` product
+    partitions, and per-partition build id, type, tags, incremental, date.utc
+    and fingerprint for Android 13. All three profiles use a full-device
+    fingerprint for the ODM/DLKM partitions and their existing product,
+    system, system_ext and vendor fingerprints.
+  - `Profile.textProps` carries values containing spaces. New
+    `applyImageProperties` rewrites existing `key=value` lines in the Android
+    13 `build.prop` files (system, system_ext, product, vendor, ODM,
+    vendor_dlkm and ODM_dlkm), preserving comments, line endings and keys
+    absent from a file. Originals live under `.device-base/image-props/`
+    and are restored before every profile application and for **Nestbox
+    default**. `patchPropertyText` has JVM tests for this.
+  - `ro.bootloader` was tried as a boot property but Android init kept
+    `unknown`; it was removed from the profiles and the view. `ro.hardware=ranchu`,
+    `ro.hardware.egl=emulation`, `ro.kernel.qemu=1`, `ro.boot.qemu=1`,
+    `ro.boot.selinux=permissive`, Goldfish HAL services and the emulator
+    kernel command line remain untouched: they select the runtime's
+    HALs, renderer and clipboard. No Play Integrity or anti-cheat bypass is
+    claimed.
+  - The effective identity viewer now includes `ro.build.description`,
+    `ro.build.characteristics` and `ro.debuggable`; both settings strings say
+    that hardware, CPU ABI and kernel/emulator markers still come from the
+    image.
+- **Verification**: 270 JVM tests pass, including profile/build-label checks,
+  text-patch CRLF/comment/missing-key checks and a file-switch test for
+  Samsung → Xiaomi → Nestbox default across all seven property files. On the
+  SM-F926N (Android 14) with the Android 13 guest, `sys.boot_completed=1`;
+  `getprop` reported
+  `ro.build.description=c1qzcx-user 13 TP1A.220624.014 N9810ZCSDHYD1 release-keys`,
+  `ro.build.date=Mon Apr 21 06:53:14 UTC 2025`, `ro.build.product=c1q`,
+  `ro.build.characteristics=phone`, `ro.debuggable=0`, `ro.adb.secure=1`,
+  and release-keys/user labels with samsung/SM-N9810/c1qzcx product and build
+  properties on every patched partition. `ro.hardware=ranchu`,
+  `ro.hardware.egl=emulation`, `ro.kernel.qemu=1`, `ro.boot.qemu=1` and
+  `ro.boot.selinux=permissive` were still present.
+- **Soda Music check**: the host's and guest's installed base APKs had the
+  same SHA-256 (`c868cc23…a03f771`), version 22.3.0 and signing certificate
+  set. Reinstalling in the guest with the host Galaxy Store installer
+  (`cmd package install -r -i com.sec.android.app.samsungapps`) did not clear
+  the unsafe-version page while the old app data remained. After the deeper
+  identity spoofing, clearing that app's data (`cmd package clear
+  com.luna.music`) removed the block page; the app reached its normal
+  first-run “个人信息保护指引” privacy dialog. The consent button and login
+  were not tested. The result shows the block was cached in app data in this
+  case; a later server check could still block, and the app data had to be
+  reset (it had never passed consent, so there was no account/login state).
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the
@@ -1311,11 +1370,19 @@ mandatory:
   images. Markdown exports cannot be imported. Imported backups are validated
   with size/entry limits but are not authenticated or encrypted, so treat a
   backup file as untrusted input and keep it private.
-- Device identity profiles map only the properties the Nestbox runtime accepts
-  in `boot_props` (ASCII graphic values, at most 91 bytes). Fields with spaces
-  are omitted or shortened; CPU ABI, hardware, bootloader, kernel/qemu flags
-  and emulator features are not spoofed. This cannot satisfy Play Integrity
-  or anti-cheat checks, and only three Android 13 identities are supplied.
+- Device identity profiles are limited to three Android 13 identities. They
+  rewrite the manifest-backed identity properties and existing identity lines
+  in the image's text property files (build description/date, partition
+  build/product labels, some debug flags and sensor vendors), keeping
+  originals for **Nestbox default**. They do not change hardware or CPU ABI
+  or hide kernel/emulator markers the runtime needs (`ro.hardware=ranchu`,
+  `ro.hardware.egl=emulation`, `ro.kernel.qemu=1`, `ro.boot.qemu=1`, the
+  permissive boot flag and Goldfish HAL services); `ro.bootloader` also
+  remains `unknown`. Apps can still detect the virtual environment and this
+  cannot satisfy Play Integrity or anti-cheat checks. Soda Music showed its
+  own version block during testing; only after its app data was cleared did
+  it reach its first-run privacy dialog. Three Android 13 identities are
+  supplied.
 - System picture-in-picture applies to `DisplayActivity` (the full virtual
   phone display), not to the in-app chat preview. It depends on the device's
   PiP support and PiP app-op; the FPS overlay and panel are hidden while in PiP.

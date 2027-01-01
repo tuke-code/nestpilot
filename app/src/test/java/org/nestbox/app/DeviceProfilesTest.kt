@@ -109,6 +109,227 @@ class DeviceProfilesTest {
     }
 
     @Test
+    fun profilesHideBuildAndDebugTraces() {
+        val buildPrefixes = listOf(
+            "ro.system.build",
+            "ro.product.build",
+            "ro.system_ext.build",
+            "ro.vendor.build",
+            "ro.odm.build",
+            "ro.vendor_dlkm.build",
+            "ro.odm_dlkm.build",
+        )
+        val productPartitions = listOf(
+            "vendor", "odm", "product", "system", "system_ext", "vendor_dlkm", "odm_dlkm",
+        )
+        for (profile in DeviceProfiles.profiles.filter { it.id != DeviceProfiles.DEFAULT_ID }) {
+            assertEquals("${profile.id} debuggable", "0", profile.props["ro.debuggable"])
+            assertEquals("${profile.id} adb secure", "1", profile.props["ro.adb.secure"])
+            assertEquals("${profile.id} characteristics", "phone", profile.props["ro.build.characteristics"])
+            assertTrue("${profile.id} build.product", !profile.props["ro.build.product"].isNullOrBlank())
+            for (value in profile.props.values) {
+                assertFalse("${profile.id} leaks Nestbox: $value", value.contains("Nestbox", ignoreCase = true))
+                assertFalse("${profile.id} leaks nbox: $value", value.contains("nbox", ignoreCase = true))
+                assertFalse("${profile.id} leaks userdebug: $value", value.contains("userdebug", ignoreCase = true))
+                assertFalse("${profile.id} leaks test-keys: $value", value.contains("test-keys", ignoreCase = true))
+            }
+            for (prefix in buildPrefixes) {
+                for (suffix in listOf("id", "tags", "type", "version.incremental", "date.utc", "fingerprint")) {
+                    assertTrue("${profile.id} lacks $prefix.$suffix", !profile.props["$prefix.$suffix"].isNullOrBlank())
+                }
+                assertEquals("${profile.id} $prefix tags", "release-keys", profile.props["$prefix.tags"])
+                assertEquals("${profile.id} $prefix type", "user", profile.props["$prefix.type"])
+                assertFalse(
+                    "${profile.id} $prefix fingerprint",
+                    profile.props.getValue("$prefix.fingerprint").contains("test-keys"),
+                )
+            }
+            for (partition in productPartitions) {
+                for (suffix in listOf("brand", "manufacturer", "model", "name", "device")) {
+                    assertTrue(
+                        "${profile.id} lacks ro.product.$partition.$suffix",
+                        !profile.props["ro.product.$partition.$suffix"].isNullOrBlank(),
+                    )
+                }
+            }
+            val textProps = profile.textProps
+            assertEquals(
+                "${profile.props.getValue("ro.build.flavor")} 13 " +
+                    "${profile.props.getValue("ro.build.id")} " +
+                    "${profile.props.getValue("ro.build.version.incremental")} release-keys",
+                textProps["ro.build.description"],
+            )
+            for (prefix in listOf("ro.build") + buildPrefixes) {
+                assertTrue("${profile.id} lacks $prefix.date", !textProps["$prefix.date"].isNullOrBlank())
+            }
+            for (value in textProps.values) {
+                assertTrue("${profile.id} non-printable text prop", value.all { it in ' '..'~' })
+                assertFalse("${profile.id} text leaks userdebug", value.contains("userdebug", ignoreCase = true))
+                assertFalse("${profile.id} text leaks test-keys", value.contains("test-keys", ignoreCase = true))
+                assertFalse("${profile.id} text leaks Nestbox", value.contains("Nestbox", ignoreCase = true))
+                assertFalse("${profile.id} text leaks nbox", value.contains("nbox", ignoreCase = true))
+                assertFalse("${profile.id} text leaks emulator", value.contains("emulator", ignoreCase = true))
+            }
+        }
+    }
+
+    @Test
+    fun patchPropertyTextOnlyReplacesExistingKeysAndPreservesEndings() {
+        val original = "# ro.debuggable=1\r\nro.debuggable=1\r\nunknown=keep\r\nro.build.description=old\r\n"
+        val patched = DeviceProfiles.patchPropertyText(
+            original,
+            mapOf("ro.debuggable" to "0", "ro.build.description" to "new description"),
+        )
+        assertEquals(
+            "# ro.debuggable=1\r\nro.debuggable=0\r\nunknown=keep\r\nro.build.description=new description\r\n",
+            patched,
+        )
+        assertEquals("a=1\n", DeviceProfiles.patchPropertyText("a=1\n", mapOf("missing" to "2")))
+        assertEquals("", DeviceProfiles.patchPropertyText("", mapOf("a" to "b")))
+    }
+
+    @Test
+    fun imagePropertyFilesSwitchWithProfileAndRestoreDefault() {
+        val dir = temp.newFolder("identity-files")
+        val root = File(dir, "root")
+        fun write(relative: String, text: String): File {
+            val file = File(root, relative)
+            file.parentFile!!.mkdirs()
+            file.writeText(text)
+            return file
+        }
+        val system = write(
+            "system/build.prop",
+            listOf(
+                "# ro.debuggable=1",
+                "ro.build.id=TQ3A.230805.001.S2",
+                "ro.build.description=nbox13_arm64-userdebug 13 TQ3A.230805.001.S2 eng.build.20261231.194111 test-keys",
+                "ro.build.date=Thu Dec 31 19:40:06 UTC 2026",
+                "ro.debuggable=1",
+                "ro.build.tags=test-keys",
+                "ro.build.type=userdebug",
+                "ro.build.flavor=nbox13_arm64-userdebug",
+                "ro.build.product=nbox13_arm64",
+                "ro.build.fingerprint=Nestbox/nbox13_arm64/nbox13_arm64:13/TQ3A.230805.001.S2/build12311940:userdebug/test-keys",
+                "ro.system.build.tags=test-keys",
+                "ro.system.build.type=userdebug",
+                "ro.system.build.date=Thu Dec 31 19:40:06 UTC 2026",
+                "ro.product.system.name=nbox13_arm64",
+                "ro.product.system.brand=Android",
+                "unknown.keep=unchanged",
+                "",
+            ).joinToString("\n"),
+        )
+        val product = write(
+            "product/etc/build.prop",
+            listOf(
+                "ro.product.product.name=nbox13_arm64",
+                "ro.product.build.tags=test-keys",
+                "ro.product.build.type=userdebug",
+                "ro.product.build.date=Thu Dec 31 19:40:06 UTC 2026",
+                "ro.product.build.fingerprint=Nestbox/nbox13_arm64/nbox13_arm64:13/TQ3A.230805.001.S2/build12311940:userdebug/test-keys",
+                "ro.build.characteristics=emulator",
+                "",
+            ).joinToString("\n"),
+        )
+        val systemExt = write(
+            "system_ext/etc/build.prop",
+            "ro.adb.secure=0\nro.product.system_ext.name=nbox13_arm64\nro.system_ext.build.tags=test-keys\n",
+        )
+        val vendor = write(
+            "vendor/build.prop",
+            "ro.product.vendor.name=nbox13_arm64\nro.vendor.build.tags=test-keys\nro.vendor.build.date=Thu Dec 31 19:40:06 UTC 2026\n",
+        )
+        val odm = write(
+            "vendor/odm/etc/build.prop",
+            "ro.product.odm.name=nbox13_arm64\nro.odm.build.tags=test-keys\nro.odm.build.date=Thu Dec 31 19:40:06 UTC 2026\n",
+        )
+        val vendorDlkm = write(
+            "vendor/vendor_dlkm/etc/build.prop",
+            "ro.product.vendor_dlkm.name=nbox13_arm64\nro.vendor_dlkm.build.tags=test-keys\nro.vendor_dlkm.build.date=Thu Dec 31 19:40:06 UTC 2026\n",
+        )
+        val odmDlkm = write(
+            "vendor/odm_dlkm/etc/build.prop",
+            "ro.product.odm_dlkm.name=nbox13_arm64\nro.odm_dlkm.build.tags=test-keys\nro.odm_dlkm.build.date=Thu Dec 31 19:40:06 UTC 2026\n",
+        )
+        val files = listOf(
+            "system/build.prop" to system,
+            "product/etc/build.prop" to product,
+            "system_ext/etc/build.prop" to systemExt,
+            "vendor/build.prop" to vendor,
+            "vendor/odm/etc/build.prop" to odm,
+            "vendor/vendor_dlkm/etc/build.prop" to vendorDlkm,
+            "vendor/odm_dlkm/etc/build.prop" to odmDlkm,
+        )
+        val originals = files.associate { (relative, file) -> relative to file.readBytes() }
+
+        assertTrue(DeviceProfiles.applyImageProperties(dir, DeviceProfiles.find("samsung_note20")))
+        val samsungSystem = system.readText()
+        assertTrue(samsungSystem.contains("ro.build.description=c1qzcx-user 13 TP1A.220624.014 N9810ZCSDHYD1 release-keys"))
+        assertTrue(samsungSystem.contains("ro.build.date=Mon Apr 21 06:53:14 UTC 2025"))
+        assertTrue(samsungSystem.contains("ro.build.product=c1q"))
+        assertTrue(samsungSystem.contains("ro.debuggable=0"))
+        assertTrue(samsungSystem.contains("ro.build.tags=release-keys"))
+        assertTrue(samsungSystem.contains("ro.build.type=user"))
+        assertTrue(samsungSystem.contains("ro.product.system.name=c1qzcx"))
+        assertTrue(samsungSystem.contains("ro.product.system.brand=samsung"))
+        assertTrue(samsungSystem.contains("# ro.debuggable=1"))
+        assertTrue(samsungSystem.contains("unknown.keep=unchanged"))
+        assertFalse(samsungSystem.contains("ro.vendor.build.date="))
+        assertFalse(samsungSystem.lines().any { it == "ro.debuggable=1" })
+        assertFalse(samsungSystem.contains("nbox13_arm64"))
+        assertFalse(samsungSystem.contains("userdebug"))
+        assertFalse(samsungSystem.contains("test-keys"))
+
+        val samsungProduct = product.readText()
+        assertTrue(samsungProduct.contains("ro.product.product.name=c1qzcx"))
+        assertTrue(samsungProduct.contains("ro.product.build.tags=release-keys"))
+        assertTrue(samsungProduct.contains("ro.product.build.type=user"))
+        assertTrue(samsungProduct.contains("ro.product.build.date=Mon Apr 21 06:53:14 UTC 2025"))
+        assertTrue(samsungProduct.contains("ro.build.characteristics=phone"))
+        assertFalse(samsungProduct.contains("test-keys"))
+        assertFalse(samsungProduct.contains("emulator"))
+        assertTrue(systemExt.readText().contains("ro.adb.secure=1"))
+        assertTrue(systemExt.readText().contains("ro.system_ext.build.tags=release-keys"))
+        assertTrue(vendor.readText().contains("ro.product.vendor.name=c1qzcx"))
+        assertTrue(vendor.readText().contains("ro.vendor.build.tags=release-keys"))
+        assertTrue(odm.readText().contains("ro.product.odm.name=c1qzcx"))
+        assertTrue(odm.readText().contains("ro.odm.build.tags=release-keys"))
+        assertTrue(vendorDlkm.readText().contains("ro.product.vendor_dlkm.name=c1qzcx"))
+        assertTrue(vendorDlkm.readText().contains("ro.vendor_dlkm.build.tags=release-keys"))
+        assertTrue(odmDlkm.readText().contains("ro.product.odm_dlkm.name=c1qzcx"))
+        assertTrue(odmDlkm.readText().contains("ro.odm_dlkm.build.tags=release-keys"))
+        for ((relative, _) in files) {
+            assertTrue("missing backup for $relative", File(dir, ".device-base/image-props/$relative").isFile)
+        }
+
+        assertTrue(DeviceProfiles.applyImageProperties(dir, DeviceProfiles.find("xiaomi_12x")))
+        val xiaomiSystem = system.readText()
+        assertTrue(xiaomiSystem.contains("ro.build.description=missi_phoneext4_cn-user 13 TKQ1.221114.001 V816.0.10.0.TLDCNXM release-keys"))
+        assertTrue(xiaomiSystem.contains("ro.build.date=Thu Oct 10 01:47:56 UTC 2024"))
+        assertTrue(xiaomiSystem.contains("ro.build.product=psyche"))
+        assertFalse(xiaomiSystem.contains("c1qzcx"))
+        assertTrue(product.readText().contains("ro.product.product.name=psyche"))
+        assertTrue(product.readText().contains("ro.product.build.date=Thu Oct 10 01:47:56 UTC 2024"))
+        assertFalse(product.readText().contains("c1qzcx"))
+        assertTrue(odm.readText().contains("ro.product.odm.name=psyche"))
+        assertTrue(vendorDlkm.readText().contains("ro.product.vendor_dlkm.name=psyche"))
+        assertTrue(odmDlkm.readText().contains("ro.product.odm_dlkm.name=psyche"))
+
+        assertTrue(DeviceProfiles.applyImageProperties(dir, DeviceProfiles.find(null)))
+        for ((relative, _) in files) {
+            assertArrayEquals(
+                "not restored: $relative",
+                originals.getValue(relative),
+                File(root, relative).readBytes(),
+            )
+        }
+
+        // A container without the known files is harmless.
+        assertTrue(DeviceProfiles.applyImageProperties(temp.newFolder("no-guest"), DeviceProfiles.find("oneplus_8")))
+    }
+
+    @Test
     fun parsesGuestGetpropOutputForTheIdentityReport() {
         val output = listOf(
             "[ro.product.model]: [SM-N9810]",
@@ -133,6 +354,8 @@ class DeviceProfilesTest {
         assertEquals(6, parsed.size)
         assertTrue(DeviceProfiles.identityReportProperties.contains("ro.product.model"))
         assertTrue(DeviceProfiles.identityReportProperties.contains("ro.build.fingerprint"))
+        assertTrue(DeviceProfiles.identityReportProperties.contains("ro.build.description"))
+        assertTrue(DeviceProfiles.identityReportProperties.contains("ro.debuggable"))
         assertFalse(DeviceProfiles.identityReportProperties.contains("ro.hardware.egl"))
     }
 
