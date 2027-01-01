@@ -58,7 +58,7 @@ class DeviceProfilesTest {
         assertEquals("RFCN702N0TW", samsungProps.getString("ro.serialno"))
         assertEquals("0", samsungProps.getString("ro.boot.qemu"))
         assertEquals("0", samsungProps.getString("ro.kernel.qemu"))
-        assertEquals("ranchu", samsungProps.getString("ro.hardware"))
+        assertEquals("qcom", samsungProps.getString("ro.hardware"))
         assertEquals("ROM", samsung.getString("name"))
         assertTrue(File(dir, "rom.base.json").isFile)
 
@@ -69,7 +69,7 @@ class DeviceProfilesTest {
         assertEquals("TKQ1.221114.001", xiaomiProps.getString("ro.build.display.id"))
         assertEquals("missi", xiaomiProps.getString("ro.product.system.model"))
         assertFalse("old profile must not leak", xiaomiProps.toString().contains("SM-N9810"))
-        assertEquals("ranchu", xiaomiProps.getString("ro.hardware"))
+        assertEquals("qcom", xiaomiProps.getString("ro.hardware"))
 
         assertTrue(DeviceProfiles.prepare(dir, DeviceProfiles.DEFAULT_ID))
         val restored = JSONObject(File(dir, "rom.json").readText()).getJSONObject("boot_props")
@@ -131,6 +131,7 @@ class DeviceProfilesTest {
             assertEquals("${profile.id} logcat boot flag", "-bkernel", profile.props["ro.boot.logcat"])
             assertEquals("${profile.id} characteristics", "phone", profile.props["ro.build.characteristics"])
             assertTrue("${profile.id} build.product", !profile.props["ro.build.product"].isNullOrBlank())
+            assertEquals("${profile.id} hardware", "qcom", profile.props["ro.hardware"])
             for (value in profile.props.values) {
                 assertFalse("${profile.id} leaks Nestbox: $value", value.contains("Nestbox", ignoreCase = true))
                 assertFalse("${profile.id} leaks nbox: $value", value.contains("nbox", ignoreCase = true))
@@ -354,6 +355,63 @@ class DeviceProfilesTest {
 
         assertTrue(DeviceProfiles.applyImageProperties(dir, DeviceProfiles.find(null)))
         assertEquals(original, script.readText())
+    }
+
+    @Test
+    fun spoofedHardwareUsesHarmlessFstabAndRestoresOriginals() {
+        val dir = temp.newFolder("hardware-spoof")
+        val root = File(dir, "root")
+        val initRel = "vendor/etc/init/hw/init.ranchu.rc"
+        val init = File(root, initRel).apply {
+            parentFile!!.mkdirs()
+            writeText(
+                listOf(
+                    "on fs",
+                    "    mount_all /vendor/etc/fstab.ranchu --early",
+                    "    swapon_all /vendor/etc/fstab.\${ro.hardware}",
+                    "on early-init",
+                    "    setprop ro.kernel.qemu 1",
+                    "",
+                ).joinToString("\n"),
+            )
+        }
+        val fstabRel = "vendor/etc/fstab.ranchu"
+        val fstab = File(root, fstabRel).apply {
+            parentFile!!.mkdirs()
+            writeText("system /system ext4 ro wait\n")
+        }
+        val hwcSource = File(root, "vendor/lib64/hw/hwcomposer.ranchu.so").apply {
+            parentFile!!.mkdirs()
+            writeBytes(byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 2, 3))
+        }
+        val originalInit = init.readBytes()
+        val originalFstab = fstab.readBytes()
+
+        assertTrue(DeviceProfiles.applyImageProperties(dir, DeviceProfiles.find("samsung_note20")))
+        val patchedInit = init.readText()
+        assertTrue(patchedInit.contains("swapon_all /vendor/etc/fstab.ranchu"))
+        assertTrue(patchedInit.contains("setprop ro.kernel.qemu 0"))
+        assertEquals("tmpfs /mnt/nbox tmpfs defaults defaults\n", fstab.readText())
+        assertTrue(File(dir, ".device-base/image-props/$initRel").isFile)
+        assertTrue(File(dir, ".device-base/image-props/$fstabRel").isFile)
+        val initAlias = File(root, "vendor/etc/init/hw/init.qcom.rc")
+        val hwcAlias = File(root, "vendor/lib64/hw/hwcomposer.qcom.so")
+        assertEquals(patchedInit, initAlias.readText())
+        assertArrayEquals(hwcSource.readBytes(), hwcAlias.readBytes())
+        assertTrue(File(dir, ".device-base/image-props-created/vendor/etc/init/hw/init.qcom.rc").isFile)
+        assertTrue(File(dir, ".device-base/image-props-created/vendor/lib64/hw/hwcomposer.qcom.so").isFile)
+
+        assertTrue(DeviceProfiles.applyImageProperties(dir, DeviceProfiles.find("xiaomi_12x")))
+        assertEquals(init.readText(), initAlias.readText())
+        assertArrayEquals(hwcSource.readBytes(), hwcAlias.readBytes())
+
+        assertTrue(DeviceProfiles.applyImageProperties(dir, DeviceProfiles.find(null)))
+        assertArrayEquals(originalInit, init.readBytes())
+        assertArrayEquals(originalFstab, fstab.readBytes())
+        assertFalse(initAlias.exists())
+        assertFalse(hwcAlias.exists())
+        assertFalse(File(dir, ".device-base/image-props-created/vendor/etc/init/hw/init.qcom.rc").exists())
+        assertFalse(File(dir, ".device-base/image-props-created/vendor/lib64/hw/hwcomposer.qcom.so").exists())
     }
 
     @Test

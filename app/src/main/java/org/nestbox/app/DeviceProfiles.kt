@@ -56,6 +56,9 @@ object DeviceProfiles {
         "odm_dlkm/etc/build.prop",
     )
     private const val QEMU_INIT_SCRIPT = "vendor/etc/init/hw/init.ranchu.rc"
+    private const val RANCHU_FSTAB = "vendor/etc/fstab.ranchu"
+    private const val HARMLESS_FSTAB = "tmpfs /mnt/nbox tmpfs defaults defaults\n"
+    private const val CREATED_IMAGE_FILES = ".device-base/image-props-created"
 
     data class Profile(
         val id: String,
@@ -131,6 +134,7 @@ object DeviceProfiles {
                 "ro.build.date.utc" to "1745218394",
                 "ro.build.product" to "c1q",
                 "ro.build.characteristics" to "phone",
+                "ro.hardware" to "qcom",
                 "ro.debuggable" to "0",
                 "ro.adb.secure" to "1",
                 "ro.boot.qemu" to "0",
@@ -198,6 +202,7 @@ object DeviceProfiles {
                 "ro.build.date.utc" to "1728524876",
                 "ro.build.product" to "psyche",
                 "ro.build.characteristics" to "phone",
+                "ro.hardware" to "qcom",
                 "ro.debuggable" to "0",
                 "ro.adb.secure" to "1",
                 "ro.boot.qemu" to "0",
@@ -265,6 +270,7 @@ object DeviceProfiles {
                 "ro.build.date.utc" to "1713154784",
                 "ro.build.product" to "OnePlus8",
                 "ro.build.characteristics" to "phone",
+                "ro.hardware" to "qcom",
                 "ro.debuggable" to "0",
                 "ro.adb.secure" to "1",
                 "ro.boot.qemu" to "0",
@@ -422,6 +428,23 @@ object DeviceProfiles {
                 }
             }
         }
+        val createdMarkers = File(containerDir, CREATED_IMAGE_FILES)
+        if (createdMarkers.isDirectory) {
+            val markers = createdMarkers.walkTopDown().filter { it.isFile }.toList()
+            for (marker in markers) {
+                val relative = marker.relativeTo(createdMarkers).invariantSeparatorsPath
+                val target = File(root, relative)
+                try {
+                    if (target.exists() && (target.isDirectory || !target.delete())) {
+                        ok = false
+                        continue
+                    }
+                    if (!marker.delete()) ok = false
+                } catch (_: Exception) {
+                    ok = false
+                }
+            }
+        }
         if (profile.id == DEFAULT_ID) return ok
         val replacements = LinkedHashMap<String, String>()
         for ((key, value) in profile.props) {
@@ -454,12 +477,16 @@ object DeviceProfiles {
                 }
             }
         }
-        if (profile.props["ro.kernel.qemu"] == "0") {
+        val hideQemu = profile.props["ro.kernel.qemu"] == "0"
+        val otherHardware = profile.props["ro.hardware"]?.let { it != "ranchu" } == true
+        if (hideQemu || otherHardware) {
             val target = File(root, QEMU_INIT_SCRIPT)
             if (target.isFile) {
                 try {
                     val original = target.readText()
-                    val patched = hideQemuKernelProperty(original)
+                    var patched = original
+                    if (hideQemu) patched = hideQemuKernelProperty(patched)
+                    if (otherHardware) patched = useRanchFstabForHardware(patched)
                     if (patched != original) {
                         val backup = File(backups, QEMU_INIT_SCRIPT)
                         if (!backup.isFile) {
@@ -473,7 +500,88 @@ object DeviceProfiles {
                 }
             }
         }
+        if (otherHardware) {
+            val target = File(root, RANCHU_FSTAB)
+            if (target.isFile) {
+                try {
+                    val original = target.readText()
+                    if (original != HARMLESS_FSTAB) {
+                        val backup = File(backups, RANCHU_FSTAB)
+                        if (!backup.isFile) {
+                            backup.parentFile?.mkdirs()
+                            writeAtomic(backup, original)
+                        }
+                        target.writeText(HARMLESS_FSTAB)
+                    }
+                } catch (_: Exception) {
+                    ok = false
+                }
+            }
+            val hardware = profile.props["ro.hardware"]
+            if (hardware == null || !validHardwareName(hardware)) {
+                ok = false
+            } else {
+                if (!createImageCopyIfMissing(
+                        root,
+                        containerDir,
+                        QEMU_INIT_SCRIPT,
+                        "vendor/etc/init/hw/init.$hardware.rc",
+                    )
+                ) {
+                    ok = false
+                }
+                if (!createImageCopyIfMissing(
+                        root,
+                        containerDir,
+                        "vendor/lib64/hw/hwcomposer.ranchu.so",
+                        "vendor/lib64/hw/hwcomposer.$hardware.so",
+                    )
+                ) {
+                    ok = false
+                }
+            }
+        }
         return ok
+    }
+
+    private fun validHardwareName(value: String): Boolean =
+        value.isNotEmpty() &&
+            value != "." &&
+            value != ".." &&
+            value.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' || it == '.' }
+
+    /**
+     * Creates a copy of an image file for a spoofed hardware name (for example
+     * init.qcom.rc and hwcomposer.qcom.so for the ranchu image). If the ROM
+     * already has its own file at that path it is left untouched. Files made
+     * here are tracked under `.device-base/image-props-created` and removed
+     * again when another profile or the default profile is applied.
+     */
+    private fun createImageCopyIfMissing(
+        root: File,
+        containerDir: File,
+        sourceRelative: String,
+        targetRelative: String,
+    ): Boolean {
+        val target = File(root, targetRelative)
+        if (target.exists()) return true
+        val source = File(root, sourceRelative)
+        if (!source.isFile) return true
+        return try {
+            target.parentFile?.mkdirs()
+            val marker = File(containerDir, "$CREATED_IMAGE_FILES/$targetRelative")
+            marker.parentFile?.mkdirs()
+            marker.writeText("")
+            try {
+                source.copyTo(target, overwrite = false)
+            } catch (e: Exception) {
+                marker.delete()
+                throw e
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /**
@@ -502,6 +610,14 @@ object DeviceProfiles {
         }
         return out.toString()
     }
+
+    /**
+     * The ranchu init script swaps on /vendor/etc/fstab.${ro.hardware}. With a
+     * spoofed hardware name that file is absent, so use the harmless
+     * fstab.ranchu that this image still mounts during early and late fs.
+     */
+    internal fun useRanchFstabForHardware(text: String): String =
+        text.replace("/vendor/etc/fstab.\${ro.hardware}", "/vendor/etc/fstab.ranchu")
 
     /**
      * Replaces existing `key=value` lines for [replacements], preserving line
