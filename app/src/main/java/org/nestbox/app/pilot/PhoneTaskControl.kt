@@ -40,16 +40,29 @@ internal data class PhoneTaskResume(
     val containerId: String?,
     val plan: List<String>,
     val currentStep: Int,
+    /** The reply that reported this plan; deleting/regenerating it drops the checkpoint. */
+    val assistantId: Long? = null,
+    /** Phone actions that had completed before the process ended. */
+    val completedActions: Int = 0,
+    /** The most recent completed action label, used to avoid replaying it after recovery. */
+    val lastCompletedAction: String? = null,
 ) {
     /** Clamp 0 (planned but not started) to the first step for wording. */
     val resumableStep: Int get() = currentStep.coerceIn(1, plan.size.coerceAtLeast(1))
 
     fun instructionSuffix(): String {
         val numbered = plan.mapIndexed { index, step -> "${index + 1}. $step" }.joinToString("\n")
+        val completed = if (completedActions > 0) {
+            val last = lastCompletedAction?.takeIf { it.isNotBlank() }?.let { "，最近完成的是「$it」" }.orEmpty()
+            "中断前已完成 $completedActions 个手机操作$last。"
+        } else {
+            ""
+        }
         return "\n\n【续接已中断的虚拟手机任务】用户在上一轮任务中断后发送了“继续”。" +
             "原计划共 ${plan.size} 步：\n$numbered\n" +
-            "上次进度：第 $resumableStep 步。请先用 read_screen 查看当前界面，确认已经完成的部分，" +
-            "不要重做第 $resumableStep 步之前的步骤，从第 $resumableStep 步继续完成全部剩余步骤。" +
+            "上次进度：第 $resumableStep 步。${completed}请先用 read_screen 查看当前界面，确认已经完成的部分。" +
+            "不要重做第 $resumableStep 步之前的步骤；如果当前界面已经达到第 $resumableStep 步的结果，" +
+            "也不要重做这一步，直接从下一步继续完成全部剩余步骤。" +
             "继续用 set_task_plan 更新同一计划和 current，直到全部完成再给出最终答复。"
     }
 }
@@ -64,12 +77,21 @@ internal fun phoneTaskResumeAfterReply(
     containerId: String?,
     snapshot: PhoneTaskUiState?,
     completedNormally: Boolean,
+    assistantId: Long? = null,
 ): PhoneTaskResume? {
     val plan = snapshot?.plan ?: return null
     if (plan.isEmpty()) return null
     val step = snapshot.currentStep.coerceIn(0, plan.size)
     if (completedNormally && step >= plan.size) return null
-    return PhoneTaskResume(conversationId, containerId, plan.toList(), step)
+    return PhoneTaskResume(
+        conversationId,
+        containerId,
+        plan.toList(),
+        step,
+        assistantId,
+        snapshot.completedActions,
+        snapshot.lastCompletedAction?.takeIf { it.isNotBlank() },
+    )
 }
 
 /** Picks a checkpoint only for the matching conversation, VM and resume wording. */

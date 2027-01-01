@@ -26,6 +26,8 @@ internal data class PhoneTaskUiState(
     val currentStep: Int,
     val action: String,
     val completedActions: Int,
+    /** Label of the most recent tool action that returned; null before any action finishes. */
+    val lastCompletedAction: String? = null,
 )
 
 /**
@@ -41,6 +43,7 @@ internal class PhoneTaskReporter(
     private var currentStep = 0
     private var action = ""
     private var completedActions = 0
+    private var lastCompletedAction: String? = null
 
     @Synchronized
     fun updatePlan(steps: List<String>, current: Int) {
@@ -62,6 +65,7 @@ internal class PhoneTaskReporter(
     fun completeAction() {
         if (!visible) return
         completedActions++
+        lastCompletedAction = action
         emit()
     }
 
@@ -73,17 +77,18 @@ internal class PhoneTaskReporter(
         currentStep = 0
         action = ""
         completedActions = 0
+        lastCompletedAction = null
         onState(null)
     }
 
     /** The current card state without changing it; used when a reply ends. */
     @Synchronized
     fun snapshot(): PhoneTaskUiState? =
-        if (visible) PhoneTaskUiState(plan, currentStep, action, completedActions) else null
+        if (visible) PhoneTaskUiState(plan, currentStep, action, completedActions, lastCompletedAction) else null
 
     private fun emit() {
         if (!visible) return
-        onState(PhoneTaskUiState(plan, currentStep, action, completedActions))
+        onState(PhoneTaskUiState(plan, currentStep, action, completedActions, lastCompletedAction))
     }
 }
 

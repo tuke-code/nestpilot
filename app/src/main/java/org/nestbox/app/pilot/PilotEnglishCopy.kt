@@ -49,6 +49,8 @@ internal object PilotEnglishCopy {
         "一条消息最多添加 4 个附件" to "You can add up to 4 attachments per message",
         "一条消息最多添加 4 个附件。" to "You can add up to 4 attachments per message.",
         "上一条消息还在回复中，请稍候。" to "The previous message is still being answered. Please wait.",
+        "对话保存失败，请检查可用存储空间。" to "Couldn't save this conversation. Check available storage.",
+        "应用已重启，上一条回复已中断。请重新发送。" to "The app restarted and the previous reply was interrupted. Please send it again.",
         "下一步" to "Next",
         "下载" to "Download",
         "下载到手机" to "Download to phone",
@@ -626,6 +628,7 @@ internal object PilotEnglishCopy {
     )
 
     private val patterns: List<Pair<Regex, String>> = listOf(
+        Regex("^应用已重启，任务已中断。发送“继续”可以从第 (\\d+) 步接着执行。\$") to "The app restarted and the task was interrupted. Send “Continue” to resume from step \$1.",
         Regex("^AI 想在虚拟手机（([^）]+)）上点击屏幕坐标 \\((\\d+), (\\d+)\\)。点击位置落在「([\\s\\S]+?)」附近，这个按钮可能触发付款、购买或下单。\\n这可能会产生真实订单、扣款或资金变动。只有点「确认执行」后才会点击；取消不会执行。\$") to "The AI wants to tap screen coordinates (\$2, \$3) in the virtual phone (\$1). The tap landed near “\$4”; this button may trigger a payment, purchase, or order.\nThis could create a real order, charge you, or move money. It only taps after you choose “Confirm”; cancelling does nothing.",
         Regex("^AI 想在虚拟手机（([^）]+)）上点击「([\\s\\S]+?)」。当前页面看起来包含付款或订单信息，这个按钮可能提交订单或付款。\\n这可能会产生真实订单、扣款或资金变动。只有点「确认执行」后才会点击；取消不会执行。\$") to "The AI wants to tap “\$2” in the virtual phone (\$1). This page looks like it contains payment or order information; this button may submit an order or make a payment.\nThis could create a real order, charge you, or move money. It only taps after you choose “Confirm”; cancelling does nothing.",
         Regex("^AI 想在虚拟手机（([^）]+)）上点击屏幕坐标 \\((\\d+), (\\d+)\\)。当前页面看起来包含付款或订单信息。\\n这可能会产生真实订单、扣款或资金变动。只有点「确认执行」后才会点击；取消不会执行。\$") to "The AI wants to tap screen coordinates (\$2, \$3) in the virtual phone (\$1). This page looks like it contains payment or order information.\nThis could create a real order, charge you, or move money. It only taps after you choose “Confirm”; cancelling does nothing.",

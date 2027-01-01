@@ -274,6 +274,26 @@ fun PilotChatHomeScreen(
             RoundIconButton(PilotIcons.Edit, "新建对话", onClick = { startNewChat() })
         }
 
+        if (state.chatSaveFailed) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFFFFF1EC))
+                    .border(1.dp, Color(0xFFFFD6C8), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    CHAT_SAVE_FAILED_NOTICE,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = PilotColors.Coral,
+                )
+            }
+        }
+
         Column(
             modifier = Modifier
                 .weight(1f)

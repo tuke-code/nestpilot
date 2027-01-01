@@ -131,8 +131,28 @@ class PhoneTaskControlTest {
         assertEquals(2, snapshot?.currentStep)
         assertEquals("正在点击屏幕", snapshot?.action)
         assertEquals(1, snapshot?.completedActions)
+        assertEquals("正在点击屏幕", snapshot?.lastCompletedAction)
 
         reporter.finish()
         assertNull(reporter.snapshot())
+    }
+
+    @Test
+    fun resumeInstructionCarriesCompletedActionsSoTheyAreNotReplayed() {
+        val resume = PhoneTaskResume(
+            conversationId = 7L,
+            containerId = "main",
+            plan = listOf("打开设置", "点击“关于手机”", "读取版本信息"),
+            currentStep = 0,
+            completedActions = 1,
+            lastCompletedAction = "正在操作虚拟手机：打开设置栏目",
+        )
+        val suffix = resume.instructionSuffix()
+
+        assertTrue(suffix.contains("中断前已完成 1 个手机操作"))
+        assertTrue(suffix.contains("最近完成的是「正在操作虚拟手机：打开设置栏目」"))
+        assertTrue(suffix.contains("如果当前界面已经达到第 1 步的结果"))
+        assertTrue(suffix.contains("也不要重做这一步"))
+        assertTrue(suffix.contains("请先用 read_screen 查看当前界面"))
     }
 }

@@ -5,7 +5,8 @@
 //
 // Attachment import for chat. Images are decoded with EXIF orientation applied,
 // scaled to at most 1280 px and stored as JPEG in app-private storage. Text
-// files are read as UTF-8 (up to 256 KiB) and kept in memory for the session.
+// files are read as UTF-8 (up to 256 KiB) and kept with the persisted chat
+// message that references them.
 package org.nestbox.app.pilot
 
 import android.content.Context
@@ -40,10 +41,23 @@ object ChatAttachments {
 
     fun directory(context: Context): File = File(context.filesDir, "chat_attachments")
 
-    /** Chat history is in memory only, so old copies can be removed at startup. */
-    fun clearAll(context: Context) {
+    /**
+     * Removes image files that no persisted message references. Called only
+     * after a clean history load, while no draft is being edited.
+     */
+    fun pruneUnreferenced(context: Context, keepPaths: Set<String>) {
         val dir = directory(context)
-        if (dir.isDirectory) dir.listFiles()?.forEach { it.delete() }
+        if (!dir.isDirectory) return
+        val directory = runCatching { dir.canonicalFile }.getOrDefault(dir)
+        val keep = keepPaths.mapNotNull { path ->
+            runCatching { File(path).canonicalFile }.getOrNull()
+        }.toSet()
+        dir.listFiles()?.forEach { file ->
+            val canonical = runCatching { file.canonicalFile }.getOrNull()
+            if (file.isFile && (canonical == null || canonical.parentFile != directory || canonical !in keep)) {
+                file.delete()
+            }
+        }
     }
 
     suspend fun delete(attachment: ChatAttachment) {

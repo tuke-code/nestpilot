@@ -49,7 +49,7 @@ data class ChatMessage(
     val metrics: ChatMetrics? = null,
 )
 
-/** An in-memory conversation or fork shown in the chat-branch sheet. */
+/** A persisted conversation or fork shown in the chat-branch sheet. */
 data class ChatConversation(
     val id: Long,
     val title: String,

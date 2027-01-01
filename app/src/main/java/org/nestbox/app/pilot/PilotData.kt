@@ -5,8 +5,9 @@
 //
 // Local-model downloads fetch verified .litertlm files from the public model
 // sources documented in docs/LOCAL-MODELS.md. Cloud endpoints are persisted
-// with API keys encrypted by Android Keystore (see CloudStore.kt). Chat thread
-// data and the legacy task preview remain in-memory UI state.
+// with API keys encrypted by Android Keystore (see CloudStore.kt). Chat threads,
+// branches and unfinished phone-task checkpoints are persisted under the app's
+// private files directory; see ChatHistoryStore.kt.
 package org.nestbox.app.pilot
 
 import android.content.Context
@@ -16,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.os.StatFs
+import android.util.Log
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -46,7 +48,7 @@ import javax.net.ssl.SSLException
 import kotlin.math.ceil
 import kotlin.math.min
 
-    const val PILOT_VERSION = "1.0.2"
+    const val PILOT_VERSION = "1.0.3"
 
 sealed interface DefaultModel {
     data class Local(val id: String) : DefaultModel
@@ -76,13 +78,30 @@ fun formatDuration(seconds: Int): String {
     return if (s < 60) "约 $s 秒" else "约 ${ceil(s / 60.0).toInt()} 分钟"
 }
 
+private val pilotStateLock = Any()
+@Volatile
+private var pilotStateInstance: PilotAppState? = null
+
+/**
+ * One app state per process. Activity recreation (for example folding the
+ * phone) must not create a second chat writer while the first reply is still
+ * running; process death is handled by [ChatHistoryStore], not by recreating
+ * this object within the same process.
+ */
+internal fun sharedPilotAppState(context: Context): PilotAppState {
+    pilotStateInstance?.let { return it }
+    return synchronized(pilotStateLock) {
+        pilotStateInstance ?: PilotAppState(context.applicationContext).also { pilotStateInstance = it }
+    }
+}
+
 /**
  * App state for the first NestPilot UI slice.
  *
  * Local model files, downloads, pause/resume and SHA-256 verification are real
  * and persisted under the app's private `files/models` directory. Cloud
- * endpoints/keys are encrypted and persisted. Conversation and demo-task state
- * are in memory.
+ * endpoints/keys are encrypted and persisted. Conversations, branches and
+ * unfinished phone-task checkpoints are persisted under `files/` as well.
  */
 @Stable
 class PilotAppState(context: Context) {
@@ -94,6 +113,9 @@ class PilotAppState(context: Context) {
     private val chatScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val downloadJobs = ConcurrentHashMap<String, Job>()
     private val downloadConnections = ConcurrentHashMap<String, HttpURLConnection>()
+    private val chatStore = ChatHistoryStore(File(appContext.filesDir, "pilot_chat.json"))
+    private val chatLoad = chatStore.load(ChatAttachments.directory(appContext))
+    private val restoredChat = (chatLoad as? ChatHistoryStore.LoadResult.Loaded)?.history
 
     val localModels = mutableStateListOf<LocalModel>().apply {
         LocalModelCatalog.models.forEach { add(restoredModel(it)) }
@@ -109,11 +131,24 @@ class PilotAppState(context: Context) {
         private set
     var freeStorageGb by mutableStateOf(0.0)
         private set
-    val chatMessages = mutableStateListOf<ChatMessage>()
-    val chatConversations = mutableStateListOf<ChatConversation>()
+    val chatMessages = mutableStateListOf<ChatMessage>().apply {
+        val saved = restoredChat?.snapshot
+        saved?.conversations?.firstOrNull { it.id == saved.activeConversationId }
+            ?.messages
+            ?.let { addAll(it) }
+    }
+    val chatConversations = mutableStateListOf<ChatConversation>().apply {
+        restoredChat?.snapshot?.conversations?.let { addAll(it) }
+    }
     /** Blocks risky phone tools until the visible chat dialog gets an explicit answer. */
     val phoneActionGate = PhoneActionGate()
-    var activeConversationId by mutableStateOf(1L)
+    var activeConversationId by mutableStateOf(restoredChat?.snapshot?.activeConversationId ?: 1L)
+        private set
+    /** Last virtual phone used by chat; restored so "继续" still targets the right guest. */
+    var chatPhoneTargetId by mutableStateOf(restoredChat?.snapshot?.activePhoneTargetId)
+        private set
+    /** True while the latest attempt to write chat history failed. */
+    var chatSaveFailed by mutableStateOf(false)
         private set
     var chatSending by mutableStateOf(false)
         private set
@@ -126,17 +161,41 @@ class PilotAppState(context: Context) {
     internal val currentChatPhoneTarget: String? get() = activeChatPhoneTarget
 
     /** Unfinished phone plan, reusable only by the same conversation and target. */
-    internal var resumablePhoneTask: PhoneTaskResume? = null
+    internal var resumablePhoneTask: PhoneTaskResume? = restoredChat?.snapshot?.checkpoint
         private set
 
     /** Live progress/plan for the inline agent task card; null when no phone action is running. */
     internal var phoneTask by mutableStateOf<PhoneTaskUiState?>(null)
         private set
-    private var nextChatMessageId = 1L
-    private var nextConversationId = 2L
+    private var activePhoneTask: ActivePhoneTaskSnapshot? = null
+    private var activeTaskOwner: ActiveTaskOwner? = null
+    private var nextChatMessageId = restoredChat?.nextMessageId ?: 1L
+    private var nextConversationId = restoredChat?.nextConversationId ?: 2L
+
+    private data class ActiveTaskOwner(
+        val conversationId: Long,
+        val containerId: String?,
+        val assistantId: Long,
+    )
 
     init {
-        ChatAttachments.clearAll(appContext)
+        when (val load = chatLoad) {
+            is ChatHistoryStore.LoadResult.Loaded -> {
+                val history = load.history
+                val referenced = history.snapshot.conversations.asSequence()
+                    .flatMap { it.messages.asSequence() }
+                    .flatMap { it.attachments.asSequence() }
+                    .filter { it.kind == ChatAttachmentKind.IMAGE }
+                    .map { it.path }
+                    .toSet()
+                ChatAttachments.pruneUnreferenced(appContext, referenced)
+                if (history.needsRewrite) persistChats()
+            }
+            is ChatHistoryStore.LoadResult.Empty ->
+                ChatAttachments.pruneUnreferenced(appContext, emptySet())
+            is ChatHistoryStore.LoadResult.Unreadable ->
+                Log.w("JiqiaoChatHistory", "history was not loaded; backup=${load.backup?.absolutePath}")
+        }
         refreshStorage()
     }
 
@@ -681,6 +740,14 @@ class PilotAppState(context: Context) {
     fun currentChatModelLabel(): String =
         defaultLocalModel()?.name ?: defaultCloudEndpoint()?.name ?: "选择模型"
 
+    /** Remembers the virtual phone used by chat so recovery can target it again. */
+    fun setChatPhoneTarget(id: String?) {
+        val target = id?.takeIf { it.isNotBlank() }
+        if (chatPhoneTargetId == target) return
+        chatPhoneTargetId = target
+        persistChats()
+    }
+
     /** Pauses agent loops before their next step while the user operates the phone. */
     fun pausePhoneTaskForTakeover() {
         phoneTaskPauseGate.pause()
@@ -732,6 +799,7 @@ class PilotAppState(context: Context) {
                 return "当前本地模型只支持文本对话。请切换到云端视觉模型，或开始新对话。"
             }
         }
+        chatPhoneTargetId = phoneTarget?.takeIf { it.isNotBlank() }
         val resumeTask = selectPhoneTaskResume(
             checkpoint = resumablePhoneTask,
             message = content,
@@ -787,7 +855,16 @@ class PilotAppState(context: Context) {
         if (userIndex < 0) return "找不到对应的用户消息。"
         chatMessages.removeAt(index)
         chatMessages.removeAt(userIndex)
+        if (resumablePhoneTask?.conversationId == activeConversationId &&
+            resumablePhoneTask?.assistantId == assistantId
+        ) {
+            resumablePhoneTask = null
+        }
         syncActiveConversation()
+        if (chatMessages.isEmpty() && resumablePhoneTask?.conversationId == activeConversationId) {
+            resumablePhoneTask = null
+        }
+        persistChats()
         return null
     }
 
@@ -820,6 +897,7 @@ class PilotAppState(context: Context) {
             }
         }
         val lastUser = history.lastOrNull { it.role == ChatRole.USER }
+        chatPhoneTargetId = phoneTarget?.takeIf { it.isNotBlank() }
         val resumeTask = selectPhoneTaskResume(
             checkpoint = resumablePhoneTask,
             message = lastUser?.text.orEmpty(),
@@ -849,12 +927,13 @@ class PilotAppState(context: Context) {
         return null
     }
 
-    /** Archives the current conversation in memory and starts an empty one. */
+    /** Archives the current conversation and starts an empty one. */
     fun startNewConversation(): Boolean {
         if (chatSending) return false
         syncActiveConversation()
         activeConversationId = nextConversationId++
         chatMessages.clear()
+        persistChats()
         return true
     }
 
@@ -867,6 +946,7 @@ class PilotAppState(context: Context) {
         activeConversationId = target.id
         chatMessages.clear()
         chatMessages.addAll(target.messages)
+        persistChats()
         return null
     }
 
@@ -894,6 +974,7 @@ class PilotAppState(context: Context) {
         activeConversationId = id
         chatMessages.clear()
         chatMessages.addAll(forked)
+        persistChats()
         return null
     }
 
@@ -942,6 +1023,48 @@ class PilotAppState(context: Context) {
         }
     }
 
+    /**
+     * Writes the current chat, active phone target, resumable checkpoint and
+     * in-flight task as one atomic snapshot. A failure keeps the in-memory
+     * state untouched and surfaces [chatSaveFailed] to the chat surface.
+     */
+    private fun persistChats() {
+        syncActiveConversation()
+        val snapshot = ChatHistorySnapshot(
+            conversations = chatConversations.toList(),
+            activeConversationId = activeConversationId,
+            activePhoneTargetId = chatPhoneTargetId,
+            checkpoint = resumablePhoneTask,
+            activeTask = activePhoneTask,
+        )
+        val saved = try {
+            chatStore.save(snapshot)
+        } catch (e: Exception) {
+            Log.w("JiqiaoChatHistory", "could not serialize chat history", e)
+            false
+        }
+        chatSaveFailed = !saved
+    }
+
+    /**
+     * Applies a task report only while its reply is still the active job.
+     * Posted reports from an earlier reply are ignored, so a late progress
+     * callback cannot overwrite a newer checkpoint or resurrect a finished task.
+     */
+    private fun onTaskProgress(owner: ActiveTaskOwner, task: PhoneTaskUiState?) {
+        if (activeTaskOwner != owner) return
+        phoneTask = task
+        activePhoneTask = task?.let {
+            ActivePhoneTaskSnapshot(
+                conversationId = owner.conversationId,
+                containerId = owner.containerId,
+                assistantId = owner.assistantId,
+                task = it,
+            )
+        }
+        persistChats()
+    }
+
     private fun startReply(
         assistantId: Long,
         history: List<ChatMessage>,
@@ -960,11 +1083,21 @@ class PilotAppState(context: Context) {
                 }
             }
         }
+        chatPhoneTargetId = phoneTarget?.takeIf { it.isNotBlank() }
         phoneTask = null
+        activePhoneTask = null
+        val owner = ActiveTaskOwner(conversationId, phoneTarget, assistantId)
+        activeTaskOwner = owner
         val taskReporter = PhoneTaskReporter { task ->
-            mainHandler.post { phoneTask = task }
+            mainHandler.post { onTaskProgress(owner, task) }
         }
-        resumeTask?.let { taskReporter.updatePlan(it.plan, it.currentStep) }
+        resumeTask?.let { task ->
+            taskReporter.updatePlan(task.plan, task.currentStep)
+            // Persist the restored plan immediately instead of waiting for the
+            // posted callback; a process death right after resuming must not
+            // lose the checkpoint that was just consumed.
+            onTaskProgress(owner, taskReporter.snapshot())
+        }
         activeChatPhoneTarget = phoneTarget
         cancelRequested = false
         var completedNormally = false
@@ -1073,16 +1206,21 @@ class PilotAppState(context: Context) {
                     containerId = phoneTarget,
                     snapshot = taskReporter.snapshot(),
                     completedNormally = completedNormally,
+                    assistantId = assistantId,
                 )
+                activeTaskOwner = null
+                activePhoneTask = null
+                phoneTask = null
                 taskReporter.finish()
                 phoneTaskPauseGate.resume()
                 activeChatPhoneTarget = null
                 cancelRequested = false
                 chatJob = null
                 chatSending = false
-                syncActiveConversation()
+                persistChats()
             }
         }
+        persistChats()
     }
 
     private fun responseModelLabel(local: LocalModel?, cloud: CloudEndpoint?): String = when {

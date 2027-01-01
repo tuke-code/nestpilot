@@ -111,7 +111,7 @@ private sealed interface PilotScreen {
 @Composable
 fun PilotRoot() {
     val context = LocalContext.current
-    val state = remember { PilotAppState(context.applicationContext) }
+    val state = remember { sharedPilotAppState(context.applicationContext) }
     val pendingPhoneConfirmation by state.phoneActionGate.pending.collectAsState()
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
@@ -148,7 +148,7 @@ fun PilotRoot() {
     var containers by remember { mutableStateOf<List<Library.Container>>(emptyList()) }
     var roms by remember { mutableStateOf<List<Library.Rom>>(emptyList()) }
     var reloadKey by remember { mutableStateOf(0) }
-    var targetVmId by remember { mutableStateOf<String?>(null) }
+    var targetVmId by remember { mutableStateOf(state.chatPhoneTargetId) }
     var pendingOpenVmId by remember { mutableStateOf<String?>(null) }
     var userTakeoverActive by remember { mutableStateOf(false) }
 
@@ -487,7 +487,10 @@ fun PilotRoot() {
                     onOpenModels = { backStack = listOf(PilotScreen.Setup, PilotScreen.ModelsLocal) },
                     onEnterChat = {
                         if (setupGate == PilotSetupGate.READY) {
-                            setupVm?.let { targetVmId = it.id }
+                            setupVm?.let {
+                                targetVmId = it.id
+                                state.setChatPhoneTarget(it.id)
+                            }
                             markSetupComplete()
                             backStack = listOf(PilotScreen.ChatHome)
                         } else {
@@ -612,6 +615,7 @@ fun PilotRoot() {
                     },
                     onHandToAi = { id ->
                         targetVmId = id
+                        state.setChatPhoneTarget(id)
                         backStack = listOf(
                             if (setupComplete) PilotScreen.ChatHome else PilotScreen.Setup,
                         )
@@ -654,6 +658,7 @@ fun PilotRoot() {
                 selectedId = targetVm?.id,
                 onSelect = { id ->
                     targetVmId = id
+                    state.setChatPhoneTarget(id)
                     vmPickerOpen = false
                     val chosen = containers.firstOrNull { it.id == id }
                     if (chosen != null) {

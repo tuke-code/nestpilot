@@ -28,6 +28,7 @@ class PhoneTaskProgressTest {
         reporter.completeAction()
         assertEquals("正在操作虚拟手机：点击屏幕", states.last()!!.action)
         assertEquals(1, states.last()!!.completedActions)
+        assertEquals("正在操作虚拟手机：点击屏幕", states.last()!!.lastCompletedAction)
 
         reporter.finish()
         assertNull(states.last())

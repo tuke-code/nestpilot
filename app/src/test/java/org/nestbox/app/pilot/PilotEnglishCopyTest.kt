@@ -70,6 +70,22 @@ class PilotEnglishCopyTest {
     }
 
     @Test
+    fun translatesRecoveredConversationAndTaskMessages() {
+        assertEquals(
+            "The app restarted and the previous reply was interrupted. Please send it again.",
+            PilotEnglishCopy.translate(INTERRUPTED_REPLY_NOTICE),
+        )
+        assertEquals(
+            "The app restarted and the task was interrupted. Send “Continue” to resume from step 3.",
+            PilotEnglishCopy.translate(interruptedTaskNotice(3)),
+        )
+        assertEquals(
+            "Couldn't save this conversation. Check available storage.",
+            PilotEnglishCopy.translate(CHAT_SAVE_FAILED_NOTICE),
+        )
+    }
+
+    @Test
     fun leavesUnknownContentAndNamesAlone() {
         assertEquals("My Pixel", PilotEnglishCopy.translate("My Pixel"))
         assertEquals("Hello from the model", PilotEnglishCopy.translate("Hello from the model"))

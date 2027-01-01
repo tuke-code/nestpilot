@@ -93,6 +93,46 @@ run, while the Gradle-built LiteRT, conscrypt, spake2, AndroidX and renderer
 libraries are compiled locally from the same merged source. The official
 GitHub release remains `v1.0.1`; no `v1.0.2` tag or release is created.
 
+### Jiqiao 1.0.3 (conversation and task persistence)
+
+`main` bumps the app to `versionName = "1.0.3"` / `versionCode = 10003` for
+the phone build. The official GitHub release remains `v1.0.1`; no `v1.0.3` tag
+or release is created.
+
+- `ChatHistoryStore.kt` saves a versioned JSON document in the app's private
+  files directory after every chat change and task-progress change. Writes go
+  to a temporary sibling and are renamed atomically. A file that cannot be
+  parsed is archived as `pilot_chat.unreadable-*.json` instead of overwritten.
+- Conversations, branches, messages, reply metrics, text attachments, image
+  attachment file names, the active conversation, the selected phone target
+  and the resumable task checkpoint are persisted. When the history loads
+  cleanly, images no longer referenced by any saved message are removed from
+  the private attachment directory.
+- An in-flight reply is recovered as an interrupted reply with an error notice;
+  it is never left spinning. If a phone task was running, its last persisted
+  plan, step, completed-action count and last completed action become the
+  checkpoint. The app does not execute or replay any phone action on startup.
+  The checkpoint is reusable only in the same conversation with the same
+  target after an exact “继续”/“Continue” command.
+- The resume instruction now includes how many phone actions finished and the
+  most recent completed action, and tells the model to call `read_screen`
+  before deciding what remains. The app itself never replays an action; the
+  completed-action record gives the model evidence to avoid repeating work
+  when the virtual phone is still where it left it.
+- Deleting or regenerating the reply that owns a checkpoint clears that
+  checkpoint. Branches copy messages and attachments by reference without
+  moving the checkpoint into the branch.
+- Verification on the SM-F926N: a real Gemma 4 E4B reply and its metrics
+  survived `am force-stop` and relaunch. A three-step task was force-stopped
+  after `打开设置` returned: the restored thread showed the interrupted notice,
+  the checkpoint held the plan and `completedActions = 1` with last action
+  `正在操作虚拟手机：打开设置栏目`. After `continue`, the resumed run called
+  `read_screen`, updated the plan to step 2 and reopened Settings; the local
+  model then returned an empty final reply, which
+  was shown as an error and kept the checkpoint at step 2. The checkpoint was
+  not lost. `ChatHistoryStoreTest` passed on the device; the JVM suite has
+  224 passing tests.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the
@@ -131,7 +171,7 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `PilotRoot.kt` | In-memory navigation, runtime state bridge (`VmClient`, `Library`), model state, drawer, onboarding/setup flags, lifecycle-aware device-check state, notification-permission state, mandatory all-checks-pass setup routing, VM picker, provider picker/config routes and local-model trial route. The legacy manager drawer entry was removed. |
 | `PilotTheme.kt` | NestPilot light palette and typography. |
 | `PilotIcons.kt` | Line icon set used by the new screens (generated from the design's SVG paths). |
-| `PilotData.kt` | App state: real local-model download manager (mirror fallback, Range resume, SHA-256 verification, persistent files/default/deletion), encrypted persistent cloud endpoints, real chat and in-memory conversation branches, persisted local-inference performance settings, local/cloud default selection, phone-task pause/cancel and in-memory resume checkpoints. |
+| `PilotData.kt` | App state: real local-model download manager (mirror fallback, Range resume, SHA-256 verification, persistent files/default/deletion), encrypted persistent cloud endpoints, real chat with persisted conversations/branches and task checkpoints, persisted local-inference performance settings, local/cloud default selection, phone-task pause/cancel, live task persistence and recovery. |
 | `LocalModelCatalog.kt` | Public Hugging Face LiteRT-LM model catalogue with pinned revisions, file sizes, SHA-256 digests and licences. |
 | `LocalLiteRtRunner.kt` | Official LiteRT-LM trial runner for installed `.litertlm` files using the selected GPU or CPU backend; capability-aware settings, single short text prompt, native engine released afterwards. |
 | `LocalChat.kt` | Multi-turn chat for an installed local model through LiteRT-LM with GPU/CPU selection and capability-gated sampler, context, thinking and speculative-decoding settings; compact transcript, engine released after each reply. Uses LiteRT-LM manual tool calling with nine phone-action tools plus `set_task_plan` and `vm_power` when the model metadata advertises function calling and a target guest is supplied; its own loop bypasses the library's hard-coded 25-round automatic limit. The loop awaits `PhoneTaskPauseGate` between steps and accepts a `PhoneTaskResume` checkpoint for `继续`. |
@@ -157,8 +197,9 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `LocalRuntime.kt` | Reads LiteRT-LM `ModelInfo` capabilities including function calling, constructs engine/conversation configs with optional tool providers, gates unsupported options, and falls back from GPU to CPU or from speculative to plain decoding with a user-visible notice. |
 | `PilotLocalModelRun.kt` | New on-device trial screen reachable from an installed model's play button; shows the actual GPU/CPU backend, opens the performance sheet and displays runtime fallback notices. |
 | `PilotLocalPerformance.kt` | Modal **性能调节** sheet: GPU/CPU selector, capability-aware sliders and switch, fixed header with Close/Save actions. |
-| `ChatModels.kt` | In-memory chat message, attachment, per-reply metrics (including local backend and fallback notice) and conversation/branch records. |
-| `ChatAttachments.kt` | Camera-bitmap and picked-URI import; image orientation/scaling to JPEG and UTF-8 text-file reading; attachment cleanup. |
+| `ChatModels.kt` | Chat message, attachment, per-reply metrics (including local backend and fallback notice) and conversation/branch records. |
+| `ChatAttachments.kt` | Camera-bitmap and picked-URI import; image orientation/scaling to JPEG and UTF-8 text-file reading; referenced-image retention and orphan pruning. |
+| `ChatHistoryStore.kt` | Versioned atomic JSON history, crash-recovery normalisation, interrupted-reply notices, checkpoint/active-task loading, missing-image filtering and unreadable-file archiving. |
 | `CloudProviders.kt` | Eleven built-in provider presets plus three custom protocols, default API bases, key-page links, protocols and endpoint validity helpers. |
 | `CloudStore.kt` | Android Keystore AES-256-GCM secret cipher, endpoint JSON codec and encrypted SharedPreferences store. |
 | `CloudApi.kt` | Direct HTTP clients for OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Gemini generateContent; provider model-list fetching/discovery, connection checks that confirm the selected model, image/text attachments, response parsing, error redaction. |
@@ -195,6 +236,8 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/VirtualMachineToolsTest.kt` | JVM tests for `vm_power` start/stop actions and Chinese aliases, truthful state returns, task-card action counts, no-slot errors and the still-starting result. |
 | `app/src/androidTest/java/org/nestbox/app/PilotChatVmPowerTest.kt` | Compose tests for the chat VM row's **关机** / **开机** button and busy-state labels. |
 | `app/src/test/java/org/nestbox/app/pilot/PhoneTaskControlTest.kt` | JVM tests for resume command matching, checkpoint selection/retention, the 继续 instruction and pause-gate suspension. |
+| `app/src/test/java/org/nestbox/app/pilot/ChatHistoryCodecTest.kt` | JVM tests for history round-trip (branches, metrics, text/image attachments, checkpoint), pending-reply repair, live-task checkpoint recovery, missing/traversal image filtering, damaged-entry handling and version rejection. |
+| `app/src/androidTest/java/org/nestbox/app/pilot/ChatHistoryStoreTest.kt` | Device test for atomic history save/load and archiving an unreadable file without overwriting it. |
 | `app/src/androidTest/java/org/nestbox/app/PilotVmPickerPowerTest.kt` | Compose tests for per-row **关机** / **开机** buttons in the virtual-phone picker; power clicks do not select the row. |
 | `app/src/androidTest/java/org/nestbox/app/BrandingIdentityTest.kt` | Device checks for the localized 机巧 / Jiqiao display names, pairing notification copy, the launcher label and the ADB pairing identity/certificate. |
 | `PilotI18n.kt` | Runtime English layer for the new Pilot screens: the `LocalPilotEnglish` composition local, localized `Text`, content descriptions and toast helper. System copy is translated; user text and model replies are left alone. |
@@ -421,7 +464,7 @@ mandatory:
   removes its user message and model reply together. Copy uses the reply
   text; read-aloud hides for failed replies.
 - **创建分支** copies the conversation through the selected reply into a new
-  in-memory conversation and makes it active; the original conversation is
+  persisted conversation and makes it active; the original conversation is
   kept in `chatConversations`. The top-bar **对话分支** sheet lists saved
   conversations/branches with round/reply counts and switches the active
   thread. Title generation and "branch · …" naming are independent of the
@@ -429,8 +472,11 @@ mandatory:
   than deleting it.
 - Deleting/regenerating edits only the active conversation. Image attachment
   files are shared by reference between branches and are not removed
-  immediately by those actions; they are cleared at the next app start
-  because conversations are in-memory only.
+  immediately by those actions; on the next clean history load,
+  `ChatAttachments.pruneUnreferenced` removes files that no persisted message
+  references. Image attachments used by a saved conversation or branch are
+  kept. Reference pruning and history replacement were checked on the
+  SM-F926N with `ChatHistoryStoreTest`.
 - The model picker sheet lists installed local models and configured cloud
   endpoints. Choosing one updates the persisted default model; cloud items are
   disabled while “只用本地模型” is on. The target-VM chip and “自己操作” remain
@@ -562,12 +608,13 @@ mandatory:
   ON_RESUME observer resumes the gate. The inline task card has a **取消**
   button. Cancelling the reply, stopping the task's virtual phone from chat,
   the picker or the manager, or an error with a reported plan keeps a
-  `PhoneTaskResume` checkpoint containing the conversation, target, plan and
-  current step. Sending **继续** (or `continue` / `resume`) in the same
+  `PhoneTaskResume` checkpoint containing the conversation, target, plan,
+  current step, owning assistant reply, completed-action count and latest
+  completed action. Sending **继续** (or `continue` / `resume`) in the same
   conversation with the same target restores the card's plan/step immediately
   and appends a strong resume suffix to the agent's system instruction. Other
-  messages, a different target, or a completed plan clear the checkpoint; it is
-  held in memory only.
+  messages, a different target, or a completed plan clear the checkpoint. The
+  checkpoint and the in-flight task are persisted with the chat history.
 - Payment-like actions now pass through `PhoneActionGate` before execution.
   The detector covers pay/buy/order/checkout/transfer/subscribe labels in
   Chinese or English, confirm-like labels on pages with prices, totals or
@@ -733,8 +780,10 @@ mandatory:
   Anthropic Messages and Gemini; text-file content is appended as an
   attachment block. Local chat rejects image attachments with an explanatory
   toast and accepts text files/ordinary text.
-- Chat messages, draft state and attachments are in memory for the current
-  process only. Attachment files are cleared at the next app startup.
+- Chat messages, conversation branches, task checkpoints and attachments
+  referenced by saved messages persist across process death. Unreferenced
+  image files are pruned on the next clean history load. The unsent composer
+  draft and the transient live task card are not persisted.
 - The seeded `PilotTaskScreen` demo remains in the source (progress card,
   mini phone, pause/stop, mid-task instructions) but no longer has a route
   from the chat home.
@@ -849,8 +898,8 @@ mandatory:
   `PilotTaskScreen` preview is still not wired. Payment-like taps have a
   best-effort confirmation gate, but there is no general confirmation for other
   destructive actions and no stop-reply control for plain-text replies (phone
-  task cards have 取消). There is no persistent agent memory beyond the in-memory
-  phone-plan checkpoint, and there is no screenshot/vision observation or
+  task cards have 取消). There is no persistent agent memory beyond saved
+  conversations and the last phone-plan checkpoint, and there is no screenshot/vision observation or
   Android system picture-in-picture. The gate can miss
   unlabeled custom-drawn controls or unusual wording and can show false
   positives for navigation rows; it is not a security boundary. A live preview
@@ -865,9 +914,10 @@ mandatory:
   allowed to finish its loop. Manual power-off has no confirmation dialog.
   Leaving and re-entering chat with a stopped selected VM still auto-starts it.
   Pause/resume is cooperative: one tool action already running may finish, the
-  checkpoint is kept in memory for this process only, and the resume instruction
-  relies on the model following the system prompt rather than a hard tool-level
-  guard. Only the chat **自己操作** button triggers the takeover pause; tapping
+  checkpoint is persisted with the conversation, including the completed-action
+  count and last completed action, and the resume instruction relies on the
+  model following the system prompt rather than a hard tool-level guard. Only
+  the chat **自己操作** button triggers the takeover pause; tapping
   the preview or opening the display from management does not. App-name
   lookup relies on built-in aliases for system apps and labels read from
   third-party APKs; split-only localizations or apps not installed in the guest
