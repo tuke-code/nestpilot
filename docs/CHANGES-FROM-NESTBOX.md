@@ -569,6 +569,66 @@ created.
   case; a later server check could still block, and the app data had to be
   reset (it had never passed consent, so there was no account/login state).
 
+### Jiqiao 1.0.12 (experimental QEMU, hardware and EGL label hardening)
+
+`main` bumps the app to `versionName = "1.0.12"` / `versionCode = 10012`.
+The official GitHub release remains `v1.0.1`; no `v1.0.12` tag or release is
+created. These changes were requested as a step-by-step experiment. They keep
+the Android 13 guest bootable but **do not make Soda Music pass its
+unsafe-version block**.
+
+- **QEMU flags**: every non-default profile sets `ro.boot.qemu=0` and
+  `ro.kernel.qemu=0`. Android 13's `init.ranchu.rc` hard-codes
+  `setprop ro.kernel.qemu 1` in `early-init`, so `hideQemuKernelProperty`
+  rewrites that existing line to 0, with the original script backed up under
+  `.device-base/image-props/`. `ro.boot.logcat=-bkernel` is also set because
+  the runtime only adds `androidboot.logcat=-bkernel` automatically when it
+  supplies `ro.boot.qemu` itself; without it `goldfish-logcat` restarted in a
+  loop.
+- **Hardware name**: profiles set `ro.hardware=qcom` (and the runtime derives
+  `ro.boot.hardware=qcom`). The ranchu image still needs its hardware script
+  and HWC module, so `applyImageProperties`:
+  - rewrites `/vendor/etc/fstab.ranchu` to the runtime's harmless
+    `tmpfs /mnt/nbox tmpfs defaults defaults` entry and redirects an init
+    script's `/vendor/etc/fstab.${ro.hardware}` `swapon_all` to
+    `fstab.ranchu`;
+  - copies the already-patched `init.ranchu.rc` to `init.qcom.rc`, which
+    Android 13 loads for `ro.hardware=qcom`;
+  - copies `hwcomposer.ranchu.so` to `hwcomposer.qcom.so` so the HWC service
+    can load when the hardware name is qcom.
+  Files created by these copies are recorded under
+  `.device-base/image-props-created/`; a future run removes them before
+  applying a profile, and **Nestbox default** leaves the originals.
+- **EGL name**: profiles set `ro.hardware.egl=adreno`. The image's
+  `libEGL_emulation.so`, `libGLESv1_CM_emulation.so` and
+  `libGLESv2_emulation.so` are copied to the matching `*_adreno.so` names and
+  tracked in the same created-files directory.
+- **SELinux not changed**: `ro.boot.selinux=enforcing` was attempted but
+  Nestbox's supervisor rejected the manifest with
+  “boot property ro.boot.selinux is set by Nestbox”; the guest did not start.
+  Only that property was removed again. `ro.boot.selinux` remains
+  `permissive`, and no runtime change was made.
+- **Verification**: 272 JVM tests pass. On the SM-F926N/Android 14 with the
+  Android 13 guest, each kept step was checked by restarting the VM:
+  `sys.boot_completed=1` with both QEMU properties; `sys.boot_completed=1`
+  with `ro.hardware=qcom` plus the two generated boot aliases;
+  `sys.boot_completed=1` and a rendered home screen with
+  `ro.hardware.egl=adreno` plus the EGL aliases. Final `getprop` showed
+  `ro.boot.qemu=0`, `ro.kernel.qemu=0`, `ro.hardware=qcom`,
+  `ro.boot.hardware=qcom`, `ro.hardware.egl=adreno`,
+  `ro.hardware.vulkan=ranchu` and `ro.boot.selinux=permissive`.
+  After clearing `com.luna.music` data again, accepting its privacy dialog,
+  skipping onboarding and closing its login promotion, the app still showed
+  “当前版本不安全，请在正规应用市场下载”. So these boot/hardware labels are
+  not the sole cause either.
+- **Trade-offs**: with `ro.boot.qemu=0`, Android 12+ clipboard sync (which
+  checks that property for the host bridge) may stop working. Only HWC is
+  aliased for `ro.hardware=qcom`; camera, fingerprint, Vulkan and other
+  generic HAL lookups may be affected (Vulkan still reports ranchu). SELinux
+  stays permissive and the Goldfish HAL services remain visible. The default
+  profile restores the original property files and removes the created
+  copies; the default profile's `ro.hardware` is still ranchu.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the
@@ -1374,15 +1434,20 @@ mandatory:
   rewrite the manifest-backed identity properties and existing identity lines
   in the image's text property files (build description/date, partition
   build/product labels, some debug flags and sensor vendors), keeping
-  originals for **Nestbox default**. They do not change hardware or CPU ABI
-  or hide kernel/emulator markers the runtime needs (`ro.hardware=ranchu`,
-  `ro.hardware.egl=emulation`, `ro.kernel.qemu=1`, `ro.boot.qemu=1`, the
-  permissive boot flag and Goldfish HAL services); `ro.bootloader` also
-  remains `unknown`. Apps can still detect the virtual environment and this
-  cannot satisfy Play Integrity or anti-cheat checks. Soda Music showed its
-  own version block during testing; only after its app data was cleared did
-  it reach its first-run privacy dialog. Three Android 13 identities are
-  supplied.
+  originals for **Nestbox default**. They also set `ro.boot.qemu=0`,
+  `ro.kernel.qemu=0`, `ro.hardware=qcom` and `ro.hardware.egl=adreno`,
+  supported on this image by copies of its ranchu init/HWC/EGL modules and
+  the harmless fstab. CPU ABI and kernel internals remain virtual,
+  `ro.bootloader` remains `unknown`, `ro.boot.selinux` cannot be set by a
+  profile and remains `permissive`, and Goldfish HAL services plus
+  `ro.hardware.vulkan=ranchu` remain. `ro.boot.qemu=0` may stop Android 12+
+  clipboard sync, and other HAL lookups may be affected by `ro.hardware=qcom`.
+  Apps can still detect the virtual environment and this cannot satisfy Play
+  Integrity or anti-cheat checks. Soda Music still shows its own version/risk
+  block after these changes (even after clearing its app data and passing
+  its first-run consent); it had reached the consent page after the 1.0.11
+  identity spoofing, but the later block returned during app initialization.
+  Three Android 13 identities are supplied.
 - System picture-in-picture applies to `DisplayActivity` (the full virtual
   phone display), not to the in-app chat preview. It depends on the device's
   PiP support and PiP app-op; the FPS overlay and panel are hidden while in PiP.

@@ -265,7 +265,7 @@
     <string name="settings_translated32_note">This phone has no 32-bit support: the system\'s 32-bit code runs translated, which is slower.</string>
     <string name="settings_changes_next">Changes take effect when the virtual phone starts next.</string>
     <string name="settings_device_title">Device identity</string>
-    <string name="settings_device_detail">The model, brand, build/debug labels, serial, sensor-vendor names and partition identity that apps inside the virtual phone see. Hardware, CPU ABI and the image\'s emulator/kernel markers (such as ro.hardware and ro.kernel.qemu) still come from the image. This is identity spoofing, not a Play Integrity or anti-cheat bypass. Takes effect at the next start.</string>
+    <string name="settings_device_detail">The model, brand, build/debug labels, serial, sensor-vendor names, partition identity and selected boot/hardware labels that apps inside the virtual phone see. The guest still runs Nestbox\'s virtual hardware and is not a real phone: CPU ABI and kernel internals remain virtual, SELinux stays permissive, and some emulator services remain. This is identity spoofing, not a Play Integrity or anti-cheat bypass. Takes effect at the next start.</string>
     <string name="settings_device_default_title">Nestbox default</string>
     <string name="settings_device_default_detail">Uses the image\'s original identity.</string>
     <string name="settings_identity_show">Show effective identity</string>
@@ -275,7 +275,7 @@
     <string name="settings_identity_saved_note">The saved profile applies at the next start. If you just changed it, save, stop the virtual phone and start it again before reading.</string>
     <string name="settings_identity_dialog_title">Effective identity</string>
     <string name="settings_identity_live_note">Read from the running virtual phone. These are the values apps see through Build and system properties, not the selected profile.</string>
-    <string name="settings_identity_limit_note">Hardware, CPU ABI and the image\'s emulator/kernel markers (for example ro.hardware and ro.kernel.qemu) are not spoofed. This does not bypass Play Integrity or anti-cheat checks. The subtitle under Settings → About is the saved device name, initialised from the model on first boot and not updated when the profile changes; it is not ro.product.model. The values above are what apps read.</string>
+    <string name="settings_identity_limit_note">The guest is still a virtual machine: CPU ABI and hardware are emulated, SELinux remains permissive, and some emulator services remain. This does not bypass Play Integrity or anti-cheat checks. The subtitle under Settings → About is the saved device name, initialised from the model on first boot and not updated when the profile changes; it is not ro.product.model. The values above are what apps read.</string>
     <string name="vm_device_profile_failed">Could not apply the selected device identity. Check the virtual phone\'s files and try again.</string>
     <string name="settings_logs_title">Logs</string>
     <string name="settings_logs_note">Saves the logs of this virtual phone as a zip file, for a bug report. They can contain the names of apps and websites used in it; look through them before sharing.</string>

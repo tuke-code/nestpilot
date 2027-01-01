@@ -265,7 +265,7 @@
     <string name="settings_translated32_note">这台手机不支持 32 位：系统的 32 位代码会以翻译方式运行，速度较慢。</string>
     <string name="settings_changes_next">更改会在虚拟机下次启动时生效。</string>
     <string name="settings_device_title">设备身份</string>
-    <string name="settings_device_detail">虚拟机中的应用看到的型号、品牌、版本/调试标记、序列号、传感器厂商名和各分区身份信息。硬件、CPU ABI 和系统镜像的模拟器/内核标记（例如 ro.hardware、ro.kernel.qemu）仍使用系统镜像原本的值。这只是身份伪装，不能绕过 Play Integrity 或反作弊检测。下次启动时生效。</string>
+    <string name="settings_device_detail">虚拟机中的应用看到的型号、品牌、版本/调试标记、序列号、传感器厂商名、各分区身份信息以及部分启动/硬件标签。虚拟机仍运行在 Nestbox 的虚拟硬件上，不是真实手机：CPU ABI、内核内部信息和 SELinux 的 permissive 状态仍保留，部分模拟器服务也仍存在。这只是身份伪装，不能绕过 Play Integrity 或反作弊检测。下次启动时生效。</string>
     <string name="settings_device_default_title">Nestbox 默认</string>
     <string name="settings_device_default_detail">使用系统镜像原本的机型身份。</string>
     <string name="settings_identity_show">查看当前生效身份</string>
@@ -275,7 +275,7 @@
     <string name="settings_identity_saved_note">所选配置会在虚拟手机下次启动时生效。如果刚刚修改过，请保存后先停止、再启动虚拟手机，然后读取。</string>
     <string name="settings_identity_dialog_title">当前生效的设备身份</string>
     <string name="settings_identity_live_note">这些值从正在运行的虚拟手机读取，是应用通过 Build 和系统属性实际看到的值，不是所选配置的名称。</string>
-    <string name="settings_identity_limit_note">硬件、CPU ABI 和系统镜像的模拟器/内核标记（例如 ro.hardware、ro.kernel.qemu）不会伪装。这只是身份伪装，不能绕过 Play Integrity 或反作弊检测。设置 → 关于手机/关于模拟设备 下的副标题是已保存的“设备名称”，首次启动时取当时的型号，之后更改机型配置不会自动更新它，可在虚拟机设置里手动改名；它不是 ro.product.model。以上面的属性值为准。</string>
+    <string name="settings_identity_limit_note">虚拟机仍然是虚拟环境：CPU ABI 和硬件是模拟的，SELinux 仍是 permissive，部分模拟器服务也仍然存在。这只是身份伪装，不能绕过 Play Integrity 或反作弊检测。设置 → 关于手机/关于模拟设备 下的副标题是已保存的“设备名称”，首次启动时取当时的型号，之后更改机型配置不会自动更新它，可在虚拟机设置里手动改名；它不是 ro.product.model。以上面的属性值为准。</string>
     <string name="vm_device_profile_failed">无法应用所选设备身份。请检查虚拟机文件后重试。</string>
     <string name="settings_logs_title">日志</string>
     <string name="settings_logs_note">将此虚拟机的日志保存为 zip 文件，用于提交错误报告。日志可能包含其中使用过的应用和网站名称；分享前请先查看。</string>
