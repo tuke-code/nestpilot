@@ -83,6 +83,16 @@ downloading the latest official ROMs from `BrainCluster/nestbox`. Host
 renderer/runtime changes are part of the merged source and CI-built native
 libraries.
 
+### Jiqiao 1.0.2 (phone update, no GitHub release)
+
+`main` bumps the app to `versionName = "1.0.2"` / `versionCode = 10002` for a
+debug APK installed on the test phone. It packages the merged native runtime
+from CI run `53092950780` built from merge commit `671775f`: the Rust
+programs, `nb-a32`, tinyalsa, SwiftShader and ANGLE libraries come from that
+run, while the Gradle-built LiteRT, conscrypt, spake2, AndroidX and renderer
+libraries are compiled locally from the same merged source. The official
+GitHub release remains `v1.0.1`; no `v1.0.2` tag or release is created.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the
