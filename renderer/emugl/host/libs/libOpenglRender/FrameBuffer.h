@@ -42,6 +42,8 @@ struct ColorBufferRef {
     // Nestbox: when refcount fell to 0 (milliseconds, GetCurrentTimeMS), or
     // 0 while it is referenced. See FrameBuffer::sweepClosed_locked.
     uint64_t closedAtMs;
+    // Nestbox: the guest process that created it (dropRef_locked).
+    int creator;
 };
 typedef std::map<HandleType, RenderContextPtr> RenderContextMap;
 typedef std::map<HandleType, std::pair<WindowSurfacePtr, HandleType> > WindowSurfaceMap;
@@ -71,6 +73,7 @@ struct FrameBufferCaps {
     bool has_eglimage_renderbuffer;
     EGLint eglMajor;
     EGLint eglMinor;
+    bool gles3;  // Nestbox: the driver has GLES 3 contexts
 };
 
 // The FrameBuffer class holds the global state of the emulation library on
@@ -166,7 +169,7 @@ public:
     // one.
     // Return a new handle value, which will be 0 in case of error.
     HandleType createRenderContext(
-            int p_config, HandleType p_share, bool p_isGL2 = false);
+            int p_config, HandleType p_share, bool p_isGL2 = false, bool p_isGL3 = false);
 
     // Create a new WindowSurface instance from this display instance.
     // |p_config| is the index of one of the configs returned by getConfigs().
@@ -225,6 +228,13 @@ public:
     // number of references dropped; |freed|, if given, gets the number of
     // color buffers that went away.
     int releaseProcess(int pid, int* freed = NULL);
+
+    // Nestbox: how much guests have here, for the log.
+    std::string holdings();
+
+    // Nestbox: frees the closed color buffers past their grace time and
+    // returns how many; |waiting| gets the number still in it.
+    int sweepClosed(int* waiting);
 
     // Nestbox: the processes that hold color buffer references or images.
     std::vector<int> processesWithReferences();

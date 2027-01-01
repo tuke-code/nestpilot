@@ -72,6 +72,27 @@ static int finishRoundTrip(void*) {
     return 0;
 }
 
+// Nestbox: a program that waits for the GPU (glClientWaitSync) must not stop
+// the others: it waits without the lock of all render threads.
+static thread_local emugl::Mutex* tLock = nullptr;
+
+static GLenum clientWaitSync(void* self, uint64_t handle, GLbitfield flags, GLuint64 timeout) {
+    GLESv2Decoder* ctx = (GLESv2Decoder*)self;
+    const GLsync sync = GLESv2Decoder::syncOf(handle);
+    if (!sync) return GL_WAIT_FAILED;
+    GLenum r = ctx->glClientWaitSync(sync, flags, 0);
+    if (r != GL_TIMEOUT_EXPIRED || !timeout) return r;
+    // A program may ask to wait for ever for something that never comes.
+    const GLuint64 kMost = 2000000000;
+    tLock->unlock();
+    r = ctx->glClientWaitSync(sync, flags, timeout < kMost ? timeout : kMost);
+    tLock->lock();
+    return r;
+}
+
+// Nestbox (nb/nb_render.cpp): a guest connection has ended.
+extern "C" void nb_client_gone(void);
+
 intptr_t RenderThread::main() {
     RenderThreadInfo tInfo;
     ChecksumCalculatorThreadInfo tChecksumInfo;
@@ -90,6 +111,8 @@ intptr_t RenderThread::main() {
             imageTargetRenderbuffer<GLESv2Dispatch, &s_gles2>;
     tInfo.m_glDec.glFinishRoundTrip = finishRoundTrip<GLESv1Dispatch, &s_gles1>;
     tInfo.m_gl2Dec.glFinishRoundTrip = finishRoundTrip<GLESv2Dispatch, &s_gles2>;
+    tInfo.m_gl2Dec.glClientWaitSyncAEMU = clientWaitSync;
+    tLock = m_lock;
     initRenderControlContext(&tInfo.m_rcDec);
 
     ReadBuffer readBuf(STREAM_BUFFER_SIZE);
@@ -113,6 +136,7 @@ intptr_t RenderThread::main() {
         delete [] fname;
     }
 
+    bool toldUnknown = false;  // Nestbox
     while (1) {
 
         int stat = readBuf.getData(m_stream);
@@ -190,6 +214,16 @@ intptr_t RenderThread::main() {
 
         } while( progress && readBuf.validData() > 0 );
 
+        // Nestbox: a whole command that none of the decoders knows. The
+        // guest may wait for its answer for ever; say which one it is.
+        if (readBuf.validData() >= 8 && !toldUnknown &&
+            *(const uint32_t*)(readBuf.buf() + 4) <= readBuf.validData()) {
+            const uint32_t* cmd = (const uint32_t*)readBuf.buf();
+            fprintf(stderr, "ERROR: unknown command %u, %u bytes, from guest process %d\n",
+                    cmd[0], cmd[1], m_pid);
+            toldUnknown = true;
+        }
+
     }
 
     if (dumpFP) {
@@ -207,6 +241,8 @@ intptr_t RenderThread::main() {
     FrameBuffer::getFB()->drainWindowSurface();
 
     FrameBuffer::getFB()->drainRenderContext();
+
+    nb_client_gone();  // Nestbox
 
     return 0;
 }

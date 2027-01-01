@@ -1086,6 +1086,17 @@ pub unsafe fn openat(dirfd: i32, p: *const u8, flags: u32, mode: u32) -> R {
         return Ok(crate::fbdev::open(flags));
     }
     let writing = flags & 3 != 0;
+    if let Some(group) = crate::cgroup::list_of(g.bytes()) {
+        if writing {
+            crate::cgroup::joined(group);
+        } else {
+            // SAFETY: valid host path; the folder's file says the group is there.
+            let r = unsafe { sys!(nr::FACCESSAT, AT_FDCWD, hp.ptr(), 0) };
+            if r == 0 {
+                return Ok(crate::cgroup::open_list(group, flags));
+            }
+        }
+    }
     if let Some((_, leaf)) = proc_entry(g.bytes()) {
         // SELinux process attributes (setexeccon and friends) cannot be
         // written by an app. Accept and discard.
@@ -1481,6 +1492,9 @@ pub unsafe fn chdir(p: *const u8) -> R {
 pub unsafe fn getcwd(buf: *mut u8, size: usize) -> R {
     let mut g = [0u8; PATH_MAX + 1];
     let n = fd_guest_path(AT_FDCWD, &mut g[..PATH_MAX]).map_err(|_| err(ENOENT))?;
+    // A program that went to /storage/emulated/0/x must not hear of
+    // /data/media: a game compared the two and did not find its files.
+    let n = shared_storage_name(&mut g, n);
     if n + 1 > size {
         return Err(err(ERANGE));
     }
@@ -1623,6 +1637,9 @@ pub unsafe fn unlinkat(dirfd: i32, p: *const u8, flags: u32) -> R {
     unsafe { xlate(dirfd, p, &mut hp, &mut g)? };
     let mut store = HostPath::new();
     let linked = flags & AT_REMOVEDIR == 0 && link_store(&hp, &mut store);
+    if flags & AT_REMOVEDIR != 0 {
+        crate::cgroup::before_rmdir(g.bytes(), hp.bytes())?;
+    }
     // SAFETY: valid host path.
     let r = unsafe { sys!(nr::UNLINKAT, AT_FDCWD, hp.ptr(), flags) };
     if r == 0 && linked {

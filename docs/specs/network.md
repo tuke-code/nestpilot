@@ -110,6 +110,25 @@ as soon as the command socket answers, and the real `netd` opens that socket
 only after registering the service. Until then system_server retries every
 5 s.
 
+### 5.1 The traffic counters of Android 6 to 9 (2026-12-31)
+
+Up to Android 9 the framework turns its traffic accounting on only if the
+kernel has the `xt_qtaguid` module (`/proc/net/xt_qtaguid/ctrl`). Phones for
+Android 10 and later have no such module (BPF does the work), and the guest
+got the answer "no". `NetworkPolicyManagerService` then returns early from its
+start, with two results on Android 9: `system_server` waits 30 s for the rest
+of that start on every boot ("Service NetworkPolicy init timeout"), and its
+link to the usage statistics stays null. The package manager uses that link
+when it installs an app that opens web links (`android:autoVerify`), so such an
+install crashed `system_server`; the app was there after the restart, but the
+installer reported an error.
+
+nb-run therefore gives guests of API 23 to 28 a `/proc/net/xt_qtaguid` with an
+empty `ctrl` and counters that hold only their header lines. The framework
+starts fully and counts no traffic, as before. Android 5 and older have no link
+to the usage statistics there, and Android 10 and later do not look for the
+module.
+
 ## 6. NestboxNet
 
 A privileged, persistent, direct-boot-aware guest app (Android 5.0 and
@@ -204,7 +223,7 @@ fixed `lo` (127.0.0.1/8, ::1) and `eth0` (10.0.2.15/24, MAC
 
 | What the guest asks | Answered by |
 |---|---|
-| `socket(AF_NETLINK, NETLINK_ROUTE)`: `getifaddrs`, Java from Android 7, `ip` | the shim connects a packet socket to the supervisor's `run/rtnl`; `nb-supervisor/src/rtnl.rs` answers `RTM_GETLINK` and `RTM_GETADDR` dumps, an empty dump for other dumps, and success to other requests that ask for an acknowledgement (netd's route changes; routing rules are kept, section 11). A packet socket keeps netlink's message boundaries and ignores the netlink address of `sendto`/`sendmsg` |
+| `socket(AF_NETLINK, NETLINK_ROUTE)`: `getifaddrs`, Java from Android 7, `ip` | the shim connects a packet socket to the supervisor's `run/rtnl`; `nb-supervisor/src/rtnl.rs` answers `RTM_GETLINK` and `RTM_GETADDR` dumps, an empty dump for other dumps (either bit of `NLM_F_DUMP` asks for one, as in the kernel: some programs' own `getifaddrs` sends only `NLM_F_ROOT`, and waited for ever before 2026-12-31), an error for any other get, and success to other requests that ask for an acknowledgement (netd's route changes; routing rules are kept, section 11). A packet socket keeps netlink's message boundaries and ignores the netlink address of `sendto`/`sendmsg` |
 | `ioctl` `SIOCGIFFLAGS`, `ADDR`, `BRDADDR`, `NETMASK`, `MTU`, `HWADDR`, `INDEX` for `lo` or `eth0`: Android 5's Java, `if_nametoindex` | the shim (`net::ifreq_ioctl`); other names go to the kernel. `SIOCSIFFLAGS` on them returns 0 and changes nothing (Android 11's emulator RIL sets `eth0`'s flags, card E11) |
 | `/sys/class/net/<if>/{ifindex,address,mtu,flags,type,operstate,carrier}`, `/proc/net/if_inet6`: Android 5's Java | files nb-run writes in the container (`sysnet/`, `if_inet6`) and binds there |
 

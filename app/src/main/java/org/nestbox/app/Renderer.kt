@@ -45,6 +45,7 @@ object Renderer {
     ): Boolean
     private external fun nativeRepaint()
     private external fun nativeSetNoHostErrors(on: Boolean)
+    private external fun nativeSetGles3(on: Boolean): Boolean
     private external fun nativeShot(path: String): Boolean
 
     /**
@@ -228,9 +229,18 @@ object Renderer {
      */
     internal fun hidesHostErrors(api: Int): Boolean = api == 28
 
-    /** Tells the started renderer the Android version (API level) of the guest that starts next. */
-    fun setGuestApi(api: Int) {
-        if (started) nativeSetNoHostErrors(hidesHostErrors(api))
+    /** Whether the guest's GL library can use OpenGL ES 3 (display-input.md section 9.8). */
+    internal fun knowsGles3(api: Int): Boolean = api >= 28
+
+    /**
+     * Tells the started renderer the Android version (API level) of the
+     * guest that starts next. True if that guest is offered OpenGL ES 3,
+     * which this phone's driver must have too; never with [gles3] false.
+     */
+    fun setGuestApi(api: Int, gles3: Boolean = true): Boolean {
+        if (!started) return false
+        nativeSetNoHostErrors(hidesHostErrors(api))
+        return nativeSetGles3(gles3 && knowsGles3(api))
     }
 
     /**
@@ -334,6 +344,8 @@ object Renderer {
                         // The native side owns the descriptor from here on. Each
                         // connection opens with a blocking read, so not on this thread.
                         val raw = ParcelFileDescriptor.dup(fd).detachFd()
+                        // Nobody else closes the received one.
+                        Os.close(fd)
                         thread(name = "nb-gl-accept") { nativeAddClient(raw) }
                     }
                 }

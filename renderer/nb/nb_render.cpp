@@ -78,6 +78,7 @@ std::vector<RenderThread*> s_threads;
 std::map<int, unsigned long long> s_procStart;
 // Set before a guest starts, read by the render threads (RenderControl.cpp).
 std::atomic<bool> s_noHostErrors{false};
+std::atomic<bool> s_gles3{false};
 
 void logLine(const char* fmt, ...) {
     va_list ap;
@@ -204,11 +205,96 @@ void reapFinished() {
     }
 }
 
+// Drops what guest processes left behind when they died: the color buffer
+// references and images of those that have no connection left. Returns
+// whether some may still be about to die.
+bool releaseGone() {
+    std::vector<int> gone;
+    bool more = false;
+    {
+        std::lock_guard<std::mutex> guard(s_stateLock);
+        reapFinished();
+        auto connected = [](int p) {
+            for (RenderThread* t : s_threads) {
+                if (t->pid() == p) return true;
+            }
+            return false;
+        };
+        for (int p : FrameBuffer::getFB()->processesWithReferences()) {
+            if (p == 0 || connected(p)) continue;
+            if (processGone(p)) {
+                gone.push_back(p);
+            } else {
+                more = true;
+            }
+        }
+        for (int p : gone) s_procStart.erase(p);
+        // Processes that never held a reference: forget those that are gone.
+        for (auto it = s_procStart.begin(); it != s_procStart.end();) {
+            if (!connected(it->first) && processGone(it->first)) {
+                it = s_procStart.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (int p : gone) {
+        int freed = 0;
+        s_decodeLock.lock();
+        int dropped = FrameBuffer::getFB()->releaseProcess(p, &freed);
+        s_decodeLock.unlock();
+        LOGI("guest process %d is gone: dropped %d color buffer references, %d buffers freed",
+             p, dropped, freed);
+    }
+    return more;
+}
+
+// Cleans up after each guest connection that ends. Without it a guest that
+// stopped, or whose last app was closed, kept its graphics memory until the
+// next connection came.
+std::mutex s_goneLock;
+std::condition_variable s_goneCond;
+bool s_clientGone = false;
+
+void* cleanUp(void*) {
+    for (;;) {
+        {
+            std::unique_lock<std::mutex> lock(s_goneLock);
+            s_goneCond.wait(lock, [] { return s_clientGone; });
+            s_clientGone = false;
+        }
+        // A process closes its connections a moment before it is gone, and
+        // a closed buffer has 2 s of grace. One that stays alive without a
+        // connection is looked at again when the next connection ends.
+        for (int i = 0; i < 10; i++) {
+            usleep(500 * 1000);
+            bool more = releaseGone();
+            int waiting = 0;
+            s_decodeLock.lock();
+            FrameBuffer::getFB()->sweepClosed(&waiting);
+            s_decodeLock.unlock();
+            if (!more && !waiting) break;
+        }
+        LOGI("guests hold %s", FrameBuffer::getFB()->holdings().c_str());
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 extern "C" {
 
+void nb_client_gone(void) {
+    {
+        std::lock_guard<std::mutex> guard(s_goneLock);
+        s_clientGone = true;
+    }
+    s_goneCond.notify_one();
+}
+
 bool nb_no_host_errors(void) { return s_noHostErrors; }
+
+bool nb_gles3(void) { return s_gles3; }
 
 void nb_frame_posted(void) {
     uint32_t* t = s_trailer;
@@ -266,6 +352,8 @@ Java_org_nestbox_app_Renderer_nativeStart(JNIEnv*, jobject, jint width, jint hei
     w->getHardwareStrings(&vendor, &renderer, &version);
     LOGI("renderer started %dx%d on %s / %s / %s", width, height, vendor, renderer, version);
     s_window = w;
+    pthread_t cleaner;
+    if (pthread_create(&cleaner, nullptr, cleanUp, nullptr) == 0) pthread_detach(cleaner);
     return JNI_TRUE;
 }
 
@@ -309,34 +397,8 @@ Java_org_nestbox_app_Renderer_nativeAddClient(JNIEnv*, jobject, jint fd) {
         reapFinished();
         s_threads.push_back(rt);
         LOGI("guest GL connection %d attached, %zu active", fd, s_threads.size());
-        // Processes that died without closing their color buffer
-        // references: those that have none of the connections left.
-        for (int p : FrameBuffer::getFB()->processesWithReferences()) {
-            if (p == 0) continue;
-            bool connected = false;
-            for (RenderThread* t : s_threads) connected = connected || t->pid() == p;
-            if (!connected && processGone(p)) gone.push_back(p);
-        }
-        for (int p : gone) s_procStart.erase(p);
-        // Processes that never held a reference: forget those that are gone.
-        for (auto it = s_procStart.begin(); it != s_procStart.end();) {
-            bool connected = false;
-            for (RenderThread* t : s_threads) connected = connected || t->pid() == it->first;
-            if (!connected && processGone(it->first)) {
-                it = s_procStart.erase(it);
-            } else {
-                ++it;
-            }
-        }
     }
-    for (int p : gone) {
-        int freed = 0;
-        s_decodeLock.lock();
-        int dropped = FrameBuffer::getFB()->releaseProcess(p, &freed);
-        s_decodeLock.unlock();
-        LOGI("guest process %d is gone: dropped %d color buffer references, %d buffers freed",
-             p, dropped, freed);
-    }
+    releaseGone();
     return JNI_TRUE;
 }
 
@@ -377,6 +439,14 @@ Java_org_nestbox_app_Renderer_nativeSetSurface(JNIEnv* env, jobject, jobject sur
 JNIEXPORT void JNICALL
 Java_org_nestbox_app_Renderer_nativeSetNoHostErrors(JNIEnv*, jobject, jboolean on) {
     s_noHostErrors = on == JNI_TRUE;
+}
+
+// Offers the next guest GLES 3 if |on| and the driver has it; true if so.
+JNIEXPORT jboolean JNICALL
+Java_org_nestbox_app_Renderer_nativeSetGles3(JNIEnv*, jobject, jboolean on) {
+    FrameBuffer* fb = FrameBuffer::getFB();
+    s_gles3 = on == JNI_TRUE && fb && fb->getCaps().gles3;
+    return s_gles3 ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL

@@ -1,7 +1,7 @@
 //! Development launcher (cards U1 and U2).
 //!
 //!   nb-run extract <rootfs.tar> <container-dir> [--rom <rom.json>]
-//!   nb-run run <container-dir> [--uid N] [--trace] [--trace-binder] [--boot] [--gpu] [--su] [--block-ads] [--sensors accel,gyro,mag]
+//!   nb-run run <container-dir> [--uid N] [--trace] [--trace-binder] [--boot] [--gpu] [--gles3] [--su] [--block-ads] [--sensors accel,gyro,mag]
 //!              [--gps LAT,LNG,ALT | --gps-host] [--display WxH@DPI] -- <guest program> [args...]
 //!
 //!   nb-run input <container-dir> tap X Y | swipe X1 Y1 X2 Y2 [MS] | key CODE
@@ -888,7 +888,8 @@ mod android {
         edits: &'static [Edit],
     }
 
-    /// At `offset` in the file the bytes `old` become `new` (as many).
+    /// At `offset` in the file are the bytes `old`, the start of a function,
+    /// which becomes `new` (no longer than the function).
     struct Edit {
         offset: usize,
         old: &'static [u8],
@@ -901,6 +902,26 @@ mod android {
     const RET64: [u8; 8] = [0xc0, 0x03, 0x5f, 0xd6, 0x1f, 0x20, 0x03, 0xd5];
     /// `mov w0, #0; ret`.
     const ZERO64: [u8; 8] = [0x00, 0x00, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6];
+
+    /// Android 11's rcUpdateColorBufferDMA (see [`PATCHES`]). Its mapper also
+    /// sends a part of a buffer, from a window that is drawn by software: the
+    /// rows of that part alone, with its place and size in x to height. Those
+    /// go on as they are; a YUV buffer, of 1.5 bytes a pixel, goes as raw
+    /// bytes. (Parts were refused before, and the window kept its old picture
+    /// there.)
+    const UPDATE64_11: [u8; 44] = [
+        0x88, 0x7c, 0x05, 0x1b, // mul w8, w4, w5
+        0xe9, 0x0b, 0x40, 0xb9, // ldr w9, [sp, #8]: pixels_size
+        0x3f, 0x05, 0x08, 0x6b, // cmp w9, w8, lsl #1
+        0xe2, 0x00, 0x00, 0x54, // b.hs the last one: two bytes a pixel or more
+        0xe2, 0x03, 0x06, 0x2a, // mov w2, w6: x = format
+        0xe3, 0x03, 0x07, 0x2a, // mov w3, w7: y = type
+        0xe4, 0x03, 0x09, 0x2a, // mov w4, w9: width = pixels_size
+        0x25, 0x00, 0x80, 0x52, // mov w5, #1: height
+        0x26, 0x21, 0x83, 0x52, // mov w6, #0x1909: format = GL_LUMINANCE
+        0x27, 0x80, 0x82, 0x52, // mov w7, #0x1401: type = GL_UNSIGNED_BYTE
+        0xf9, 0xfb, 0xff, 0x17, // b rcUpdateColorBuffer's encoder
+    ];
 
     /// Android 11 to 13's graphics mapper sends a buffer's pixels to the
     /// host as a guest physical address (rcUpdateColorBufferDMA after
@@ -944,15 +965,7 @@ mod android {
                         0xfa, 0x67, 0x06, 0xa9, 0xf8, 0x5f, 0x07, 0xa9, 0xf6, 0x57, 0x08, 0xa9,
                         0xf4, 0x4f, 0x09, 0xa9,
                     ],
-                    new: &[
-                        0xe2, 0x03, 0x06, 0x2a, // mov w2, w6: x = format
-                        0xe3, 0x03, 0x07, 0x2a, // mov w3, w7: y = type
-                        0xe4, 0x0b, 0x40, 0xb9, // ldr w4, [sp, #8]: width = pixels_size
-                        0x25, 0x00, 0x80, 0x52, // mov w5, #1: height
-                        0x26, 0x21, 0x83, 0x52, // mov w6, #0x1909: format = GL_LUMINANCE
-                        0x27, 0x80, 0x82, 0x52, // mov w7, #0x1401: type = GL_UNSIGNED_BYTE
-                        0xfd, 0xfb, 0xff, 0x17, // b rcUpdateColorBuffer's encoder
-                    ],
+                    new: &UPDATE64_11,
                 },
                 Edit {
                     offset: 0x922c,
@@ -978,15 +991,7 @@ mod android {
                         0xfa, 0x67, 0x06, 0xa9, 0xf8, 0x5f, 0x07, 0xa9, 0xf6, 0x57, 0x08, 0xa9,
                         0xf4, 0x4f, 0x09, 0xa9,
                     ],
-                    new: &[
-                        0xe2, 0x03, 0x06, 0x2a, // mov w2, w6: x = format
-                        0xe3, 0x03, 0x07, 0x2a, // mov w3, w7: y = type
-                        0xe4, 0x0b, 0x40, 0xb9, // ldr w4, [sp, #8]: width = pixels_size
-                        0x25, 0x00, 0x80, 0x52, // mov w5, #1: height
-                        0x26, 0x21, 0x83, 0x52, // mov w6, #0x1909: format = GL_LUMINANCE
-                        0x27, 0x80, 0x82, 0x52, // mov w7, #0x1401: type = GL_UNSIGNED_BYTE
-                        0xfd, 0xfb, 0xff, 0x17, // b rcUpdateColorBuffer's encoder
-                    ],
+                    new: &UPDATE64_11,
                 },
                 Edit {
                     offset: 0x91cc,
@@ -1082,7 +1087,15 @@ mod android {
                         0x08, 0x90, 0xd7, 0xe9, 0x31, 0x94, 0xcd, 0xe9, 0x02, 0x21, 0x20, 0x46,
                         0xd4, 0xf8, 0x00, 0xb0,
                     ],
+                    // As UPDATE64_11: parts of a buffer go on as they are.
                     new: &[
+                        0x30, 0xb4, // push {r4, r5}
+                        0xdd, 0xe9, 0x02, 0x45, // ldrd r4, r5, [sp, #8]: width, height
+                        0x6c, 0x43, // muls r4, r5, r4
+                        0x07, 0x9d, // ldr r5, [sp, #28]: pixels_size
+                        0xb5, 0xeb, 0x44, 0x0f, // cmp.w r5, r4, lsl #1
+                        0x30, 0xbc, // pop {r4, r5}
+                        0x11, 0xd2, // bhs the last one: two bytes a pixel or more
                         0x02, 0x9a, // ldr r2, [sp, #8]: x = format
                         0x03, 0x9b, // ldr r3, [sp, #12]: y = type
                         0xdd, 0xf8, 0x14, 0xc0, // ldr ip, [sp, #20]
@@ -1093,7 +1106,7 @@ mod android {
                         0xcd, 0xf8, 0x08, 0xc0, // str ip, [sp, #8]: format
                         0x41, 0xf2, 0x01, 0x4c, // movw ip, #0x1401
                         0xcd, 0xf8, 0x0c, 0xc0, // str ip, [sp, #12]: type
-                        0xff, 0xf7, 0x14, 0xbc, // b.w rcUpdateColorBuffer's encoder
+                        0xff, 0xf7, 0x0b, 0xbc, // b.w rcUpdateColorBuffer's encoder
                     ],
                 },
                 Edit {
@@ -1170,6 +1183,7 @@ mod android {
             .ok_or("missing -- before the guest program")?;
         let (mut uid, mut trace, mut boot, mut trace_binder) = (0u32, false, false, false);
         let mut gpu = false;
+        let mut gles3 = false;
         let mut su = false;
         let mut translate32 = false;
         let mut block_ads = false;
@@ -1193,6 +1207,7 @@ mod android {
                 // to the renderer in the app. Without it the guest renders
                 // in software into the framebuffer device.
                 "--gpu" => gpu = true,
+                "--gles3" => gles3 = true,
                 // Apps in the guest may use su (card R7): the ROM's su
                 // reads ro.boot.nestbox.su.
                 "--su" => su = true,
@@ -1296,7 +1311,12 @@ mod android {
                 .split_whitespace()
                 .any(|w| w == "androidboot.nestbox.su=1");
         }
-        let mut prof = rom.boot(nb_supervisor::profile::Options { gpu, su, trace })?;
+        let mut prof = rom.boot(nb_supervisor::profile::Options {
+            gpu,
+            gles3,
+            su,
+            trace,
+        })?;
         let goldfish = prof.bits & PROFILE_GOLDFISH != 0;
         // An image without the OMX codecs it lists (vintf.rs): Codec2 has
         // them all, which the ROM's boot properties turn off, and an
@@ -1541,6 +1561,21 @@ mod android {
         }
         if boot {
             let _ = fs::remove_dir_all(dir.join("procsys"));
+            // The last run's process groups (the shim's cgroup.rs): cgroups
+            // are empty after a boot.
+            for place in ["root", "root/acct"] {
+                for e in fs::read_dir(dir.join(place))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                {
+                    let name = e.file_name();
+                    let uid = name.to_str().and_then(|n| n.strip_prefix("uid_"));
+                    if uid.is_some_and(|u| u.parse::<u32>().is_ok()) {
+                        let _ = fs::remove_dir_all(e.path());
+                    }
+                }
+            }
         }
         // Init opens these for reading before it writes them.
         let vm = dir.join("procsys").join("vm");
@@ -1597,18 +1632,22 @@ mod android {
         // The guest's view of mounts and filesystems (static until the
         // virtual mount table of card C4 exists).
         let mounts = dir.join("mounts");
-        put(
-            boot,
-            &mounts,
-            "rootfs / rootfs ro,seclabel 0 0\n\
+        // Android 11 and later: installd looks here for the shared storage in
+        // which it deletes the files of an app that is uninstalled.
+        let shared = if rom.android_api >= 30 {
+            "/dev/block/vdc /mnt/pass_through/0/emulated ext4 rw,seclabel,nosuid,nodev,noatime,data=ordered 0 0\n"
+        } else {
+            ""
+        };
+        let table = "rootfs / rootfs ro,seclabel 0 0\n\
                  tmpfs /dev tmpfs rw,seclabel,nosuid,relatime,mode=755 0 0\n\
                  devpts /dev/pts devpts rw,seclabel,relatime,mode=600 0 0\n\
                  proc /proc proc rw,relatime 0 0\n\
                  sysfs /sys sysfs rw,seclabel,relatime 0 0\n\
                  /dev/block/vda /system ext4 ro,seclabel,relatime,data=ordered 0 0\n\
                  /dev/block/vdb /cache ext4 rw,seclabel,nosuid,nodev,noatime,data=ordered 0 0\n\
-                 /dev/block/vdc /data ext4 rw,seclabel,nosuid,nodev,noatime,data=ordered 0 0\n",
-        )?;
+                 /dev/block/vdc /data ext4 rw,seclabel,nosuid,nodev,noatime,data=ordered 0 0\n";
+        put(boot, &mounts, format!("{table}{shared}"))?;
         let filesystems = dir.join("filesystems");
         put(
             boot,
@@ -1730,6 +1769,20 @@ mod android {
                 "/system/priv-app/MtpDocumentsProvider".into(),
                 disabled.clone(),
             ));
+        }
+        if matches!(rom.android_api, 23..=28) {
+            // The kernel's traffic counters, which the phone's no longer has
+            // (Android 10 needs none). Without them system_server leaves its
+            // network policy service half set up: on Android 9 every boot
+            // waits 30 s for the rest, and installing an app that opens web
+            // links crashes it (network.md section 5.1). No traffic is
+            // counted; nothing reads back what goes into ctrl.
+            let counters = dir.join("xt_qtaguid");
+            ctx(fs::create_dir_all(&counters), "create", &counters)?;
+            for (name, text) in crate::TRAFFIC_COUNTERS {
+                put(boot, &counters.join(name), text)?;
+            }
+            bound.push(("/proc/net/xt_qtaguid".into(), counters));
         }
         if rom.android_api >= 21 {
             // The Camera app crashes without a camera, whoever opens it. An
@@ -2348,6 +2401,24 @@ fn missing_hardware() -> String {
     }
     xml + "</permissions>\n"
 }
+
+/// The files of `/proc/net/xt_qtaguid` with nothing counted, as Android's old
+/// kernels wrote them (network.md section 5.1).
+#[cfg(target_os = "android")]
+const TRAFFIC_COUNTERS: [(&str, &str); 4] = [
+    ("ctrl", ""),
+    ("iface_stat_all", ""),
+    (
+        "iface_stat_fmt",
+        "ifname total_skb_rx_bytes total_skb_rx_packets total_skb_tx_bytes total_skb_tx_packets\n",
+    ),
+    (
+        "stats",
+        "idx iface acct_tag_hex uid_tag_int cnt_set rx_bytes rx_packets tx_bytes tx_packets \
+         rx_tcp_bytes rx_tcp_packets rx_udp_bytes rx_udp_packets rx_other_bytes rx_other_packets \
+         tx_tcp_bytes tx_tcp_packets tx_udp_bytes tx_udp_packets tx_other_bytes tx_other_packets\n",
+    ),
+];
 
 /// The audio policy for Android 4.4's emulator image (card E4): the image's
 /// own output, and a microphone at the usual rates in mono and stereo.

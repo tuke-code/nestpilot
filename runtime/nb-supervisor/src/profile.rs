@@ -67,6 +67,8 @@ pub struct Rom {
 pub struct Options {
     /// The guest renders through the host's GPU (`--gpu`).
     pub gpu: bool,
+    /// The host offers OpenGL ES 3 to the guest (`--gles3`).
+    pub gles3: bool,
     /// Apps may use su (`--su`, card R7).
     pub su: bool,
     /// Log traps (`--trace`).
@@ -110,6 +112,12 @@ pub struct Compat {
     /// Android 4.4 finds its network as Ethernet through netd's interface
     /// list (card E4); later versions get it from NestboxNet.
     pub legacy_ethernet: bool,
+    /// Every process of Android 11's test builds tries `@jdwp-control`,
+    /// adbd's, every two seconds until something listens there.
+    pub jdwp: bool,
+    /// The sensors HAL of Android 12 and later complains, many times a
+    /// second, about an enabled sensor without a reading.
+    pub first_reading: bool,
 }
 
 /// Init's `PATH` in Android 7.1.
@@ -164,6 +172,8 @@ impl Rom {
             binder7: self.android_api < 21,
             uniprocessor: self.profile.iter().any(|p| p == "uniprocessor"),
             legacy_ethernet: self.android_api < 21,
+            jdwp: self.android_api == 30,
+            first_reading: self.android_api >= 31,
         }
     }
 
@@ -302,11 +312,23 @@ impl Rom {
             && !self.boot_props.contains_key("ro.boot.qemu")
         {
             words.push("androidboot.qemu=1".into());
+            // The image's goldfish-logcat service passes ro.boot.logcat to
+            // logcat, writes to a console the guest has not, and without
+            // the property failed and started again every 5 s for good. The
+            // kernel's log buffer, which is empty here, keeps it asleep.
+            words.push("androidboot.logcat=-bkernel".into());
         }
         // Becomes ro.kernel.qemu.gles, which the emulator image's EGL
         // loader and gralloc read.
         if o.gpu && bits & GOLDFISH != 0 {
             words.push("qemu.gles=1".into());
+            // The image's init makes one of them ro.opengles.version (3.0),
+            // which the framework's feature list has: Android 9 to 11 the
+            // first, later ones the second.
+            if o.gles3 && self.android_api >= 28 {
+                words.push("qemu.opengles.version=196608".into());
+                words.push("androidboot.opengles.version=196608".into());
+            }
         }
         if o.su {
             words.push("androidboot.nestbox.su=1".into());
@@ -401,6 +423,8 @@ mod tests {
                 binder7: false,
                 uniprocessor: false,
                 legacy_ethernet: false,
+                jdwp: false,
+                first_reading: false,
             }
         );
         rom.android_api = 22;
@@ -412,6 +436,8 @@ mod tests {
                 binder7: false,
                 uniprocessor: false,
                 legacy_ethernet: false,
+                jdwp: false,
+                first_reading: false,
             }
         );
         // Android 4.4: binder protocol 7, in the broker and the shim.
@@ -431,6 +457,7 @@ mod tests {
         let mut rom = Rom::legacy();
         let o = || Options {
             gpu: false,
+            gles3: false,
             su: false,
             trace: false,
         };
@@ -490,7 +517,14 @@ mod tests {
             for gpu in [false, true] {
                 for su in [false, true] {
                     for trace in [false, true] {
-                        let b = rom.boot(Options { gpu, su, trace }).unwrap();
+                        let b = rom
+                            .boot(Options {
+                                gpu,
+                                su,
+                                trace,
+                                ..Options::default()
+                            })
+                            .unwrap();
                         assert_eq!(b.cmdline, before_e0(gpu, su));
                         assert_eq!(b.bits, GOLDFISH | if trace { TRACE } else { 0 });
                         assert_eq!(b.hardware, "ranchu");
@@ -521,6 +555,23 @@ mod tests {
         );
         assert_eq!(b.props, [("ro.config.low_ram".into(), "false".into())]);
         assert_eq!(b.env, [("ANDROID_ASSETS".into(), "/system/app".into())]);
+    }
+
+    #[test]
+    fn gles3_only_for_guests_that_know_it() {
+        let mut rom = Rom::legacy();
+        let o = Options {
+            gpu: true,
+            gles3: true,
+            ..Options::default()
+        };
+        assert!(!rom.boot(o).unwrap().cmdline.contains("opengles"));
+        rom.android_api = 28;
+        let line = rom.boot(o).unwrap().cmdline;
+        assert!(line.contains(" qemu.opengles.version=196608"));
+        assert!(line.contains(" androidboot.opengles.version=196608"));
+        let o = Options { gles3: false, ..o };
+        assert!(!rom.boot(o).unwrap().cmdline.contains("opengles"));
     }
 
     #[test]
@@ -612,6 +663,8 @@ mod tests {
         assert!(word(&rom).is_empty());
         rom.android_api = 31;
         assert_eq!(word(&rom), ["androidboot.qemu=1"]);
+        let line = rom.boot(Options::default()).unwrap().cmdline;
+        assert!(line.contains(" androidboot.logcat=-bkernel"));
         // The ROM's own value stays.
         rom.boot_props.insert("ro.boot.qemu".into(), "0".into());
         assert_eq!(word(&rom), ["androidboot.qemu=0"]);

@@ -75,7 +75,7 @@ framebuffer), so the emulator's HALs work unchanged.
 | libc | traps into the kernel | the Nestbox fast path (section 6) |
 | Memory of an app | 48 MB (`tablet-dalvik-heap.mk`) | 96 MB (`phone-xhdpi-1024-dalvik-heap.mk`), also on 5.1 and 9 (on 9 above the `inherit-product` lines: the first value of a property counts, and `generic_arm64` brings the tablet's), as 4.4 had: 48 MB is too little for pictures of a phone's dense screen, and 5.1's home screen ran out of it at its first start (issue 22) |
 
-Still the same as the emulator: the camera HAL (nothing serves it yet) and
+Still the same as the emulator: the camera HAL (told that the host has no cameras) and
 the GPS HAL (the emulator's own: `qemud:gps` is answered with NMEA when a
 simulated position is set, gps.md), `adbd` (it would start on
 `ro.kernel.qemu=1`; Nestbox hides the binary, as for any ROM), ueventd's
@@ -376,7 +376,7 @@ version):
 | Sound | goldfish ALSA HAL | Nestbox's HAL (`audio/`, the 7.1 source as a vendor module, `ro.hardware.audio.primary=nbox` in the vendor build.prop, which the goldfish rc's `setprop` does not replace) |
 | Features | goldfish `handheld_core_hardware.xml`, camera, fingerprint, Wi-Fi | `nbox_core_hardware.xml`, Ethernet, and Wi-Fi: without that feature system_server starts no Wi-Fi service and Android 9's SystemUI crashes on the missing `WifiManager` |
 | Additions (section 7) | none | NestboxNet (now with `LOCAL_PRIVATE_PLATFORM_APIS`, which Android 9 asks for, and NFC overridden as well), the boot animation, the Launcher3 and framework overlays (Android 9's Launcher3QuickStep is built from the same directory) |
-| Patches | none | the fast path (`fastpath.py` applies unchanged: Android 9 still keeps the generated syscall stubs in the tree; 99.1% of shim calls without a trap) and `su` (`su.py` takes the C++ files, `su.cpp` and `fs_config.cpp`). The clipboard patch is not needed: Android 9 has `HostClipboardMonitor` |
+| Patches | none | the fast path (`fastpath.py` applies unchanged: Android 9 still keeps the generated syscall stubs in the tree; 99.1% of shim calls without a trap) and `su` (`su.py` takes the C++ files, `su.cpp` and `fs_config.cpp`). `deadcontext.py` (2026-12-31): a GL context destroyed while it is current was never destroyed on the host, about 21 MB for each app start. The clipboard patch is not needed: Android 9 has `HostClipboardMonitor` |
 
 `build.sh` changes: Nestbox's additions apply only to `nbox_*` targets
 (stock `aosp_*` targets build as they are); ccache only where the tree has

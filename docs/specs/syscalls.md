@@ -86,7 +86,7 @@ fn dispatch(nr: usize, args: &[usize; 6], ctx: Option<&mut SigContext>) -> isize
 | `readlinkat` | `/proc` self-view rules (section 4) first; else translate, pass, reverse-translate absolute targets |
 | `chdir` | translate; pass |
 | `fchdir` | not trapped |
-| `getcwd` | `readlink("/proc/self/cwd")`, reverse-translate (`ERANGE` if the buffer is too small). Not cached; see SP1 section 4 |
+| `getcwd` | `readlink("/proc/self/cwd")`, reverse-translate (`ERANGE` if the buffer is too small). A directory below `/data/media/<user>` gets its name in the shared storage, `/storage/emulated/<user>`, as `/proc/self/fd` links do: a game that compared the two did not find its files (2026-12-31). Not cached; see SP1 section 4 |
 | `chroot` | success if the target is `/` or `.`, else `-EPERM` |
 | `mkdirat`, `mknodat`, `symlinkat` | translate (symlink target per SP3 section 5); pass with real mode; creation metadata |
 | `unlinkat`, `renameat`, `renameat2` | translate; hard-link rules; pass |
@@ -227,7 +227,7 @@ that it cannot.
 | either, for `SIGSEGV` with a handler, arm32 | the shim's own handler goes in front (`old_code` in `trap.rs`); queries give the guest's back. Phones of Android 2's time ran code from any readable memory, and Marmalade ("Airplay") games copy theirs into `malloc`'s: a jump into private anonymous read-write memory makes that mapping executable and goes on. If the mapping also holds the thread's stack, SELinux refuses that (`execstack`: it looks where the stack pointer is during the call), so the shim makes the call with the pointer outside it and all signals blocked. Any other fault, or a `SIGSEGV` that was sent, puts the guest's handler in place for good and reaches it. `tools/guest/oldcode.c` (`nb.py guest cprog oldcode --arm32`): 9 checks |
 | `rt_sigprocmask` | **never executed for real inside the handler**: the kernel restores the pre-trap mask from the signal frame on return and the change would be lost. The handler applies the change to `uc_sigmask` in the saved frame (minus `SIGKILL`, `SIGSTOP`, `SIGSYS`) and returns the previous value. Found the hard way in M1: without this the guest shell hangs in `wait`. When entered through the entry table there is no frame, and a real call with `SIGSYS` stripped is made |
 | `rt_sigsuspend`, `rt_sigtimedwait`, `ppoll`, `pselect6`, `epoll_pwait`, `signalfd4` | copy the mask, clear `SIGSYS`, pass |
-| `sigaltstack` | trapped (card E5). A guest stack smaller than 64 KiB is replaced with one of the shim's: 64 KiB less 8 bytes (the odd size marks it), with a header page in front that holds the guest's own address and size. Queries report the guest's values with the kernel's flags; disabling or replacing the stack frees the shim's. Why: a guest handler running on its alternate stack that makes a trapped syscall gets a second signal frame (`SIGSYS`) on that stack. An arm64 frame is about 4.6 KiB, more with SVE, and Android 5's bionic gives threads 8 KiB (`SIGSTKSZ`; 16 KiB from Android 6). The kernel could not push the frame and killed the process with `SIGSEGV`, so every crash handler's re-raised `SIGPIPE` or `SIGABRT` became exit 139. A thread that exits without disabling its stack leaves its 68 KiB of address space mapped (bionic disables it) |
+| `sigaltstack` | trapped (card E5). A guest stack smaller than 64 KiB is replaced with one of the shim's: 64 KiB less 8 bytes (the odd size marks it), with a header page in front that holds the guest's own address and size. Queries report the guest's values with the kernel's flags; disabling or replacing the stack frees the shim's. Why: a guest handler running on its alternate stack that makes a trapped syscall gets a second signal frame (`SIGSYS`) on that stack. An arm64 frame is about 4.6 KiB, more with SVE, and Android 5's bionic gives threads 8 KiB (`SIGSTKSZ`; 16 KiB from Android 6). The kernel could not push the frame and killed the process with `SIGSEGV`, so every crash handler's re-raised `SIGPIPE` or `SIGABRT` became exit 139. A thread that exits without disabling its stack leaves its 68 KiB of address space mapped (bionic disables it). The new stack also goes into the `SIGSYS` frame's `uc_stack`: `rt_sigreturn` sets that one again, which undid the change for every program that makes the syscall itself. While the thread runs on its alternate stack, a query reports the real stack with `SS_ONSTACK`, and a change fails with `EPERM`, as in the kernel. Go's runtime does both, and an app with Go code died of its first `SIGURG` (2026-12-31). Test: `nb.py guest cprog altstack`, also with `--arm32` |
 | `rt_sigreturn` | never trapped. The handler additionally clears `SIGSYS` in the saved `uc_sigmask` of every frame it returns through |
 
 `state.sig` is per process, while masks are per thread. Accepted
@@ -264,7 +264,7 @@ Simplified for now, to be completed by the named cards:
 | Area | Current behaviour | Card |
 |---|---|---|
 | Identity (section 6) | `get*id` read `creds`; every `set*id` and `setgroups` succeeds without privilege checks; capabilities are not modelled | C1 |
-| `getppid`, `kill` family, pid 1 | not trapped | C6 |
+| `getppid`, `tgkill`, `tkill`, pid 1 | not trapped (`kill`: section 21) | C6 |
 | `mount` and friends, `unshare`, `setns`, `sethostname`, … | return 0; no virtual mount table | C4 |
 | `reboot` | exits the calling process | C4 |
 | `brk` | done 2026-12-07 (card C7, `nb-shim/src/brk.rs`): as in section 9's table. Shrinking gives the pages back (`MADV_DONTNEED`) so that they read zeros when the break grows again; a request outside the arena returns the current break. `tools/guest/c7.c` (`nb.py guest cprog c7 [--arm32]`): 13 checks, arm64 and arm32 | C7 |
@@ -300,7 +300,7 @@ launcher (`nb-supervisor/src/bin/nb-run.rs`).
 | `socket(AF_NETLINK, NETLINK_KOBJECT_UEVENT \| SELINUX \| AUDIT)` | returns an unconnected unix datagram socket, which never becomes readable. A later `bind` of a netlink address on it returns 0. Other netlink protocols pass through |
 | `setsockopt(SO_RCVBUFFORCE / SO_SNDBUFFORCE)` | downgraded to `SO_RCVBUF` / `SO_SNDBUF`, always returns 0 |
 | `getsockopt(SO_PEERCRED)` | pid unchanged; uid and gid replaced by the peer's virtual `euid`/`egid`, read from the peer's state area with `process_vm_readv` (a 32-bit process reads a 64-bit peer through `/proc/<pid>/mem`: its `process_vm_readv` cannot address the 64-bit zone above 4 GiB; card E5). Peers that are not guest processes are reported unchanged |
-| `kill(-1, sig)` | returns 0 without signalling anything (it would hit every process of the host app) |
+| `kill` | section 21; `kill(-1, sig)` returns 0 without signalling anything (it would hit every process of the host app) |
 | Thread name | the loader sets the main thread's name to the guest program's basename |
 
 ### 13.2 Launcher (`nb-run run`)
@@ -320,7 +320,7 @@ Files the launcher writes and binds over guest paths:
 |---|---|
 | `/proc/cmdline` | `androidboot.hardware=ranchu androidboot.selinux=permissive qemu=1` |
 | `/fstab.ranchu`, `/fstab.ranchu-noencrypt` | one `tmpfs /mnt/nbox` entry. The image's fstab waits 20 s per missing block device; an empty fstab is an error, and init only reaches the later boot stages after a successful `mount_all` |
-| `/proc/mounts`, `/proc/self/mounts` | static table (root, dev, devpts, proc, sysfs, system, cache, data). Without it `vold` reads the host's mounts and tries to unmount them |
+| `/proc/mounts`, `/proc/self/mounts` | static table (root, dev, devpts, proc, sysfs, system, cache, data; from Android 11 also `/mnt/pass_through/0/emulated`, where installd looks for the shared storage in which it deletes the files of an uninstalled app: they stayed, before 2026-12-31). Without it `vold` reads the host's mounts and tries to unmount them |
 | `/proc/filesystems` | static list |
 | `/sbin/adbd` | bound to a non-existent path so the service cannot start. The emulator image's adbd listens on TCP 5555, which would expose a guest root shell on the phone's network |
 | `/system/priv-app/MtpDocumentsProvider` (Android 7) | bound to a non-existent path. It asks vold for a FUSE mount the guest cannot have and crashed at every file picker; there is no USB port to serve |
@@ -687,3 +687,39 @@ calls are noted there too. Symbolize offsets with the NDK's `llvm-nm`.
 
 **One CPU.** Google's 4.4 images have no memory barriers, so the guest is
 kept on one CPU (container-layout.md section 2.6).
+
+## 21. Process groups and `kill` (2026-12-31)
+
+Android gives each service and app a cgroup, `uid_<uid>/pid_<pid>` in `/acct`
+(Android 9) or the cgroup v2 root (11 and later, here the guest's `/`), and
+ends a program by killing what its `cgroup.procs` lists, again and again
+until the list is empty. An app cannot mount cgroups, so these are ordinary
+folders. As ordinary files the lists named only the first process, for good:
+
+- each kill was tried 40 times and then failed (0.2 s, up to 1.4 s on a busy
+  phone, in the activity manager's thread);
+- programs an app had started stayed when the app was stopped;
+- the folders were never removed (16,805 in one test phone), and a number
+  the phone had given out again could be killed: a process of another app,
+  or one of Nestbox's.
+
+The shim (`cgroup.rs`) makes the list when it is opened for reading:
+
+- A process that opens the list of its own pid for writing joins that group
+  (`ProcState::cgroup`); fork and exec keep it. Zygote's children do this.
+- A process in no such group belongs to the group with its job-control
+  group's number: services, whose list init writes.
+- Zombies are in no list. The process must be of this container.
+
+`rmdir` of a group gives `EBUSY` while it has processes, and otherwise
+removes its `cgroup.procs` with it. A boot removes what the last run left.
+
+`kill` refuses, with `ESRCH`, a process that is not of this guest: one that
+runs none of Nestbox's loaders (the app, a supervisor), or one of another
+virtual phone. A pid of 0 or below is judged by the group's leader. A process
+that is gone or a zombie is left to the kernel.
+
+Android 14 also reads `cgroup.events` and may write `cgroup.kill`; neither
+is made here yet.
+
+Test: `nb.py guest cprog cgroup`, also with `--arm32`.
