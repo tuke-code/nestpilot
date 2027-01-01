@@ -60,6 +60,8 @@
     <string name="phone_apps_install">Install</string>
     <string name="phone_apps_installing">Installing…</string>
     <string name="phone_apps_installed">Installed</string>
+    <string name="phone_apps_checking">Checking…</string>
+    <string name="phone_apps_refresh">Refresh</string>
     <string name="phone_apps_installed_toast">Installed %1$s. It is in the virtual phone\'s app list.</string>
     <string name="phone_apps_size_mb">%1$s MB</string>
     <string name="install_phone_not_found">%1$s is not installed on this phone.</string>

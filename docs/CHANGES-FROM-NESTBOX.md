@@ -461,6 +461,55 @@ release is created.
   sensor list. The identity settings description now mentions sensor-vendor
   names.
 
+### Jiqiao 1.0.10 (live installed-app rescan in the phone panel)
+
+`main` bumps the app to `versionName = "1.0.10"` / `versionCode = 10010`.
+The official GitHub release remains `v1.0.1`; no `v1.0.10` tag or release is
+created.
+
+- **Stale “Installed” after an in-guest uninstall** (`DisplayActivity.kt`,
+  `InPhonePanel.kt`, `DisplayMenu.kt`): the Apps tab used to keep a set of
+  packages that had been installed through the panel since the activity
+  started, and never asked the guest again. Removing an app inside the
+  virtual phone therefore left the panel showing **Installed** (disabled)
+  until the activity/VM was restarted, while apps already in the guest were
+  not marked on first use. Opening the Apps tab now calls
+  `DisplayActivity.refreshInstalledApps`, which runs the guest's
+  `pm list packages` through `GuestShell` on a background thread
+  (`GuestPackages.installed`), and the tab has a **Refresh** button for
+  another scan on demand. `pm list packages` is parsed by
+  `GuestPackages.parse`, which ignores shell noise and accepts only
+  `package:` lines.
+- **State handling**: the menu state's `installedApps` is nullable so the
+  panel can show **Checking…** until the first guest scan completes. Install
+  buttons are disabled while a scan or another install is running. A scan
+  result is applied only if no newer scan was requested; requests made
+  during a scan coalesce into one follow-up scan, and a scan requested while
+  an install is running is deferred until the install finishes. A successful
+  install still adds its package immediately. A failed first scan becomes a
+  known empty set, so **Refresh** can retry instead of leaving every row
+  disabled forever.
+- **Docs/tests**: the Apps bullet in `docs/specs/display-input.md` and the
+  feature lists in both READMEs describe the live rescan; the app version
+  and build number are 1.0.10 / 10010. JVM tests are 267 (new
+  `GuestPackagesTest` and `InPhonePanelAppsTest` cover parsing and the
+  Checking/Install/Installing/Installed transitions). On the SM-F926N running
+  Android 14 with the 1.0.10 debug build and the Android 13 guest already
+  running, the
+  Apps tab was checked by installing `org.nestbox.app` (68.4 MB "Nestbox")
+  from the panel: the button showed **已安装** and the guest listed
+  `package:org.nestbox.app`. Uninstalling it inside the guest with
+  `cmd package uninstall org.nestbox.app` returned `Success`; tapping
+  **刷新** changed the row to **安装** without restarting the VM (the
+  `libnb_run.so` VM process PID stayed 23865 throughout). The app was
+  installed again from the same panel (**已安装**), then the panel was
+  closed, the app uninstalled in the guest, and the panel reopened on the
+  Apps tab: the automatic scan showed **安装** again without pressing
+  **Refresh**. Searching `luna.music` showed the user's `汽水音乐` row as
+  **安装**, matching the guest's empty `cmd package list packages
+  com.luna.music` result. The temporary guest package and host test packages
+  were removed after the check.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the

@@ -29,6 +29,7 @@ class DisplayMenuTest {
         override fun guestKey(code: Int) { calls += "key $code" }
         override fun installApp() { calls += "install" }
         override fun installPhoneApp(pkg: String) { calls += "phone $pkg" }
+        override fun refreshInstalledApps() { calls += "refresh" }
         override fun screenshot() { calls += "screenshot" }
         override fun stats() { calls += "stats" }
         override fun toggleFpsHud() { calls += "fps" }
@@ -133,6 +134,11 @@ class DisplayMenuTest {
         show()
         openTab("apps")
         rule.onNodeWithTag("phone-apps-search").assertExists()
+        rule.waitForIdle()
+        // Entering the tab asks the activity to read the guest's package list.
+        assertEquals("refresh", calls.last())
+        rule.onNodeWithTag("phone-apps-refresh").performClick()
+        assertEquals(2, calls.count { it == "refresh" })
     }
 
     @Test

@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -269,6 +270,26 @@ data class HostAppItem(
     val icon: androidx.compose.ui.graphics.ImageBitmap?,
 )
 
+internal enum class PhoneAppAction { Install, Installing, Installed, Checking }
+
+/** The button state for one phone app in the Apps tab. */
+internal fun phoneAppAction(pkg: String, installing: String?, installed: Set<String>?): PhoneAppAction = when {
+    installing == pkg -> PhoneAppAction.Installing
+    installed == null -> PhoneAppAction.Checking
+    pkg in installed -> PhoneAppAction.Installed
+    else -> PhoneAppAction.Install
+}
+
+/** Whether tapping the app's button may start an install right now. */
+internal fun canInstallPhoneApp(
+    pkg: String,
+    installing: String?,
+    installed: Set<String>?,
+    refreshing: Boolean,
+): Boolean =
+    installing == null && !refreshing &&
+        phoneAppAction(pkg, installing, installed) == PhoneAppAction.Install
+
 /** The phone's launcher apps, read on the IO thread; kept so the Apps tab opens at once. */
 object PanelAppsCache {
     var apps: List<HostAppItem>? = null
@@ -300,7 +321,11 @@ private fun AppsTab(state: DisplayMenuState, actions: DisplayMenuActions) {
     // install runs, and its result must still be shown (and "installing" kept) when it reopens.
     val installing = state.installingApp
     val installed = state.installedApps
+    val refreshing = state.refreshingInstalledApps
     LaunchedEffect(Unit) {
+        // The guest is the authority on what is installed: apps can be
+        // uninstalled inside the virtual phone while this panel is closed.
+        actions.refreshInstalledApps()
         // Names and sizes first: the cached list is on screen at once, then a fresh
         // query (the phone may have installed an app since) replaces it.
         val l = withContext(Dispatchers.IO) {
@@ -339,28 +364,60 @@ private fun AppsTab(state: DisplayMenuState, actions: DisplayMenuActions) {
         if (query.isBlank()) l else l.filter { it.name.contains(query, true) || it.pkg.contains(query, true) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BasicTextField(
-            value = query,
-            onValueChange = { query = it },
-            singleLine = true,
-            textStyle = androidx.compose.ui.text.TextStyle(color = HP_TEXT, fontSize = 12.sp),
-            cursorBrush = SolidColor(HP_ACCENT),
-            modifier = Modifier.fillMaxWidth().testTag("phone-apps-search"),
-            decorationBox = { inner ->
-                Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(HP_CHIP)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (query.isEmpty()) Text(stringResource(R.string.phone_apps_search), color = HP_DIM, fontSize = 12.sp)
-                    inner()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = HP_TEXT, fontSize = 12.sp),
+                cursorBrush = SolidColor(HP_ACCENT),
+                modifier = Modifier.weight(1f).testTag("phone-apps-search"),
+                decorationBox = { inner ->
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(HP_CHIP)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (query.isEmpty()) Text(stringResource(R.string.phone_apps_search), color = HP_DIM, fontSize = 12.sp)
+                        inner()
+                    }
+                },
+            )
+            val refreshLabel = stringResource(R.string.phone_apps_refresh)
+            val refreshEnabled = installing == null && !refreshing
+            val refreshSemantics = if (refreshing) {
+                Modifier.semantics { contentDescription = refreshLabel }
+            } else {
+                Modifier
+            }
+            Box(
+                Modifier.width(64.dp).clip(RoundedCornerShape(12.dp)).background(HP_CHIP)
+                    .clickable(enabled = refreshEnabled) { actions.refreshInstalledApps() }
+                    .then(refreshSemantics)
+                    .testTag("phone-apps-refresh")
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (refreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        color = HP_ACCENT,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Text(refreshLabel, color = if (refreshEnabled) HP_ACCENT else HP_DIM, fontSize = 12.sp)
                 }
-            },
-        )
+            }
+        }
         Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
             if (apps == null) Text(stringResource(R.string.phone_apps_loading), color = HP_DIM, fontSize = 12.sp)
             else if (shown.isEmpty()) Text(stringResource(R.string.phone_apps_empty), color = HP_DIM, fontSize = 12.sp)
             shown.forEach { a ->
+                val action = phoneAppAction(a.pkg, installing, installed)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -380,7 +437,7 @@ private fun AppsTab(state: DisplayMenuState, actions: DisplayMenuActions) {
                     }
                     Box(
                         Modifier.clip(RoundedCornerShape(50)).background(HP_CHIP)
-                            .clickable(enabled = installing == null && a.pkg !in installed) {
+                            .clickable(enabled = canInstallPhoneApp(a.pkg, installing, installed, refreshing)) {
                                 // Run by the activity, so closing the card does not cancel it.
                                 actions.installPhoneApp(a.pkg)
                             }
@@ -388,10 +445,11 @@ private fun AppsTab(state: DisplayMenuState, actions: DisplayMenuActions) {
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            when {
-                                installing == a.pkg -> stringResource(R.string.phone_apps_installing)
-                                a.pkg in installed -> stringResource(R.string.phone_apps_installed)
-                                else -> stringResource(R.string.phone_apps_install)
+                            when (action) {
+                                PhoneAppAction.Installing -> stringResource(R.string.phone_apps_installing)
+                                PhoneAppAction.Installed -> stringResource(R.string.phone_apps_installed)
+                                PhoneAppAction.Checking -> stringResource(R.string.phone_apps_checking)
+                                PhoneAppAction.Install -> stringResource(R.string.phone_apps_install)
                             },
                             color = HP_ACCENT, fontSize = 12.sp,
                         )

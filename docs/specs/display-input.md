@@ -733,6 +733,18 @@ The card has the virtual phone's name at the top and three tabs:
   icon: on Android 11+ package visibility needs the `<intent>` query for
   MAIN/LAUNCHER in the manifest (no `QUERY_ALL_PACKAGES` permission is
   requested).
+  The installed state comes from the running guest, not from the panel's
+  install history: opening the Apps tab (and pressing **Refresh**) calls
+  `DisplayActivity.refreshInstalledApps`, which runs `pm list packages`
+  through `GuestShell` on a background thread and parses the `package:`
+  lines (`GuestPackages.installed`). Only the newest scan is applied,
+  requests while a scan is running coalesce, and a scan requested while an
+  install is running waits until the install finishes. Until the first
+  scan completes the button says **Checking…** and is disabled; it is also
+  disabled during a scan or install. An install that succeeded is added to
+  the set at once. A failed first scan leaves a known empty set so the
+  **Refresh** button can retry, rather than leaving every row on
+  **Checking…** forever.
 - **Tools** - the former menu actions: **Install app...** (an APK file
   from the phone), **Capture screen** (a `PixelCopy` of the surface, the
   guest upright and without the panel, saved as a PNG in the phone's
@@ -752,7 +764,7 @@ The **FPS display** (`FpsHud.kt`) is a small dark pill at the top left of
 the guest's screen with FPS, frame time and CPU %, sampled once a second
 from the guest's frame counter (`GuestLink.frames`) and `VmStats`. It is off
 by default and the Tools tab turns it on and off. Tests:
-`DisplayMenuTest`.
+`DisplayMenuTest`, `GuestPackagesTest` and `InPhonePanelAppsTest`.
 
 ## 14. Stats (2026-12-17)
 

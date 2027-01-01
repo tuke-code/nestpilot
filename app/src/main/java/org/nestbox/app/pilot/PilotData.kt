@@ -50,7 +50,7 @@ import javax.net.ssl.SSLException
 import kotlin.math.ceil
 import kotlin.math.min
 
-    const val PILOT_VERSION = "1.0.9"
+    const val PILOT_VERSION = "1.0.10"
 
 sealed interface DefaultModel {
     data class Local(val id: String) : DefaultModel

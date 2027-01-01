@@ -188,8 +188,15 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** The phone app being installed into the guest from the panel's Apps tab, or null. */
     private var phoneInstalling by mutableStateOf<String?>(null)
-    /** The phone apps installed into the guest from the panel's Apps tab. */
-    private var phoneInstalled by mutableStateOf<Set<String>>(emptySet())
+    /** The guest's installed packages, or null until the first scan finishes. */
+    private var phoneInstalled by mutableStateOf<Set<String>?>(null)
+    /** Whether a guest package scan is running. */
+    private var phoneInstalledScanning by mutableStateOf(false)
+    /** A scan generation: results from an older generation are discarded. */
+    private var installedScanGeneration = 0
+    private var installedScanRunning = false
+    /** A refresh was requested while an install or another scan was in progress. */
+    private var installedScanAgain = false
 
     private val pickApk = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
@@ -219,7 +226,7 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
             pickApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
 
         override fun installPhoneApp(packageName: String) {
-            if (phoneInstalling != null) return
+            if (phoneInstalling != null || phoneInstalledScanning) return
             phoneInstalling = packageName
             val id = shown?.containerId ?: containerId
             // Installing blocks (guest shell, pm): off the main thread. Run by the activity, not
@@ -230,16 +237,22 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
                     phoneInstalling = null
                     when (o) {
                         is ApkInstaller.Outcome.Installed -> {
-                            phoneInstalled = phoneInstalled + packageName
+                            phoneInstalled = phoneInstalled.orEmpty() + packageName
                             Toast.makeText(
                                 this@DisplayActivity, getString(R.string.phone_apps_installed_toast, o.label), Toast.LENGTH_SHORT,
                             ).show()
                         }
                         is ApkInstaller.Outcome.Failed -> installFailure = o.reason
                     }
+                    if (installedScanAgain) {
+                        installedScanAgain = false
+                        refreshInstalledApps()
+                    }
                 }
             }
         }
+
+        override fun refreshInstalledApps() = this@DisplayActivity.refreshInstalledApps()
 
         override fun screenshot() = this@DisplayActivity.screenshot()
 
@@ -277,6 +290,52 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
             containerId?.let { VmClient.stop(it) }
             showHome()
             finishAndRemoveTask()
+        }
+    }
+
+    /**
+     * Re-reads the guest's installed packages on a background thread. A
+     * refresh while an install is running is deferred until it finishes; a
+     * refresh while a scan is running coalesces into one more scan. Only
+     * the newest scan result is applied.
+     */
+    private fun refreshInstalledApps() {
+        if (phoneInstalling != null) {
+            installedScanAgain = true
+            return
+        }
+        installedScanGeneration++
+        if (installedScanRunning) return
+        startInstalledScan()
+    }
+
+    private fun startInstalledScan() {
+        val id = shown?.containerId ?: containerId ?: return
+        val generation = installedScanGeneration
+        installedScanRunning = true
+        phoneInstalledScanning = true
+        thread(name = "nb-installed-apps") {
+            val packages = if (Vm.isRunning(this@DisplayActivity, id)) {
+                GuestPackages.installed(this@DisplayActivity, id)
+            } else {
+                null
+            }
+            runOnUiThread {
+                installedScanRunning = false
+                phoneInstalledScanning = false
+                if (generation == installedScanGeneration) {
+                    when {
+                        packages != null -> phoneInstalled = packages
+                        // A failed first scan must not leave every row stuck on
+                        // "Checking…"; the Refresh button can try again.
+                        phoneInstalled == null -> phoneInstalled = emptySet()
+                    }
+                }
+                if (installedScanAgain || generation != installedScanGeneration) {
+                    installedScanAgain = false
+                    refreshInstalledApps()
+                }
+            }
         }
     }
 
@@ -352,6 +411,7 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
                                     fps = hudFps, gpu = shown?.gpu == true, rendered = shown?.rendered == true,
                                     containerId = containerId ?: "",
                                     installingApp = phoneInstalling, installedApps = phoneInstalled,
+                                    refreshingInstalledApps = phoneInstalledScanning,
                                 ),
                                 menuActions,
                             )

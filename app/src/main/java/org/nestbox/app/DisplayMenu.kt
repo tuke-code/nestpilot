@@ -67,8 +67,10 @@ data class DisplayMenuState(
     val appVersion: String = "",
     /** The phone app being installed into the guest right now, or null. */
     val installingApp: String? = null,
-    /** The phone apps installed into the guest from the Apps tab. */
-    val installedApps: Set<String> = emptySet(),
+    /** The guest's installed packages, or null until the first guest scan finishes. */
+    val installedApps: Set<String>? = null,
+    /** Whether the guest's installed packages are being scanned. */
+    val refreshingInstalledApps: Boolean = false,
 ) {
     /**
      * The guest's key layout maps a key to Recent apps: from Android 5.0;
@@ -84,6 +86,8 @@ interface DisplayMenuActions {
     fun installApp()
     /** Installs the phone app [packageName] into the guest, in the background; the result is kept. */
     fun installPhoneApp(packageName: String)
+    /** Re-reads the guest's installed packages for the Apps tab. */
+    fun refreshInstalledApps()
     fun screenshot()
     /** Memory, processor and storage (VmStatsDialog). */
     fun stats()
