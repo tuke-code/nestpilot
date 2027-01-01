@@ -359,6 +359,96 @@ class DeviceProfilesTest {
     }
 
     @Test
+    fun android12ProfilesInstallTheClipboardWindowHelper() {
+        val dir = temp.newFolder("boot-clipboard")
+        val root = File(dir, "root")
+        val initRel = "vendor/etc/init/hw/init.ranchu.rc"
+        val init = File(root, initRel)
+        init.parentFile!!.mkdirs()
+        val originalInit = "on early-init\n    setprop ro.kernel.qemu 1\n"
+        init.writeText(originalInit)
+        val manifest = JSONObject()
+            .put("name", "ROM")
+            .put("android_api", 33)
+            .put("boot_props", JSONObject().put("ro.product.model", "Nestbox phone"))
+        File(dir, "rom.json").writeText(manifest.toString(2))
+        val helper = "arm64 helper".toByteArray()
+
+        assertTrue(DeviceProfiles.prepare(dir, "samsung_note20", helper))
+        val bootProps = JSONObject(File(dir, "rom.json").readText()).getJSONObject("boot_props")
+        assertEquals("0", bootProps.getString("ro.boot.qemu"))
+        assertEquals("0", bootProps.getString("ro.kernel.qemu"))
+        assertEquals("-bkernel", bootProps.getString("ro.boot.logcat"))
+        val patched = init.readText()
+        assertTrue(patched.contains("setprop ro.kernel.qemu 0"))
+        assertTrue(
+            patched.contains(
+                "on property:sys.system_server.start_count=*\n" +
+                    "    exec_background /data/local/tmp/clipbridge monitor\n",
+            ),
+        )
+        val alias = File(root, "vendor/etc/init/hw/init.qcom.rc")
+        assertTrue(alias.isFile)
+        assertEquals(patched, alias.readText())
+        val installed = File(root, "data/local/tmp/clipbridge")
+        assertArrayEquals(helper, installed.readBytes())
+
+        assertTrue(DeviceProfiles.prepare(dir, DeviceProfiles.DEFAULT_ID, helper))
+        assertEquals(originalInit, init.readText())
+        assertFalse(alias.exists())
+        assertFalse(installed.exists())
+        val restored = JSONObject(File(dir, "rom.json").readText()).getJSONObject("boot_props")
+        assertFalse(restored.has("ro.boot.qemu"))
+        assertFalse(restored.has("ro.boot.logcat"))
+
+        // Without the helper payload, an Android 12+ profile must fail rather
+        // than silently ship without the clipboard bridge hook.
+        assertFalse(DeviceProfiles.prepare(dir, "samsung_note20", null))
+    }
+
+    @Test
+    fun android11ProfilesKeepQemuZeroWithoutTheAndroid12BootHelper() {
+        val dir = temp.newFolder("boot-older")
+        val root = File(dir, "root")
+        val init = File(root, "vendor/etc/init/hw/init.ranchu.rc").apply {
+            parentFile!!.mkdirs()
+            writeText("on early-init\n    setprop ro.kernel.qemu 1\n")
+        }
+        File(dir, "rom.json").writeText(
+            JSONObject()
+                .put("android_api", 30)
+                .put("boot_props", JSONObject().put("ro.product.model", "Nestbox phone"))
+                .toString(2),
+        )
+        assertTrue(DeviceProfiles.prepare(dir, "oneplus_8"))
+        val bootProps = JSONObject(File(dir, "rom.json").readText()).getJSONObject("boot_props")
+        assertEquals("0", bootProps.getString("ro.boot.qemu"))
+        assertEquals("0", bootProps.getString("ro.kernel.qemu"))
+        assertTrue(init.readText().contains("setprop ro.kernel.qemu 0"))
+        assertFalse(init.readText().contains("/data/local/tmp/clipbridge"))
+        assertFalse(File(root, "data/local/tmp/clipbridge").exists())
+    }
+
+    @Test
+    fun bootClipboardFixIsIdempotentAndKeepsCrLf() {
+        val original = "on early-init\r\n    setprop ro.kernel.qemu 1\r\n"
+        val patched = DeviceProfiles.addBootClipboardFix(original)
+        assertTrue(
+            patched.endsWith(
+                "\r\n\r\non property:sys.system_server.start_count=*\r\n" +
+                    "    exec_background /data/local/tmp/clipbridge monitor\r\n",
+            ),
+        )
+        assertEquals(patched, DeviceProfiles.addBootClipboardFix(patched))
+        assertTrue(
+            DeviceProfiles.addBootClipboardFix("on init\n").contains(
+                "\n\non property:sys.system_server.start_count=*\n" +
+                    "    exec_background /data/local/tmp/clipbridge monitor\n",
+            ),
+        )
+    }
+
+    @Test
     fun spoofedHardwareUsesHarmlessFstabAndRestoresOriginals() {
         val dir = temp.newFolder("hardware-spoof")
         val root = File(dir, "root")

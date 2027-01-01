@@ -459,7 +459,10 @@ open class VmService : Service() {
             return
         }
         val deviceSettings = Library.settings(dir)
-        if (!DeviceProfiles.prepare(dir, deviceSettings.deviceProfile)) {
+        val bootHelper = runCatching {
+            assets.open(DeviceProfiles.BOOT_HELPER_ASSET).use { it.readBytes() }
+        }.getOrNull()
+        if (!DeviceProfiles.prepare(dir, deviceSettings.deviceProfile, bootHelper)) {
             Log.e(Vm.TAG, "guest $id: cannot apply device profile ${deviceSettings.deviceProfile}")
             synchronized(lock) {
                 machine.failedToStart(getString(R.string.vm_device_profile_failed))

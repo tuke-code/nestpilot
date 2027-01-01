@@ -8,6 +8,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
 
 /**
  * A few virtual-phone identities a guest reports to its apps. The property
@@ -59,6 +60,10 @@ object DeviceProfiles {
     private const val RANCHU_FSTAB = "vendor/etc/fstab.ranchu"
     private const val HARMLESS_FSTAB = "tmpfs /mnt/nbox tmpfs defaults defaults\n"
     private const val CREATED_IMAGE_FILES = ".device-base/image-props-created"
+    private const val FIRST_BOOT_CLIPBOARD_API = 31
+    private const val BOOT_HELPER_PATH = "data/local/tmp/clipbridge"
+    private const val BOOT_HELPER_GUEST_PATH = "/data/local/tmp/clipbridge"
+    internal const val BOOT_HELPER_ASSET = "clipbridge"
 
     data class Profile(
         val id: String,
@@ -366,13 +371,13 @@ object DeviceProfiles {
      * not let a boot property override). Returns false if a manifest or one
      * of those files cannot be read or written.
      */
-    fun prepare(containerDir: File, profileId: String?): Boolean {
+    fun prepare(containerDir: File, profileId: String?, bootHelper: ByteArray? = null): Boolean {
         val manifest = File(containerDir, "rom.json")
         val profile = find(profileId)
         // Build and product properties live in text property files too.
         // Apply them before the manifest, and restore them for the default
         // profile, even on legacy containers without a manifest.
-        val buildPropsOk = applyImageProperties(containerDir, profile)
+        val buildPropsOk = applyImageProperties(containerDir, profile, bootHelper)
         // Sensor vendor labels live inside two guest libraries. This is
         // independent of the container manifest, so apply it even to legacy
         // containers and restore the originals for the default profile.
@@ -412,9 +417,14 @@ object DeviceProfiles {
      * applies the selected profile (the default profile only restores).
      * Missing files or keys are left alone for other ROM layouts.
      */
-    internal fun applyImageProperties(containerDir: File, profile: Profile): Boolean {
+    internal fun applyImageProperties(
+        containerDir: File,
+        profile: Profile,
+        bootHelper: ByteArray? = null,
+    ): Boolean {
         val root = File(containerDir, "root")
         if (!root.isDirectory) return true
+        val api = Library.containerApi(containerDir)
         val backups = File(containerDir, ".device-base/image-props")
         var ok = true
         if (backups.isDirectory) {
@@ -447,6 +457,14 @@ object DeviceProfiles {
                     ok = false
                 }
             }
+        }
+        // The boot helper is ours, not part of the image. Remove an older copy
+        // first; every profile application installs the version it needs.
+        val helper = File(root, BOOT_HELPER_PATH)
+        try {
+            if (helper.exists() && !helper.delete()) ok = false
+        } catch (_: Exception) {
+            ok = false
         }
         if (profile.id == DEFAULT_ID) return ok
         val replacements = LinkedHashMap<String, String>()
@@ -482,6 +500,7 @@ object DeviceProfiles {
         }
         val hideQemu = profile.props["ro.kernel.qemu"] == "0"
         val otherHardware = profile.props["ro.hardware"]?.let { it != "ranchu" } == true
+        val bootClipboardFix = hideQemu && api >= FIRST_BOOT_CLIPBOARD_API
         if (hideQemu || otherHardware) {
             val target = File(root, QEMU_INIT_SCRIPT)
             if (target.isFile) {
@@ -489,6 +508,7 @@ object DeviceProfiles {
                     val original = target.readText()
                     var patched = original
                     if (hideQemu) patched = hideQemuKernelProperty(patched)
+                    if (bootClipboardFix) patched = addBootClipboardFix(patched)
                     if (otherHardware) patched = useRanchFstabForHardware(patched)
                     if (patched != original) {
                         val backup = File(backups, QEMU_INIT_SCRIPT)
@@ -501,6 +521,10 @@ object DeviceProfiles {
                 } catch (_: Exception) {
                     ok = false
                 }
+            } else if (bootClipboardFix) {
+                // Without the init hook Android 12+ clipboard sync stays off
+                // (ClipboardService needs ro.boot.qemu=1 while it initializes).
+                ok = false
             }
         }
         if (otherHardware) {
@@ -558,6 +582,13 @@ object DeviceProfiles {
                 }
             }
         }
+        if (bootClipboardFix) {
+            if (bootHelper == null) {
+                ok = false
+            } else if (!installBootHelper(root, bootHelper)) {
+                ok = false
+            }
+        }
         return ok
     }
 
@@ -602,6 +633,34 @@ object DeviceProfiles {
     }
 
     /**
+     * Places the arm64 boot helper in the guest's data partition. Only init's
+     * root `exec_background` hook runs it. The file is ours, not part of the
+     * image, so [applyImageProperties] removes a previous copy before every
+     * application and leaves none when the default profile is restored.
+     */
+    private fun installBootHelper(root: File, bytes: ByteArray): Boolean {
+        if (bytes.isEmpty()) return false
+        val target = File(root, BOOT_HELPER_PATH)
+        return try {
+            target.parentFile?.mkdirs()
+            target.writeBytes(bytes)
+            try {
+                Files.setPosixFilePermissions(
+                    target.toPath(),
+                    PosixFilePermissions.fromString("rwxr-xr-x"),
+                )
+            } catch (_: UnsupportedOperationException) {
+                // Host JVM tests on Windows have no POSIX permission view; the
+                // device's app-private filesystem does.
+            }
+            target.isFile && target.length() == bytes.size.toLong()
+        } catch (_: Exception) {
+            target.delete()
+            false
+        }
+    }
+
+    /**
      * Android 13's init.ranchu.rc sets the deprecated ro.kernel.qemu to 1 in
      * early-init, before boot properties apply. Rewrite that one existing
      * line for profiles that hide the QEMU flags, preserving comments,
@@ -625,6 +684,25 @@ object DeviceProfiles {
             if (carriageReturn) out.append('\r')
             if (index < lines.lastIndex) out.append('\n')
         }
+        return out.toString()
+    }
+
+    /**
+     * Adds init's hook that starts the helper when system_server reports its
+     * start. The helper briefly raises ro.boot.qemu for ClipboardService's
+     * initialization, restores it to 0 right after the clipboard monitor
+     * exists, and restarts the camera provider so that it starts with the
+     * final value. Keeps the script's line endings and is idempotent.
+     */
+    internal fun addBootClipboardFix(text: String): String {
+        if (text.contains(BOOT_HELPER_GUEST_PATH)) return text
+        val newline = if (text.contains("\r\n")) "\r\n" else "\n"
+        val out = StringBuilder(text.length + 96)
+        out.append(text)
+        if (out.isNotEmpty() && out[out.lastIndex] != '\n') out.append(newline)
+        out.append(newline)
+        out.append("on property:sys.system_server.start_count=*").append(newline)
+        out.append("    exec_background ").append(BOOT_HELPER_GUEST_PATH).append(" monitor").append(newline)
         return out.toString()
     }
 

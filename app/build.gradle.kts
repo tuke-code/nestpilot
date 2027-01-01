@@ -21,8 +21,8 @@ android {
         targetSdk = nbTargetSdk ?: 36
         // Releases (docs/specs/release.md): MAJOR.MINOR.PATCH, and the code
         // MAJOR * 10000 + MINOR * 100 + PATCH. The tag is v<versionName>.
-        versionCode = 10012
-        versionName = "1.0.12"
+        versionCode = 10013
+        versionName = "1.0.13"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         if (nbTargetSdk != null) {
             applicationIdSuffix = ".t$nbTargetSdk"
@@ -119,6 +119,42 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }
 // Lint reads the assets too (release builds run lint-vital tasks).
 tasks.matching { it.name.contains("Lint") || it.name.startsWith("lint") }
     .configureEach { dependsOn(copyGuestApks) }
+
+// Tiny arm64 guest helper for identity profiles on Android 12+: init starts it
+// when system_server starts. It temporarily sets ro.boot.qemu=1 while
+// ClipboardService creates its emulator clipboard bridge, restores 0 right
+// after, and restarts the camera provider (DeviceProfiles.kt). Built from
+// source with the NDK that also builds the renderer.
+val clipbridgeAssetDir = layout.buildDirectory.dir("generated/clipbridgeAssets")
+val buildClipbridge = tasks.register<Exec>("buildClipbridge") {
+    val source = file("src/main/cpp/clipbridge.c")
+    val osName = System.getProperty("os.name").lowercase()
+    val windows = osName.contains("windows")
+    val host = when {
+        windows -> "windows-x86_64"
+        osName.contains("mac") -> "darwin-x86_64"
+        else -> "linux-x86_64"
+    }
+    val toolchain = android.ndkDirectory.resolve("toolchains/llvm/prebuilt/$host")
+    val compiler = toolchain.resolve("bin/clang" + if (windows) ".exe" else "")
+    val output = clipbridgeAssetDir.map { it.file("clipbridge") }
+    inputs.file(source)
+    outputs.file(output)
+    commandLine(
+        compiler.absolutePath,
+        "--target=aarch64-linux-android31",
+        "--sysroot=${toolchain.resolve("sysroot").absolutePath}",
+        "-O2", "-Wall", "-Wextra", "-Werror", "-s",
+        "-o", output.get().asFile.absolutePath,
+        source.absolutePath,
+    )
+    doFirst { output.get().asFile.parentFile.mkdirs() }
+}
+android.sourceSets.getByName("main").assets.srcDir(clipbridgeAssetDir)
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }
+    .configureEach { dependsOn(buildClipbridge) }
+tasks.matching { it.name.contains("Lint") || it.name.startsWith("lint") }
+    .configureEach { dependsOn(buildClipbridge) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)

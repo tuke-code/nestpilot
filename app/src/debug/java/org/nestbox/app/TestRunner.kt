@@ -63,7 +63,8 @@ internal object TestRunner {
  * VmService, which is not exported: how tools/nb.py starts a guest in GPU
  * mode on a phone without root (from an activity in front, which Android
  * allows to start a foreground service). `--es vm DISPLAY` opens the
- * guest's screen (DisplayActivity).
+ * guest's screen (DisplayActivity). START uses slot 0 unless `--ei slot N`
+ * selects another VmSlots slot (for testing more than one running phone).
  */
 class TestRunnerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,8 +80,10 @@ class TestRunnerActivity : Activity() {
             // The virtual phone (default: main), as nb.py's NB_CONTAINER.
             val container = intent.getStringExtra(VmService.EXTRA_CONTAINER)
             if (action == VmService.ACTION_START) {
-                // Slot 0; with the phone already running elsewhere it refuses.
-                val start = Intent(this, VmService::class.java).setAction(action)
+                // Slot 0 by default; with that slot already running elsewhere it refuses.
+                // New virtual phones can start in slots 1 and 2 when launched from the UI.
+                val slot = intent.getIntExtra("slot", 0).coerceIn(0, VmSlots.COUNT - 1)
+                val start = Intent(this, VmSlots.serviceClass(slot)).setAction(action)
                 container?.let { c -> start.putExtra(VmService.EXTRA_CONTAINER, c) }
                 startForegroundService(start)
             } else if (action != null) {
