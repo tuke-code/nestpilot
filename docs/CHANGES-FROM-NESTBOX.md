@@ -17,10 +17,17 @@ base it was started from, as requested in
   `8546ae7…` and upstream `ecde4c0…`). The only conflict was the release
   version block in `app/build.gradle.kts`; NestPilot keeps its own
   NestPilot identity (now `versionCode = 10001` / `versionName = "1.0.1"`).
-- Latest upstream sync: merge commit `671775f` merges upstream main through
-  `b17097e` (`Stopping apps for real, idle CPU use on Android 11, ES 3 buffer
-  copies`). It merged cleanly; Jiqiao's `PilotActivity` notification home
-  entry in `VmService.kt` was preserved.
+- Latest upstream sync: merge commit `bd0e258` merges upstream main through
+  `fe42e1c` (tag `v0.7.3`: `Release 0.7.3: new Android 11 to 13 phones start
+  again`, including the v0.7.2 runtime/guest changes). It brings the runtime,
+  renderer, guest and `guest-location` changes from 0.7.2/0.7.3. It deliberately
+  does **not** take upstream's in-app self-updater (`AppUpdate.kt`), the
+  check-on-open setting/UI in the legacy `HomeScreen`/`MainActivity`/`Updates`,
+  the APK-install permission/file-provider manifest additions, their strings or
+  their tests. Jiqiao keeps its own explicit release check, fallback feed,
+  package name and release channel. The previous upstream sync was merge
+  commit `671775f` through `b17097e`; Jiqiao's notification home entry in
+  `VmService.kt` remains preserved.
 
 ### What Nestbox 0.7.1 adds
 
@@ -323,11 +330,69 @@ release is created.
   E2E check passed. `SettingsTest` (run in English) passes after adding the
   missing scroll to its clipboard step; `DisplayMenuTest` passes in English.
 
+### Jiqiao 1.0.7 (Nestbox 0.7.3 runtime/guest sync)
+
+`main` bumps the app to `versionName = "1.0.7"` / `versionCode = 10007` for the
+phone build. The official GitHub release remains `v1.0.1`; no `v1.0.7` tag or
+release is created.
+
+- **Upstream merge** (`bd0e258`) brings the runtime, renderer, guest and build
+  changes from upstream `v0.7.2` and `v0.7.3` (`fe42e1c`):
+  - OpenGL ES 3 on Android 9–13 when the phone driver supports it; graphics
+    memory is returned when apps stop or the screen turns off; background
+    processes of a stopped app are actually killed.
+  - Android 11 idle-CPU fixes and partial-redraw fixes; Android 9 screen-off
+    EGL leak and pending-surface fixes; misaligned 32-bit access handling;
+    an idle `adbd` stub so the image's first-boot setup does not crash
+    system_server on Android 11–13; USB debugging off.
+  - A `guest-location` network provider and stub classes, packaged as
+    `NestboxLocation.apk`, and the host GPS bridge changes for network
+    positions, speed, bearing and satellites.
+  - Guest build patches (`pendingsurface.py`, `satellites.py`), updated
+    upstream specs (`gps.md`, `syscalls.md`, `release.md`), upstream release
+    notes for 0.7.2/0.7.3, and the updated `VmJobsTest` first-boot check.
+- **Deliberately not merged:** upstream's in-app self-updater
+  (`AppUpdate.kt` and its tests), the check-on-open setting/UI
+  (`HomeScreen`, `MainActivity`, `Updates` changes), and the APK install
+  manifest permission/FileProvider and update strings. Jiqiao keeps its own
+  package, release channel, explicit check-updates UI and Atom fallback.
+  `git grep` finds no `AppUpdate`/`REQUEST_INSTALL_PACKAGES`/`app_update`
+  references in the app source or APK, and the merged runtime/guest source
+  matches upstream v0.7.3 (only Jiqiao's uiautomator helper remains different).
+- **Android images:** upstream v0.7.3 publishes rebuilt Android 9, 12 and 13
+  ROMs (`2026.12.31.1545`, `2026.12.31.1838`, `2026.12.31.1940`); the Android
+  11 ROM stays at `2026.12.30.1613` and 4.4/5.1/7.1 are unchanged. Existing
+  virtual phones keep their original build; host fixes apply after updating
+  the app and restarting them, while guest-side fixes need a new virtual
+  phone from a newer ROM.
+- **Verification:** the JVM suite has 257 passing tests. On the SM-F926N with
+  the 1.0.7 debug build, the new Android 13 ROM (`2026.12.31.1940`, signature
+  verified) and a fresh `Android 13 (Nestbox)` virtual phone (1080×1920,
+  420 dpi) were created after deleting the previous Android 13 phone and ROM.
+  The new phone booted in Android 13 with guest fingerprint
+  `Nestbox/nbox13_arm64/nbox13_arm64:13/TQ3A.230805.001.S2/eng.build.20261231.194111:userdebug/test-keys`
+  and `sys.boot_completed=1`; `VmJobsTest#createBootDelete` passed, including
+  its system_server stability and device-provisioned first-boot assertions.
+  Device checks `PilotTaskResilienceUiTest`, `VirtualPhoneRiskGateTest`,
+  `PilotLanguageUiTest`, `BrandingIdentityTest`, `AppLanguageTest`,
+  `ScreenHostTest`, `PilotVmPickerPowerTest`, `PilotAgentTaskHudTest`,
+  `PilotChatVmPowerTest`, `ConversationManagementTest`,
+  `ChatHistoryStoreTest`, `ChatBackupStateTest`, `UpdatesCheckTest`, the
+  cloud streaming E2E check, and English-locale `SettingsTest` /
+  `DisplayMenuTest` all passed.
+- **Local native provenance:** for local on-phone verification, the native
+  runtime libraries came from the SHA-256-verified upstream `v0.7.3` APK
+  (`fedd56d2…57adbc`), because this Windows checkout lacks the
+  `dynarmic`/`ext-boost` submodule sources and cached SwiftShader/ANGLE
+  build trees needed by `tools/nb.py build`. The merged Rust/guest source is
+  unchanged from upstream outside Jiqiao's helper tools; CI's `CI / apk`
+  rebuilds it from source.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the
 `runtime/`, `renderer/`, `guest/`, `guest-display/`, `guest-net/`,
-`guest-net-stubs/` and `third_party/` directories and the inherited
+`guest-net-stubs/`, `guest-location/` and `third_party/` directories and the inherited
 activities/services in `app` (`VmService*`, `DisplayActivity`,
 `MainActivity`, `SettingsActivity`, etc.). The upstream README is kept as
 [README.nestbox.md](../README.nestbox.md). Library code such as `Library.kt`,
@@ -1132,9 +1197,17 @@ mandatory:
 - System picture-in-picture applies to `DisplayActivity` (the full virtual
   phone display), not to the in-app chat preview. It depends on the device's
   PiP support and PiP app-op; the FPS overlay and panel are hidden while in PiP.
+- Upstream 0.7.3 rebuilt the Android 9, 12 and 13 ROMs; the Android 11 ROM is
+  unchanged from 0.7.1. A virtual phone keeps the ROM build it was created
+  from, so guest-side fixes require creating a new phone with the newer ROM;
+  data inside the old virtual phone is not migrated automatically. Host-side
+  runtime fixes apply to existing phones after updating the app and
+  restarting them.
 - The update check does not download an APK. Under a GitHub API rate limit it
   falls back to the public Atom feed, which lacks the asset/ROM list, so ROM
-  updates are skipped and the Pilot dialog says so.
+  updates are skipped and the Pilot dialog says so. Nestbox 0.7.2/0.7.3's
+  in-app self-updater and check-on-open behavior are intentionally not
+  included; Jiqiao keeps its own explicit check and release channel.
 - Phone operation supports local models whose metadata advertises function
   calling (the installed Qwen2.5 1.5B and Gemma 4 E4B do; DeepSeek-R1 Distill
   does not) and cloud models/relays that honor the tools/function definitions
@@ -1197,7 +1270,7 @@ mandatory:
   here.
 - Earlier preview builds kept chat history, pending requests and draft
   attachments in memory and cleared copied images on the next start; the
-  1.0.3 through 1.0.6 builds persist the conversation, checkpoint and
+  1.0.3 through 1.0.7 builds persist the conversation, checkpoint and
   referenced attachments described above. Cloud endpoints/keys, default model,
   local model files, Wi-Fi-only and local-only settings and local-inference
   performance settings still persist.
