@@ -1,6 +1,7 @@
 package org.nestbox.app
 
 import android.app.ActivityManager
+import android.app.PictureInPictureParams
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -31,6 +32,8 @@ import kotlin.concurrent.thread
 import android.content.ClipboardManager
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -39,6 +42,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.util.Rational
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.OrientationEventListener
@@ -52,6 +56,7 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import java.io.File
 import java.io.IOException
+import kotlin.math.roundToInt
 
 /**
  * Shows the guest's screen and sends it touch and key input (cards M4, K3).
@@ -133,11 +138,41 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** Nestbox's menu over the guest. */
     private var menuOpen by mutableStateOf(false)
+    /** The display is currently a system picture-in-picture window. */
+    private var inPictureInPicture by mutableStateOf(false)
+    /**
+     * Set while this activity starts another screen itself (settings, the
+     * assistant home), so that does not count as the user leaving for Home.
+     */
+    private var suppressAutoPip = false
 
     /** Opens or closes the card; FPS is sampled while it is open (or the HUD is on). */
     private fun showMenu(open: Boolean) {
         menuOpen = open
         startHudSampling()
+    }
+
+    /** Parameters for a PiP window shaped like the guest's current screen. */
+    private fun pictureInPictureParams(): PictureInPictureParams {
+        val w = shown?.width?.takeIf { it > 0 } ?: guestWidth.takeIf { it > 0 } ?: Vm.WIDTH
+        val h = shown?.height?.takeIf { it > 0 } ?: guestHeight.takeIf { it > 0 } ?: Vm.HEIGHT
+        val (gw, gh) = if (rotation % 2 == 1) h to w else w to h
+        val aspect = (gw.toFloat() / gh.toFloat()).coerceIn(0.42f, 2.38f)
+        return PictureInPictureParams.Builder()
+            .setAspectRatio(Rational((aspect * 1000).roundToInt().coerceAtLeast(1), 1000))
+            .build()
+    }
+
+    /** Shrinks the display into Android's PiP window; the guest keeps running. */
+    private fun enterPip(): Boolean {
+        if (inPictureInPicture || isFinishing || isDestroyed) return false
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
+        return try {
+            enterPictureInPictureMode(pictureInPictureParams())
+        } catch (e: Exception) {
+            Log.w(Vm.TAG, "cannot enter picture-in-picture", e)
+            false
+        }
     }
     private var menuState by mutableStateOf(DisplayMenuState())
     private var statsOpen by mutableStateOf(false)
@@ -219,18 +254,26 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
             startHudSampling()
         }
 
+        override fun enterPictureInPicture() {
+            showMenu(false)
+            enterPip()
+        }
+
         override fun openSettings() {
             val id = shown?.containerId ?: return
+            suppressAutoPip = true
             startActivity(Intent(this@DisplayActivity, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_CONTAINER, id))
         }
 
         override fun backToNestbox() {
             // Into the home screen's own task. This phone's task stays in
             // the recent apps, to come back to while the phone runs.
+            suppressAutoPip = true
             showHome()
         }
 
         override fun stop() {
+            suppressAutoPip = true
             containerId?.let { VmClient.stop(it) }
             showHome()
             finishAndRemoveTask()
@@ -289,6 +332,10 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
         // too, or closes the menu; never this activity's own finish.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (inPictureInPicture) {
+                    finishAndRemoveTask()
+                    return
+                }
                 if (menuOpen) showMenu(false) else menuActions.guestKey(GuestKeys.BACK)
             }
         })
@@ -297,25 +344,27 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
             ComposeView(this).apply {
                 setContent {
                     NestboxTheme {
-                        if (hudEnabled && shown != null) FpsDisplayOverlay(hudFps, hudCpu)
-                        DisplayMenu(
-                            menuOpen, { open -> showMenu(open) },
-                            menuState.copy(
-                                fps = hudFps, gpu = shown?.gpu == true, rendered = shown?.rendered == true,
-                                containerId = containerId ?: "",
-                                installingApp = phoneInstalling, installedApps = phoneInstalled,
-                            ),
-                            menuActions,
-                        )
-                        if (statsOpen) {
-                            val s = shown
-                            VmStatsDialog(
-                                StatsHeader(menuState.name, menuState.androidApi, menuState.screen, s?.gpu),
-                                sampler = { VmStats.sample(this@DisplayActivity, containerId?.let { VmClient.slotOf(it) } ?: 0) },
-                                onDismiss = { statsOpen = false },
+                        if (!inPictureInPicture) {
+                            if (hudEnabled && shown != null) FpsDisplayOverlay(hudFps, hudCpu)
+                            DisplayMenu(
+                                menuOpen, { open -> showMenu(open) },
+                                menuState.copy(
+                                    fps = hudFps, gpu = shown?.gpu == true, rendered = shown?.rendered == true,
+                                    containerId = containerId ?: "",
+                                    installingApp = phoneInstalling, installedApps = phoneInstalled,
+                                ),
+                                menuActions,
                             )
+                            if (statsOpen) {
+                                val s = shown
+                                VmStatsDialog(
+                                    StatsHeader(menuState.name, menuState.androidApi, menuState.screen, s?.gpu),
+                                    sampler = { VmStats.sample(this@DisplayActivity, containerId?.let { VmClient.slotOf(it) } ?: 0) },
+                                    onDismiss = { statsOpen = false },
+                                )
+                            }
+                            installFailure?.let { InstallFailedDialog(it) { installFailure = null } }
                         }
-                        installFailure?.let { InstallFailedDialog(it) { installFailure = null } }
                     }
                 }
             },
@@ -324,6 +373,11 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
         // The whole screen, under the camera cutout too: a guest with the
         // phone's own resolution (card K8) then fills it. The phone's bars
         // are hidden and come back over the guest with a swipe.
+        applyImmersiveMode()
+    }
+
+    /** Uses the whole screen under the cutout, with the phone's bars hidden. */
+    private fun applyImmersiveMode() {
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             window.attributes = window.attributes.apply {
@@ -807,11 +861,29 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onResume() {
         super.onResume()
+        suppressAutoPip = false
         getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipChanged)
         // The clip may have changed while the display was paused without
         // losing the window focus (an activity that finished before its
         // window showed), so there is no focus change to catch it.
         window.decorView.post { if (hasWindowFocus()) offerClip() }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!suppressAutoPip && !inPictureInPicture && shown != null) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPictureInPicture = isInPictureInPictureMode
+        if (isInPictureInPictureMode) {
+            showMenu(false)
+            statsOpen = false
+        } else {
+            applyImmersiveMode()
+            (surface.parent as? View)?.let { layoutGuest(it.width, it.height) }
+        }
     }
 
     override fun onPause() {

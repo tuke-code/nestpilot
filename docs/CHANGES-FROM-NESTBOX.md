@@ -232,6 +232,97 @@ release is created.
   streaming paths remain complete-response only and should be tested with
   credentials separately.
 
+### Jiqiao 1.0.6 (templates, schedules, backup, system PiP and device identities)
+
+`main` bumps the app to `versionName = "1.0.6"` / `versionCode = 10006` for the
+phone build. The official GitHub release remains `v1.0.1`; no `v1.0.6` tag or
+release is created.
+
+- **Task templates and scheduled runs** (`PilotAutomation.kt`,
+  `PilotAutomationScreens.kt`): prompts can be saved as named templates from
+  the composer sheet or the **任务模板 / Task templates** page, inserted into
+  the composer, or copied into a one-time/daily schedule for a chosen virtual
+  phone. Templates and schedule records are JSON in a dedicated
+  SharedPreferences file. AlarmManager schedules enabled tasks; an exact alarm
+  is used when the user has allowed exact alarms, otherwise an inexact
+  `setAndAllowWhileIdle` fallback is used and the UI warns that the run may be
+  delayed. Alarms target `PilotActivity` through a
+  `getActivity` PendingIntent (manifest `singleTop`). On launch, the pending
+  schedule id makes `PilotRoot` switch to chat, start the target VM if needed,
+  wait for any in-flight reply, create a new conversation and send the saved
+  prompt with phone tools enabled. A one-time task is disabled after the
+  attempt; a daily task gets its next occurrence. `ScheduleAlarmReceiver`
+  re-arms enabled tasks after boot, time/zone changes and package updates.
+  `syncScheduledTasks()` runs when the assistant resumes, picking up newly
+  granted exact-alarm access. The app does not replay a missed one-time task.
+- **Android system picture-in-picture** (`DisplayActivity`, `DisplayMenu`,
+  `InPhonePanel`, manifest): the full virtual-phone display is resizeable and
+  supports PiP. Leaving it for Home enters PiP with an aspect ratio matching
+  the guest screen/rotation; the in-phone panel's **画中画 /
+  Picture-in-picture** row calls the same path. The system menu/scrim,
+  install-failure dialog and FPS overlay are hidden in PiP, while the guest
+  keeps rendering and receiving no new overlay. Expanding returns to
+  immersive fullscreen. The chat's separate draggable preview is unchanged.
+- **Conversation search, rename and ZIP backup** (`ChatBackup.kt`,
+  `PilotChatHome`, `PilotData`): the conversation sheet has a title/message
+  search field and per-thread rename. `backup.json` in a ZIP contains the full
+  versioned chat snapshot (messages, metrics, action logs, attachments, target
+  and a paused checkpoint) and `images/<file>` entries for referenced images.
+  Import validates the archive with bounded entry counts/sizes, rejects path
+  traversal/unknown entries, unpacks into a private cache staging directory,
+  and copies images under fresh `imported_<uuid>.jpg` names before touching
+  live state. **合并导入 / Merge** renumbers imported conversations/messages
+  and makes titles unique; **覆盖恢复 / Replace all** replaces conversations
+  and checkpoints. Markdown transcripts are still not importable; Markdown
+  export is still text-only.
+- **Release check** (`Updates.kt`, `PilotUpdateDialog.kt`): the drawer asks
+  GitHub for the latest release and shows current/latest versions, ROM build
+  updates when available, and a link to the release page; it never downloads
+  automatically. Requests now send a `Jiqiao/<version>` User-Agent. When the
+  unauthenticated GitHub API answers 403/429, the public
+  `releases.atom` feed supplies the newest tag and release page and the result
+  is marked `romsChecked = false`, so the Pilot dialog says ROM updates were
+  not checked.
+- **Device identity profiles** (`DeviceProfiles.kt`, `Library.Settings`,
+  `VmService`, `SettingsScreen`, VM card): Nestbox's original manifest plus
+  one of three Android 13 identities (Samsung Galaxy Note20 / One UI 5.1,
+  Xiaomi 12X / HyperOS 1.0.10.0, OnePlus 8 / ColorOS 13.1) can be selected in
+  each virtual phone's settings. The first spoof selection saves the untouched
+  `rom.json` as `rom.base.json`; every start rebuilds `rom.json` from that base
+  with only the selected profile added to `boot_props`, so switching profiles
+  cannot leave properties from the previous one. **Nestbox default** restores
+  the base. Library settings persist `deviceProfile` in `container.json` and
+  the VM card shows the selected label; a settings icon on each VM card opens
+  the settings activity. Reference values are adapted from public property
+  dumps in [getActivity/AndroidSystemPropertyCollect](https://github.com/getActivity/AndroidSystemPropertyCollect)
+  (Apache-2.0; credited in `CREDITS.md`). The runtime only accepts ASCII
+  graphic property values up to 91 bytes, so source values containing spaces
+  (`ro.build.description`, `ro.build.date`, some Xiaomi fields) were omitted
+  or shortened. Only model/brand/device/product/build/fingerprint/serial/SoC
+  properties are changed; hardware, CPU ABI, bootloader, qemu/kernel and
+  emulator properties are not, and no Play Integrity or anti-cheat bypass is
+  claimed.
+- **Verification**: the JVM suite has 257 passing tests, including new
+  `DeviceProfilesTest`, `AutomationCodecTest`, `ChatBackupTest` and update
+  fallback tests. The SM-F926N was tested with the installed 1.0.6 debug build:
+  Samsung and Xiaomi profiles produced the expected guest `getprop` values and
+  **Nestbox default** restored the original model/fingerprint; a one-time
+  template scheduled for 21:55 launched the app from the background at
+  exactly 21:55:00, started a fresh conversation and began the phone task; a
+  real conversation was renamed, searched, exported to a ZIP, merged and then
+  restored over the current history; the full display entered Android system
+  PiP on Home and expanded back; and the update check succeeded after the
+  public Atom fallback was added (the unauthenticated API separately returned
+  HTTP 403 rate-limit on the development network, and the fallback unit test
+  covers that path). Device checks `ChatBackupStateTest`,
+  `ConversationManagementTest`, `ChatHistoryStoreTest`,
+  `PilotTaskResilienceUiTest`, `VirtualPhoneRiskGateTest`,
+  `PilotLanguageUiTest`, `BrandingIdentityTest`, `AppLanguageTest`,
+  `ScreenHostTest`, `PilotVmPickerPowerTest`, `PilotAgentTaskHudTest`,
+  `PilotChatVmPowerTest`, `UpdatesCheckTest` and the streaming cloud-agent
+  E2E check passed. `SettingsTest` (run in English) passes after adding the
+  missing scroll to its clipboard step; `DisplayMenuTest` passes in English.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the
@@ -258,6 +349,14 @@ activities/services in `app` (`VmService*`, `DisplayActivity`,
 | `app/src/main/java/org/nestbox/app/VmService.kt` | Notification fallback home intent points at `PilotActivity` rather than `MainActivity`. The legacy manager UI is no longer linked from the drawer. |
 | `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Upstream-style `CI / rust`, `CI / apk` and `Release / apk` checks. The release workflow builds the unsigned APK with the pinned toolchain, signs it with the Jiqiao release key held in repository secrets, and publishes the GitHub Release. |
 | `README.md`, `README.zh-CN.md` | Replaced with English and Chinese Jiqiao READMEs with English UI screenshots, CI badges, the demo GIF/MP4 and release links. The upstream README remains verbatim in `README.nestbox.md`. |
+| `app/src/main/AndroidManifest.xml` (1.0.6) | `PilotActivity` is `singleTop`; `DisplayActivity` is resizeable with `supportsPictureInPicture`; `SCHEDULE_EXACT_ALARM` and `RECEIVE_BOOT_COMPLETED` permissions and the `.pilot.ScheduleAlarmReceiver` boot/time/update receiver were added. |
+| `app/src/main/res/values/strings.xml`, `values-zh/strings.xml` (1.0.6) | Device-identity settings text and failure message; picture-in-picture tools-row labels. |
+| `app/src/main/java/org/nestbox/app/Library.kt` | `Settings.deviceProfile` is parsed from/written to `container.json` with `DeviceProfiles.normalize`; defaults to `nestbox`. |
+| `app/src/main/java/org/nestbox/app/SettingsScreen.kt` | Radio-button device-identity section (`device-profile-<id>` tags) and saved state; existing settings are unchanged. |
+| `app/src/main/java/org/nestbox/app/VmService.kt` (1.0.6) | Before launching the supervisor, `DeviceProfiles.prepare` rebuilds the container manifest; failure stops the start with a localized message. |
+| `app/src/main/java/org/nestbox/app/DisplayActivity.kt` (1.0.6) | Resizeable/PiP support, guest-aspect PiP params, auto-PiP on user leave, menu/scrim/FPS hiding, expand/back handling, and re-applying immersive mode. |
+| `app/src/main/java/org/nestbox/app/DisplayMenu.kt`, `InPhonePanel.kt`, `NbIcons.kt` | Added the `enterPictureInPicture` menu action, its Tools-tab row and icon. |
+| `app/src/main/java/org/nestbox/app/Updates.kt` (1.0.6) | Requests send a `Jiqiao/<version>` User-Agent; 403/429 API responses fall back to the public releases Atom feed and report `romsChecked = false`. |
 
 ## New files
 
@@ -348,6 +447,15 @@ say they are part of the separate NestPilot project based on Nestbox.
 | `app/src/test/java/org/nestbox/app/pilot/OpenAiChatStreamAccumulatorTest.kt` | JVM tests for SSE content accumulation, fragmented tool-call assembly, usage and malformed chunks. |
 | `app/src/androidTest/java/org/nestbox/app/PilotTaskResilienceUiTest.kt` | Compose device tests for the paused checkpoint card, target mismatch warning and action-log sheet with before/after previews. |
 | `app/src/androidTest/java/org/nestbox/app/pilot/VirtualPhoneRiskGateTest.kt` | Device tests that a delete tap waits for confirmation, denial skips the tap and approval taps exactly once. |
+| `app/src/main/java/org/nestbox/app/DeviceProfiles.kt` | Three Android 13 device identity profiles, validation matching the runtime property limits, `rom.base.json` backup and atomic `rom.json` preparation/switching. |
+| `app/src/main/java/org/nestbox/app/pilot/PilotAutomation.kt` | Task-template/schedule records, JSON codec, SharedPreferences store, AlarmManager scheduling/cancellation, boot/time-change receiver and `PilotActivity` launch intent. |
+| `app/src/main/java/org/nestbox/app/pilot/PilotAutomationScreens.kt` | Templates page, schedules page, template editor, target/time/repeat schedule editor and exact-alarm hint. |
+| `app/src/main/java/org/nestbox/app/pilot/ChatBackup.kt` | ZIP backup writer/validator (bounded entries and sizes, path traversal checks), staged extraction, image copying under fresh names and snapshot path rewriting. |
+| `app/src/main/java/org/nestbox/app/pilot/PilotUpdateDialog.kt` | Pilot-themed update result dialog (version comparison, ROM update names, partial-check warning, release page). |
+| `app/src/test/java/org/nestbox/app/DeviceProfilesTest.kt` | JVM tests for profile uniqueness, runtime-safe values, base-manifest preservation, profile switching and default restore. |
+| `app/src/test/java/org/nestbox/app/pilot/AutomationCodecTest.kt` | JVM tests for template/schedule encode/decode, invalid-entry filtering and next-run calculation. |
+| `app/src/test/java/org/nestbox/app/pilot/ChatBackupTest.kt` | JVM tests for ZIP round-trip with images/text, image renaming and path mapping, traversal/unknown-file/wrong-format rejection. |
+| `app/src/androidTest/java/org/nestbox/app/pilot/ChatBackupStateTest.kt` | Device state test for rename, backup export, merge import, replace-all import, checkpoint/target handling and pruning live images. |
 | `app/src/androidTest/java/org/nestbox/app/PilotVmPickerPowerTest.kt` | Compose tests for per-row **关机** / **开机** buttons in the virtual-phone picker; power clicks do not select the row. |
 | `app/src/androidTest/java/org/nestbox/app/BrandingIdentityTest.kt` | Device checks for the localized 机巧 / Jiqiao display names, pairing notification copy, the launcher label and the ADB pairing identity/certificate. |
 | `PilotI18n.kt` | Runtime English layer for the new Pilot screens: the `LocalPilotEnglish` composition local, localized `Text`, content descriptions and toast helper. System copy is translated; user text and model replies are left alone. |
@@ -880,8 +988,9 @@ mandatory:
   chat reserves top space for the card's default position, so a short newly
   started thread begins below it; scrolling longer threads can still pass
   underneath it. The preview is composited only on the chat screen; it is not
-  persisted and not a system picture-in-picture window. It does not feed pixels
-  to the model; phone tools still read the accessibility hierarchy.
+  persisted and not itself a system picture-in-picture window. The separate
+  full virtual-phone display can enter Android system PiP as of 1.0.6. It does
+  not feed pixels to the model; phone tools still read the accessibility hierarchy.
 - The onboarding copy now describes the implemented behavior (tool-capable
   local models, the draggable upper-left live preview, and tapping it for full
   screen) instead of promising a right-corner preview or automatic
@@ -1004,23 +1113,48 @@ mandatory:
 
 ## Known limitations of the preview
 
+- Scheduled tasks use Android AlarmManager and a foreground `PilotActivity`
+  launch. Without exact-alarm access the system can delay them; force-stopping
+  the app, vendor battery restrictions, revoked permissions or boot timing can
+  delay or skip a run. Missed one-time tasks are not replayed, and the
+  scheduled prompt uses whichever default model is configured when it fires.
+  Alarm scheduling is limited to once and daily; there is no weekday, monthly
+  or cron-style repeat.
+- ZIP backup/restore covers Jiqiao's own chat snapshot, text attachments and
+  images. Markdown exports cannot be imported. Imported backups are validated
+  with size/entry limits but are not authenticated or encrypted, so treat a
+  backup file as untrusted input and keep it private.
+- Device identity profiles map only the properties the Nestbox runtime accepts
+  in `boot_props` (ASCII graphic values, at most 91 bytes). Fields with spaces
+  are omitted or shortened; CPU ABI, hardware, bootloader, kernel/qemu flags
+  and emulator features are not spoofed. This cannot satisfy Play Integrity
+  or anti-cheat checks, and only three Android 13 identities are supplied.
+- System picture-in-picture applies to `DisplayActivity` (the full virtual
+  phone display), not to the in-app chat preview. It depends on the device's
+  PiP support and PiP app-op; the FPS overlay and panel are hidden while in PiP.
+- The update check does not download an APK. Under a GitHub API rate limit it
+  falls back to the public Atom feed, which lacks the asset/ROM list, so ROM
+  updates are skipped and the Pilot dialog says so.
 - Phone operation supports local models whose metadata advertises function
   calling (the installed Qwen2.5 1.5B and Gemma 4 E4B do; DeepSeek-R1 Distill
   does not) and cloud models/relays that honor the tools/function definitions
   sent for OpenAI-compatible Chat Completions, OpenAI Responses, Anthropic
   Messages or Gemini. Cloud tool use depends on the provider, model and relay;
   tool-less endpoints fall back to plain text chat with a notice, and there is
-  no cloud capability discovery or streaming. The retained seeded
-  `PilotTaskScreen` preview is still not wired. Payment-like taps have a
-  best-effort confirmation gate, but there is no general confirmation for other
-  destructive actions and no stop-reply control for plain-text replies (phone
-  task cards have 取消). There is no persistent agent memory beyond saved
-  conversations and the last phone-plan checkpoint, and there is no screenshot/vision observation or
-  Android system picture-in-picture. The gate can miss
-  unlabeled custom-drawn controls or unusual wording and can show false
-  positives for navigation rows; it is not a security boundary. A live preview
-  of the running target is shown inside chat (upper left, draggable) but is not
-  persisted and is not a system PiP window. `input_text` replaces the focused
+  no cloud capability discovery. Local LiteRT-LM and OpenAI-compatible Chat
+  Completions replies stream; OpenAI Responses, Anthropic Messages and Gemini
+  still use complete responses. The retained seeded `PilotTaskScreen` preview
+  is still not wired. Risk confirmation is a heuristic prompt covering
+  payment, delete, send, call, account, permission and security actions; it is
+  not a complete safety system. The composer's send button becomes a stop
+  control for every in-flight reply, and phone task cards have 取消. There is no
+  persistent agent memory beyond saved conversations and the last phone-plan
+  checkpoint, and no screenshot/vision observation or model-facing live
+  preview. The chat preview is an in-app draggable view, not itself a system
+  PiP window; the separate full virtual-phone display can enter Android system
+  PiP (1.0.6). The gate can miss unlabeled custom-drawn controls or unusual
+  wording and can show false positives for navigation rows; it is not a
+  security boundary. `input_text` replaces the focused
   field by default, supports up to 8000 characters and line breaks, and masked
   password fields cannot be content-verified. Cloud tool loops have no fixed
   step cap, so a stuck model can keep using the provider's API quota until it
@@ -1063,7 +1197,7 @@ mandatory:
   here.
 - Earlier preview builds kept chat history, pending requests and draft
   attachments in memory and cleared copied images on the next start; the
-  1.0.3 through 1.0.5 builds persist the conversation, checkpoint and
+  1.0.3 through 1.0.6 builds persist the conversation, checkpoint and
   referenced attachments described above. Cloud endpoints/keys, default model,
   local model files, Wi-Fi-only and local-only settings and local-inference
   performance settings still persist.

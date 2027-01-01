@@ -26,6 +26,11 @@ object Updates {
     const val ROM_ID = "nbox-7-1-arm64"
     const val ROM_URL = "https://github.com/$ROM_REPO/releases/latest/download/$ROM_ID.nbrom"
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
+    /**
+     * The public release feed, used only when the unauthenticated GitHub API
+     * rate limit answers 403/429. It carries the tag but no asset list.
+     */
+    private const val RELEASES_ATOM = "https://github.com/$REPO/releases.atom"
     private const val PREFS = "updates"
     private const val PREF_TIME = "checked"
     private const val PREF_ROM = "rom."
@@ -50,6 +55,8 @@ object Updates {
             val romBuilds: Map<String, String> = emptyMap(),
             /** Installed ROMs the release carries, whose build could not be read. */
             val unknownRoms: Set<String> = emptySet(),
+            /** False when GitHub's API was rate-limited and only the public release feed was read. */
+            val romsChecked: Boolean = true,
         ) : Result()
 
         /** The project has published nothing yet. */
@@ -74,6 +81,23 @@ object Updates {
         val manifests = assets.filterKeys { it.endsWith(".json") }.mapKeys { it.key.removeSuffix(".json") }
             .filterKeys { "$it.nbrom" in assets }
         return Release(tag.removePrefix("v"), j.optString("html_url"), manifests)
+    }
+
+    /**
+     * Reads the newest release from GitHub's Atom feed (the fallback for a
+     * rate-limited API). Assets are not part of the feed, so its Release has
+     * no ROM manifest URLs. Returns null when the feed has no usable entry.
+     */
+    fun parseReleaseAtom(xml: String): Release? {
+        val entry = Regex("<entry>([\\s\\S]*?)</entry>").find(xml)?.groupValues?.get(1) ?: return null
+        val href = Regex("<link[^>]*rel=\"alternate\"[^>]*href=\"([^\"]+)\"").find(entry)
+            ?.groupValues?.get(1)
+            ?.replace("&amp;", "&")
+            ?: return null
+        val marker = "/releases/tag/"
+        val tag = href.substringAfterLast(marker, "")
+        if (!href.startsWith("https://github.com/") || !href.contains(marker) || tag.isEmpty()) return null
+        return Release(tag.removePrefix("v"), href, emptyMap())
     }
 
     /** `rom.json`'s `build.version`. */
@@ -112,7 +136,11 @@ object Updates {
      * The check, with the network given: [get] returns the status code and
      * the body. [installedRoms]: ids; only their manifests are asked for.
      */
-    fun check(appVersion: String, installedRoms: Set<String>, get: (String) -> Pair<Int, String> = ::get): Result = try {
+    fun check(
+        appVersion: String,
+        installedRoms: Set<String>,
+        get: (String) -> Pair<Int, String> = { fetch(it, appVersion) },
+    ): Result = try {
         val (code, body) = get(LATEST)
         when (code) {
             200 -> {
@@ -126,6 +154,15 @@ object Updates {
                 Result.Found(r, newer(r.version, appVersion), builds, asked.keys - builds.keys)
             }
             404 -> Result.NoRelease
+            403, 429 -> {
+                val (fallbackCode, fallbackBody) = get(RELEASES_ATOM)
+                val release = if (fallbackCode == 200) runCatching { parseReleaseAtom(fallbackBody) }.getOrNull() else null
+                if (release != null) {
+                    Result.Found(release, newer(release.version, appVersion), romsChecked = false)
+                } else {
+                    Result.Failed(Reason.Resource(R.string.updates_github_answered, listOf(code)))
+                }
+            }
             else -> Result.Failed(Reason.Resource(R.string.updates_github_answered, listOf(code)))
         }
     } catch (e: IOException) {
@@ -158,11 +195,13 @@ object Updates {
         e.apply()
     }
 
-    private fun get(url: String): Pair<Int, String> {
+    private fun fetch(url: String, appVersion: String): Pair<Int, String> {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000
         c.readTimeout = 20_000
         c.setRequestProperty("Accept", "application/vnd.github+json")
+        // GitHub's API rejects requests without a product User-Agent (HTTP 403).
+        c.setRequestProperty("User-Agent", "Jiqiao/$appVersion")
         try {
             val code = c.responseCode
             val body = if (code == 200) c.inputStream.use { it.readBytes().decodeToString() } else ""

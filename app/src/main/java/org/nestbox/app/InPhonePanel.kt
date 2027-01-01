@@ -514,6 +514,11 @@ private fun ToolsTab(state: DisplayMenuState, actions: DisplayMenuActions, close
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ToolRow(
+            NbIcons.PictureInPicture, Color(0xFF7FD6C2), stringResource(R.string.tool_pip),
+            stringResource(R.string.tool_pip_detail), stringResource(R.string.tool_pip_action),
+            tag = "tool-pip",
+        ) { close(); actions.enterPictureInPicture() }
+        ToolRow(
             NbIcons.Download, Color(0xFF8AB4FF), stringResource(R.string.tool_install_app),
             stringResource(R.string.tool_install_detail), stringResource(R.string.tool_install_action),
             tag = "tool-install-app",

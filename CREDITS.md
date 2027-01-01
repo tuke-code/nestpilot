@@ -42,6 +42,14 @@
   [DeepSeek-R1 Distill Qwen 1.5B](https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B)
   (MIT). Exact files, revisions, sizes and SHA-256 digests are recorded in
   [docs/LOCAL-MODELS.md](docs/LOCAL-MODELS.md).
+- **Device identity reference values** — a few factory property values (model,
+  brand, build fingerprint and related fields) were adapted from public
+  `getprop` dumps in
+  [getActivity/AndroidSystemPropertyCollect](https://github.com/getActivity/AndroidSystemPropertyCollect)
+  (Apache-2.0; licence text at [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)).
+  No files, code or assets from that project are bundled. The values are
+  used only as references inside `DeviceProfiles.kt` and were adjusted to
+  satisfy the runtime's property validation.
 - No code, UI assets or model files from other third-party Android assistant
   apps are included in NestPilot. The local-model catalogue was assembled from
   public Hugging Face metadata and verified against the published files.

@@ -77,4 +77,11 @@ object NbIcons {
             "a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49" +
             "-8.49 5.66a2 2 0 0 0 0 2.83z",
     )
+
+    /** A screen inside a window: Android's picture-in-picture. */
+    val PictureInPicture = icon(
+        "PictureInPicture",
+        "M19,11h-8v6h8v-6zM23,19V4.98C23,3.88 22.1,3 21,3H3C1.9,3 1,3.88 1,4.98V19" +
+            "c0,1.1 0.9,2 2,2h18C22.1,21 23,20.1 23,19zM21,19.02H3V4.97h18V19.02z",
+    )
 }

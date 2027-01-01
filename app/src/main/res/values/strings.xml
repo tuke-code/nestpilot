@@ -81,6 +81,9 @@
     <string name="tool_fps">FPS display</string>
     <string name="tool_fps_detail_on">Shown over the virtual phone</string>
     <string name="tool_fps_detail_off">Hidden</string>
+    <string name="tool_pip">Picture-in-picture</string>
+    <string name="tool_pip_detail">Keep the virtual phone in a small floating window</string>
+    <string name="tool_pip_action">Open</string>
     <string name="tool_settings">Settings</string>
     <string name="tool_settings_detail">Virtual phone settings</string>
     <string name="tool_toggle_on">ON</string>
@@ -259,6 +262,11 @@
     <string name="settings_translate32_detail">Runs the system\'s 32-bit code through the built-in translator instead of this phone\'s own 32-bit support. Slower: turn it on only if 32-bit apps crash for no other reason.</string>
     <string name="settings_translated32_note">This phone has no 32-bit support: the system\'s 32-bit code runs translated, which is slower.</string>
     <string name="settings_changes_next">Changes take effect when the virtual phone starts next.</string>
+    <string name="settings_device_title">Device identity</string>
+    <string name="settings_device_detail">The model, brand, build and serial that apps inside the virtual phone see. Only identity properties change; CPU ABI, hardware and emulator features stay those of the image. This does not bypass Play Integrity or anti-cheat checks. Takes effect at the next start.</string>
+    <string name="settings_device_default_title">Nestbox default</string>
+    <string name="settings_device_default_detail">Uses the image\'s original identity.</string>
+    <string name="vm_device_profile_failed">Could not apply the selected device identity. Check the virtual phone\'s files and try again.</string>
     <string name="settings_logs_title">Logs</string>
     <string name="settings_logs_note">Saves the logs of this virtual phone as a zip file, for a bug report. They can contain the names of apps and websites used in it; look through them before sharing.</string>
     <string name="settings_export_logs">Export logs…</string>

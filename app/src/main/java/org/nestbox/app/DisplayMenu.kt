@@ -90,6 +90,8 @@ interface DisplayMenuActions {
     fun openSettings()
     /** Shows or hides the FPS display over the guest; the choice is remembered. */
     fun toggleFpsHud()
+    /** Shrinks the virtual phone's screen into a system picture-in-picture window. */
+    fun enterPictureInPicture()
     /** The home screen; the virtual phone keeps running. */
     fun backToNestbox()
     /** Stops the virtual phone (asked first). */

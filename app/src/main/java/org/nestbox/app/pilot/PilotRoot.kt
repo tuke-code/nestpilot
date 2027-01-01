@@ -71,6 +71,8 @@ import org.nestbox.app.DisplayActivity
 import org.nestbox.app.AppLanguage
 import org.nestbox.app.AppLanguageStore
 import org.nestbox.app.Library
+import org.nestbox.app.SettingsActivity
+import org.nestbox.app.Updates
 import org.nestbox.app.Vm
 import org.nestbox.app.VmClient
 import org.nestbox.app.VmSlots
@@ -99,6 +101,8 @@ private sealed interface PilotScreen {
     data class ModelConfig(val providerId: String, val editId: String? = null) : PilotScreen
     data object Phones : PilotScreen
     data object Roms : PilotScreen
+    data object Templates : PilotScreen
+    data object Schedules : PilotScreen
 }
 
 /**
@@ -115,6 +119,7 @@ fun PilotRoot() {
     val pendingPhoneConfirmation by state.phoneActionGate.pending.collectAsState()
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { state.syncScheduledTasks() }
     val onboardingSeen = prefs.getBoolean(KEY_ONBOARDING_SEEN, false)
     val setupWasComplete = prefs.getBoolean(KEY_SETUP_COMPLETE, false)
     var setupComplete by remember { mutableStateOf(setupWasComplete) }
@@ -131,6 +136,8 @@ fun PilotRoot() {
     }
     var menuOpen by remember { mutableStateOf(false) }
     var languageOpen by remember { mutableStateOf(false) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateResult by remember { mutableStateOf<Updates.Result?>(null) }
     var vmPickerOpen by remember { mutableStateOf(false) }
     var deviceChecks by remember { mutableStateOf<List<DeviceChecks.Check>>(emptyList()) }
     var deviceChecksLoaded by remember { mutableStateOf(false) }
@@ -148,6 +155,7 @@ fun PilotRoot() {
     var containers by remember { mutableStateOf<List<Library.Container>>(emptyList()) }
     var roms by remember { mutableStateOf<List<Library.Rom>>(emptyList()) }
     var reloadKey by remember { mutableStateOf(0) }
+    var containersLoaded by remember { mutableStateOf(false) }
     var targetVmId by remember { mutableStateOf(state.chatPhoneTargetId) }
     var pendingOpenVmId by remember { mutableStateOf<String?>(null) }
     var userTakeoverActive by remember { mutableStateOf(false) }
@@ -155,8 +163,10 @@ fun PilotRoot() {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                checksRefresh += 1
+    if (event == Lifecycle.Event.ON_RESUME) {
+    reloadKey += 1
+    state.syncScheduledTasks()
+    checksRefresh += 1
                 notificationsAllowed = hasNotificationPermission(context)
                 if (userTakeoverActive) {
                     userTakeoverActive = false
@@ -213,6 +223,7 @@ fun PilotRoot() {
         }
         containers = loadedContainers
         roms = loadedRoms
+        containersLoaded = true
     }
 
     // Open the display of a virtual phone as soon as a requested start finishes.
@@ -252,6 +263,23 @@ fun PilotRoot() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 (context as? Activity)?.recreate()
             }
+        }
+    }
+
+    fun checkForUpdates() {
+        if (updateChecking) {
+            toast("正在检查更新…")
+            return
+        }
+        updateChecking = true
+        menuOpen = false
+        toast("正在检查更新…")
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                Updates.check(PILOT_VERSION, roms.map { it.id }.toSet())
+            }
+            updateChecking = false
+            updateResult = result
         }
     }
 
@@ -406,6 +434,56 @@ fun PilotRoot() {
             ) {
                 toast("正在自动启动 ${vm.name}…")
             }
+        }
+    }
+
+    // An AlarmManager getActivity PendingIntent opens the assistant with a
+    // schedule id. Wait until history, containers and the target VM are ready,
+    // then run the saved prompt as a fresh conversation on that VM.
+    val pendingScheduleId = ScheduleLaunch.pendingId
+    LaunchedEffect(pendingScheduleId, containersLoaded, setupComplete, state.chatSending, slots, backStack, targetVmId) {
+        val scheduleId = pendingScheduleId ?: return@LaunchedEffect
+        if (!containersLoaded) return@LaunchedEffect
+        val schedule = state.scheduledTasks.firstOrNull { it.id == scheduleId }
+        if (schedule == null) {
+            ScheduleLaunch.pendingId = null
+            toast("定时任务不存在或已被删除")
+            return@LaunchedEffect
+        }
+        if (!schedule.enabled) {
+            ScheduleLaunch.pendingId = null
+            return@LaunchedEffect
+        }
+        if (!setupComplete) {
+            ScheduleLaunch.pendingId = null
+            toast("请先完成初始设置，再运行定时任务")
+            return@LaunchedEffect
+        }
+        val vm = containers.firstOrNull { it.id == schedule.targetVmId }
+        if (vm == null) {
+            ScheduleLaunch.pendingId = null
+            toast("定时任务绑定的虚拟手机已不存在")
+            return@LaunchedEffect
+        }
+        if (state.chatSending) return@LaunchedEffect
+        if (backStack.lastOrNull() != PilotScreen.ChatHome) backStack = listOf(PilotScreen.ChatHome)
+        menuOpen = false
+        if (targetVmId != vm.id) {
+            targetVmId = vm.id
+            state.setChatPhoneTarget(vm.id)
+        }
+        when (vmStateOf(slots, vm.id)) {
+            VmState.RUNNING -> {
+                if (state.chatMessages.isNotEmpty()) state.startNewConversation()
+                val error = state.sendChatMessage(schedule.prompt, emptyList(), vm.id)
+                state.markScheduledRun(schedule.id)
+                ScheduleLaunch.pendingId = null
+                toast(if (error == null) "正在执行定时任务：${schedule.title}" else "定时任务未执行：$error")
+            }
+            VmState.STOPPED -> {
+                if (beginStart(vm.id)) toast("定时任务：正在启动 ${vm.name}…")
+            }
+            else -> Unit
         }
     }
 
@@ -613,6 +691,12 @@ fun PilotRoot() {
                             toast("无法删除：请先停止虚拟手机")
                         }
                     },
+                    onSettings = { id ->
+                        context.startActivity(
+                            Intent(context, SettingsActivity::class.java)
+                                .putExtra(SettingsActivity.EXTRA_CONTAINER, id)
+                        )
+                    },
                     onHandToAi = { id ->
                         targetVmId = id
                         state.setChatPhoneTarget(id)
@@ -639,6 +723,29 @@ fun PilotRoot() {
                         if (!VmClient.deleteRom(id)) {
                             toast("无法删除 ROM：它可能仍被虚拟手机使用，或已有任务正在运行")
                         }
+                    },
+                )
+
+                PilotScreen.Templates -> PilotTemplatesScreen(
+                    state = state,
+                    containers = containers,
+                    defaultTargetId = targetVmId,
+                    onBack = {
+                        backStack = if (backStack.size > 1) backStack.dropLast(1) else listOf(PilotScreen.ChatHome)
+                    },
+                    onUsePrompt = { prompt ->
+                        state.pendingChatDraft = prompt
+                        backStack = listOf(PilotScreen.ChatHome)
+                        menuOpen = false
+                    },
+                )
+
+                PilotScreen.Schedules -> PilotSchedulesScreen(
+                    state = state,
+                    containers = containers,
+                    defaultTargetId = targetVmId,
+                    onBack = {
+                        backStack = if (backStack.size > 1) backStack.dropLast(1) else listOf(PilotScreen.ChatHome)
                     },
                 )
             }
@@ -718,9 +825,24 @@ fun PilotRoot() {
                     backStack = listOf(PilotScreen.ChatHome, PilotScreen.ModelsLocal)
                     menuOpen = false
                 }
+                DrawerItem(PilotIcons.File, "任务模板", "保存常用指令，一键填入或定时运行") {
+                    backStack = listOf(PilotScreen.ChatHome, PilotScreen.Templates)
+                    menuOpen = false
+                }
+                DrawerItem(PilotIcons.Clock, "定时任务", "按时间在虚拟手机上自动运行模板") {
+                    backStack = listOf(PilotScreen.ChatHome, PilotScreen.Schedules)
+                    menuOpen = false
+                }
                 DrawerItem(PilotIcons.Globe, "语言", "跟随系统 · 简体中文 · English") {
                     menuOpen = false
                     languageOpen = true
+                }
+                DrawerItem(
+                    PilotIcons.Refresh,
+                    if (updateChecking) "正在检查更新…" else "检查更新",
+                    "查看 GitHub 上的最新正式版",
+                ) {
+                    checkForUpdates()
                 }
                 DrawerItem(PilotIcons.Sparkle, "新手引导", "再看一次初次使用说明") {
                     backStack = listOf(PilotScreen.Onboarding)
@@ -732,7 +854,7 @@ fun PilotRoot() {
                 Text("原型说明", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5C7367))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "虚拟手机与 ROM 管理已接入机巧内置的运行时。本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件；API Key 加密保存在本机。支持工具调用的本地或云端模型可以真实打开或关闭应用、点击/长按、滑动、输入、调节音量和媒体控制，并直接进入常用系统设置栏目；对话页可直接开机或关机整台虚拟手机，模型也能实际启动或停止它（不是锁屏）；手机操作时左上角小窗会亮起彩色边框提示操作中，对话里会显示带任务计划与步骤进度的任务卡，卡片上可取消任务；点击「自己操作」时 AI 会先暂停、返回后继续，取消任务或关闭虚拟手机后发送「继续」可从已完成的步骤接着执行；购买、下单、付款、转账等动作会先弹出确认。云端服务或中转需要支持函数调用，不支持时会退回普通对话并说明未操作手机；通用危险操作确认和视觉读取仍在后续。",
+                    "虚拟手机与 ROM 管理使用机巧内置的 Nestbox 运行时；本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件，API Key 加密保存在本机。支持工具调用的模型可以开关应用、点击/长按、滑动、输入、调节音量和媒体控制，也能启动或停止整台虚拟手机（不是锁屏）。对话里的任务卡显示计划、步骤、进度和操作记录，任务暂停后可一键继续；回复支持流式输出和停止生成。付款、删除、发送、通话、账号、权限和密码/安全设置等操作会先弹出风险确认。侧栏提供任务模板、定时任务、对话备份与搜索、设备身份和检查更新；完整虚拟手机画面支持 Android 系统画中画。屏幕读取仍基于无障碍层级，不使用截图或视觉模型。",
                     fontSize = 10.5.sp,
                     lineHeight = 16.sp,
                     color = Color(0xFF7C9085),
@@ -762,6 +884,14 @@ fun PilotRoot() {
             current = AppLanguageStore.get(context),
             onSelect = ::chooseLanguage,
             onDismiss = { languageOpen = false },
+        )
+    }
+
+    updateResult?.let { result ->
+        PilotUpdateDialog(
+            result = result,
+            roms = roms,
+            onDismiss = { updateResult = null },
         )
     }
 

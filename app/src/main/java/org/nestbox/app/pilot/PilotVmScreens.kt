@@ -46,11 +46,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.nestbox.app.Library
+import org.nestbox.app.DeviceProfiles
 import org.nestbox.app.R
 import org.nestbox.app.VmClient
 import org.nestbox.app.VmJobs
@@ -289,6 +292,7 @@ fun PilotPhonesScreen(
     onCreate: (romId: String, name: String) -> Unit,
     onDelete: (String) -> Unit,
     onHandToAi: (String) -> Unit,
+    onSettings: (String) -> Unit,
 ) {
     var showCreate by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<Library.Container?>(null) }
@@ -349,6 +353,7 @@ fun PilotPhonesScreen(
                             onOpen = { onOpenDisplay(container.id) },
                             onHandToAi = { onHandToAi(container.id) },
                             onDeleteClick = { deleteTarget = container },
+                            onSettings = { onSettings(container.id) },
                         )
                         Spacer(Modifier.height(8.dp))
                     }
@@ -524,6 +529,7 @@ private fun VmCard(
     onOpen: () -> Unit,
     onHandToAi: () -> Unit,
     onDeleteClick: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val context = LocalContext.current
     val running = state == VmState.RUNNING
@@ -560,7 +566,8 @@ private fun VmCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${androidLabel(container.androidApi)} · ${container.screen.width}×${container.screen.height} · 系统镜像",
+                    "${androidLabel(container.androidApi)} · ${container.screen.width}×${container.screen.height} · " +
+                        DeviceProfiles.label(container.settings.deviceProfile),
                     fontSize = 10.sp,
                     lineHeight = 14.sp,
                     color = Color(0xFF80938A),
@@ -568,6 +575,17 @@ private fun VmCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
+            }
+            Spacer(Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onSettings)
+                    .semantics { contentDescription = "虚拟手机设置" },
+                contentAlignment = Alignment.Center,
+            ) {
+                PIcon(PilotIcons.Sliders, 18.dp, PilotColors.InkSoft)
             }
             Spacer(Modifier.width(6.dp))
             VmStatusPill(state)

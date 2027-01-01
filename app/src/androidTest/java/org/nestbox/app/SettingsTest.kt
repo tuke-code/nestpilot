@@ -99,7 +99,7 @@ class SettingsTest {
         rule.onNodeWithTag("settings-name").performTextReplacement("  Games ")
         rule.onNodeWithTag("settings-gpu").performClick()
         rule.onNodeWithText("Save").performClick()
-        rule.onNodeWithTag("settings-clipboard").performClick()
+        rule.onNodeWithTag("settings-clipboard").performScrollTo().performClick()
         rule.onNodeWithText("Save").performClick()
         rule.onNodeWithTag("screen-1440x2560@560").performScrollTo().performClick()
         rule.onNodeWithText("Save").performClick()

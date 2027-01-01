@@ -21,7 +21,11 @@ class UpdatesCheckTest {
         assertTrue("$r", r is Updates.Result.NoRelease || r is Updates.Result.Found)
         if (r is Updates.Result.Found) {
             assertTrue("$r", r.appUpdate)
-            assertEquals("ROMs without a build: $r", RomCatalog.entries.map { it.id }.toSet(), r.romBuilds.keys)
+            if (r.romsChecked) {
+                assertEquals("ROMs without a build: $r", RomCatalog.entries.map { it.id }.toSet(), r.romBuilds.keys)
+            } else {
+                assertTrue("fallback cannot list ROM builds", r.romBuilds.isEmpty() && r.unknownRoms.isEmpty())
+            }
         }
     }
 }

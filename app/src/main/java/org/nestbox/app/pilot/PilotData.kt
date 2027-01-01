@@ -35,7 +35,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -48,7 +50,7 @@ import javax.net.ssl.SSLException
 import kotlin.math.ceil
 import kotlin.math.min
 
-    const val PILOT_VERSION = "1.0.5"
+    const val PILOT_VERSION = "1.0.6"
 
 sealed interface DefaultModel {
     data class Local(val id: String) : DefaultModel
@@ -118,6 +120,7 @@ class PilotAppState(
     private val downloadJobs = ConcurrentHashMap<String, Job>()
     private val downloadConnections = ConcurrentHashMap<String, HttpURLConnection>()
     private val chatStore = ChatHistoryStore(chatHistoryFile)
+    private val automationStore = AutomationStore(appContext)
     private val chatLoad = chatStore.load(chatAttachmentDirectory)
     private val restoredChat = (chatLoad as? ChatHistoryStore.LoadResult.Loaded)?.history
 
@@ -156,6 +159,10 @@ class PilotAppState(
         private set
     var chatSending by mutableStateOf(false)
         private set
+    /** Prompt chosen on the templates screen, picked up by the chat composer. */
+    var pendingChatDraft by mutableStateOf<String?>(null)
+    val taskTemplates = mutableStateListOf<TaskTemplate>().apply { addAll(automationStore.loadTemplates()) }
+    val scheduledTasks = mutableStateListOf<ScheduledTask>().apply { addAll(automationStore.loadSchedules()) }
     private val phoneTaskPauseGate = PhoneTaskPauseGate()
     private var chatJob: Job? = null
     private var cancelRequested = false
@@ -780,6 +787,137 @@ class PilotAppState(
         return sendChatMessage("继续", emptyList(), phoneTarget)
     }
 
+    /** Saves a reusable prompt. Returns a user-facing error, or null when saved. */
+    fun saveTaskTemplate(name: String, prompt: String): String? {
+        if (taskTemplates.size >= AutomationCodec.MAX_TEMPLATES) {
+            return "最多保存 ${AutomationCodec.MAX_TEMPLATES} 个任务模板。"
+        }
+        val cleanName = AutomationCodec.normalizeName(name)
+        val cleanPrompt = prompt.trim()
+        if (cleanName.isEmpty()) return "请输入模板名称。"
+        if (cleanPrompt.isEmpty()) return "请输入指令内容。"
+        if (cleanPrompt.length > AutomationCodec.MAX_TEMPLATE_PROMPT) {
+            return "指令最多 ${AutomationCodec.MAX_TEMPLATE_PROMPT} 个字符。"
+        }
+        taskTemplates += TaskTemplate(
+            id = "tpl-${UUID.randomUUID()}",
+            name = cleanName,
+            prompt = cleanPrompt,
+            createdAt = System.currentTimeMillis(),
+        )
+        automationStore.saveTemplates(taskTemplates.toList())
+        return null
+    }
+
+    fun deleteTaskTemplate(id: String): Boolean {
+        val removed = taskTemplates.removeAll { it.id == id }
+        if (removed) automationStore.saveTemplates(taskTemplates.toList())
+        return removed
+    }
+
+    /** Schedules a saved template on one virtual phone. Returns a user-facing error or null. */
+    fun scheduleTask(
+        template: TaskTemplate,
+        targetVmId: String,
+        hour: Int,
+        minute: Int,
+        repeat: String,
+    ): String? {
+        if (scheduledTasks.size >= AutomationCodec.MAX_SCHEDULES) {
+            return "最多保存 ${AutomationCodec.MAX_SCHEDULES} 个定时任务。"
+        }
+        if (targetVmId.isBlank()) return "请先选择一台虚拟手机。"
+        if (hour !in 0..23 || minute !in 0..59) return "请选择有效的时间。"
+        if (repeat !in ScheduledTask.REPEATS) return "请选择运行频率。"
+        val now = System.currentTimeMillis()
+        val task = ScheduledTask(
+            id = "sch-${UUID.randomUUID()}",
+            templateId = template.id,
+            title = template.name,
+            prompt = template.prompt,
+            targetVmId = targetVmId,
+            hour = hour,
+            minute = minute,
+            repeat = repeat,
+            nextRunAt = ScheduledTask.nextScheduledRun(hour, minute, now),
+            enabled = true,
+            createdAt = now,
+        )
+        scheduledTasks += task
+        automationStore.saveSchedules(scheduledTasks.toList())
+        ScheduleAlarms.schedule(appContext, task)
+        return null
+    }
+
+    fun deleteScheduledTask(id: String): Boolean {
+        val removed = scheduledTasks.removeAll { it.id == id }
+        if (removed) {
+            ScheduleAlarms.cancel(appContext, id)
+            automationStore.saveSchedules(scheduledTasks.toList())
+        }
+        return removed
+    }
+
+    /** Turns a schedule on or off. Re-enabling an expired task picks its next future time. */
+    fun setScheduledTaskEnabled(id: String, enabled: Boolean): String? {
+        val index = scheduledTasks.indexOfFirst { it.id == id }
+        if (index < 0) return "找不到这个定时任务。"
+        val current = scheduledTasks[index]
+        val now = System.currentTimeMillis()
+        val updated = current.copy(
+            enabled = enabled,
+            nextRunAt = if (enabled && current.nextRunAt <= now) {
+                ScheduledTask.nextScheduledRun(current.hour, current.minute, now)
+            } else {
+                current.nextRunAt
+            },
+        )
+        scheduledTasks[index] = updated
+        automationStore.saveSchedules(scheduledTasks.toList())
+        if (enabled) ScheduleAlarms.schedule(appContext, updated) else ScheduleAlarms.cancel(appContext, id)
+        return null
+    }
+
+    /** Records an alarm that reached the app and prepares a daily task's next run. */
+    fun markScheduledRun(id: String): ScheduledTask? {
+        val index = scheduledTasks.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val now = System.currentTimeMillis()
+        val current = scheduledTasks[index]
+        val updated = if (current.isDaily) {
+            current.copy(
+                nextRunAt = ScheduledTask.nextScheduledRun(current.hour, current.minute, now),
+                lastRunAt = now,
+            )
+        } else {
+            current.copy(enabled = false, lastRunAt = now)
+        }
+        scheduledTasks[index] = updated
+        automationStore.saveSchedules(scheduledTasks.toList())
+        if (updated.enabled) ScheduleAlarms.schedule(appContext, updated) else ScheduleAlarms.cancel(appContext, id)
+        return updated
+    }
+
+    /**
+     * Re-arms saved alarms and moves daily tasks whose stored time is in the
+     * past to their next occurrence. Called when the assistant starts.
+     */
+    fun syncScheduledTasks() {
+        val now = System.currentTimeMillis()
+        var changed = false
+        for (index in scheduledTasks.indices) {
+            val task = scheduledTasks[index]
+            if (task.isDaily && task.nextRunAt <= now) {
+                scheduledTasks[index] = task.copy(
+                    nextRunAt = ScheduledTask.nextScheduledRun(task.hour, task.minute, now),
+                )
+                changed = true
+            }
+        }
+        if (changed) automationStore.saveSchedules(scheduledTasks.toList())
+        ScheduleAlarms.rescheduleAll(appContext, scheduledTasks.toList())
+    }
+
     /**
      * Adds the user turn and a pending assistant bubble, then performs the
      * request off the main thread. Returns a user-facing error if the message
@@ -958,6 +1096,19 @@ class PilotAppState(
         return null
     }
 
+    /** Renames a saved conversation without changing its messages or position. */
+    fun renameConversation(id: Long, title: String): String? {
+        if (chatSending) return "正在回复中，请稍候。"
+        val clean = title.trim().replace(Regex("\\s+"), " ").take(40)
+        if (clean.isEmpty()) return "名称不能为空。"
+        syncActiveConversation()
+        val index = chatConversations.indexOfFirst { it.id == id }
+        if (index < 0) return "找不到这段对话。"
+        chatConversations[index] = chatConversations[index].copy(title = clean)
+        persistChats()
+        return null
+    }
+
     /**
      * Creates a branch at an assistant reply. The original conversation is
      * kept in [chatConversations]; the new active branch contains every turn
@@ -1040,6 +1191,159 @@ class PilotAppState(
             exportedAt = System.currentTimeMillis(),
             english = isEnglishUi(appContext),
         )
+    }
+
+    /**
+     * Writes a ZIP with the same full history JSON and every referenced image
+     * file. The output stream is closed by the writer.
+     */
+    suspend fun exportChatBackup(output: OutputStream): Boolean {
+        if (chatSending) return false
+        syncActiveConversation()
+        val snapshot = ChatHistorySnapshot(
+            conversations = chatConversations.toList(),
+            activeConversationId = activeConversationId,
+            activePhoneTargetId = chatPhoneTargetId,
+            checkpoint = resumablePhoneTask,
+            activeTask = activePhoneTask,
+        )
+        return withContext(Dispatchers.IO) {
+            try {
+                ChatBackup.write(output, snapshot, chatAttachmentDirectory, System.currentTimeMillis())
+                true
+            } catch (e: Exception) {
+                Log.w("JiqiaoChatBackup", "could not write backup", e)
+                false
+            }
+        }
+    }
+
+    /**
+     * Unpacks and validates a backup into a private cache directory. Throws
+     * [ChatBackupException] with a user-facing reason when it is not a valid
+     * Jiqiao backup. The caller must eventually call [PendingChatBackup.discard].
+     */
+    internal suspend fun stageChatBackup(input: InputStream): PendingChatBackup {
+        val staging = File(appContext.cacheDir, "chat-backup-${UUID.randomUUID()}")
+        return withContext(Dispatchers.IO) { ChatBackup.stage(input, staging) }
+    }
+
+    /**
+     * Merges or replaces conversations with a previously staged backup.
+     * Images are copied under fresh names first; the visible state changes only
+     * on the main thread and only when no reply is in progress. Returns a
+     * user-facing error or null on success.
+     */
+    internal suspend fun importChatBackup(
+        pending: PendingChatBackup,
+        merge: Boolean,
+        keepAttachmentPaths: Set<String> = emptySet(),
+    ): String? {
+        if (chatSending) return "正在回复中，请稍候。"
+        val prepared = try {
+            withContext(Dispatchers.IO) {
+                val copied = ChatBackup.copyImages(pending, chatAttachmentDirectory)
+                val snapshot = ChatBackup.withImagePaths(pending.snapshot, copied)
+                Triple(snapshot, copied, copied.values.map { File(it) }.toList())
+            }
+        } catch (e: ChatBackupException) {
+            return e.message ?: "无法导入备份。"
+        } catch (e: Exception) {
+            Log.w("JiqiaoChatBackup", "could not copy backup images", e)
+            return "无法导入备份：${e.message ?: "无法写入图片"}"
+        }
+        val imported = prepared.first
+        var wasSending = false
+        val error = withContext(Dispatchers.Main.immediate) {
+            if (chatSending) {
+                wasSending = true
+                return@withContext "正在回复中，请稍候。"
+            }
+            if (merge) {
+                mergeImportedConversations(imported, keepAttachmentPaths)
+            } else {
+                replaceWithImportedConversations(imported, keepAttachmentPaths)
+            }
+            null
+        }
+        if (wasSending) {
+            withContext(Dispatchers.IO) {
+                prepared.third.forEach { runCatching { it.delete() } }
+            }
+        }
+        return error
+    }
+
+    private fun mergeImportedConversations(imported: ChatHistorySnapshot, keepAttachmentPaths: Set<String>) {
+        syncActiveConversation()
+        val now = System.currentTimeMillis()
+        var order = 0
+        for (conversation in imported.conversations) {
+            val messages = conversation.messages.map { message ->
+                message.copy(
+                    id = nextChatMessageId++,
+                    pending = false,
+                    progress = null,
+                )
+            }
+            if (messages.isEmpty()) continue
+            val title = uniqueConversationTitle(conversation.title.ifBlank { "导入的对话" })
+            chatConversations += ChatConversation(
+                id = nextConversationId++,
+                title = title,
+                messages = messages,
+                updatedAt = now - order,
+            )
+            order++
+        }
+        persistChats()
+        if (!chatSaveFailed) pruneUnreferencedImages(keepAttachmentPaths)
+    }
+
+    private fun replaceWithImportedConversations(imported: ChatHistorySnapshot, keepAttachmentPaths: Set<String>) {
+        val conversationIds = HashMap<Long, Long>()
+        val messageIds = HashMap<Long, Long>()
+        chatConversations.clear()
+        chatMessages.clear()
+        resumablePhoneTask = null
+        activePhoneTask = null
+        activeTaskOwner = null
+        phoneTask = null
+        for (conversation in imported.conversations) {
+            val newConversationId = nextConversationId++
+            conversationIds[conversation.id] = newConversationId
+            val messages = conversation.messages.map { message ->
+                val newMessageId = nextChatMessageId++
+                messageIds[message.id] = newMessageId
+                message.copy(
+                    id = newMessageId,
+                    pending = false,
+                    progress = null,
+                )
+            }
+            chatConversations += ChatConversation(
+                id = newConversationId,
+                title = conversation.title.ifBlank { "导入的对话" },
+                messages = messages,
+                updatedAt = conversation.updatedAt,
+            )
+        }
+        resumablePhoneTask = imported.checkpoint?.let { checkpoint ->
+            val conversation = conversationIds[checkpoint.conversationId]
+            val assistant = checkpoint.assistantId?.let { messageIds[it] }
+            if (conversation == null || (checkpoint.assistantId != null && assistant == null)) {
+                null
+            } else {
+                checkpoint.copy(conversationId = conversation, assistantId = assistant)
+            }
+        }
+        chatPhoneTargetId = imported.activePhoneTargetId
+        activeConversationId = conversationIds[imported.activeConversationId]
+            ?: chatConversations.maxByOrNull { it.updatedAt }?.id
+            ?: nextConversationId++
+        chatMessages.addAll(chatConversations.firstOrNull { it.id == activeConversationId }?.messages.orEmpty())
+        persistChats()
+        if (!chatSaveFailed) pruneUnreferencedImages(keepAttachmentPaths)
     }
 
     private fun conversationTitle(messages: List<ChatMessage>): String {

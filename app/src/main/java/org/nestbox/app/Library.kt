@@ -240,6 +240,11 @@ object Library {
         val gpsLng: Double = 116.4074,
         /** The simulated position's altitude in metres, -1000 to 20000. */
         val gpsAlt: Double = 43.5,
+        /**
+         * The identity reported to guest apps, one of [DeviceProfiles.profiles].
+         * The original image identity is the default. Takes effect at the next start.
+         */
+        val deviceProfile: String = DEVICE_PROFILE_DEFAULT,
     ) {
         companion object {
             const val BATTERY_HOST = "host"
@@ -251,6 +256,7 @@ object Library {
             const val GPS_OFF = "off"
             const val GPS_SIMULATED = "simulated"
             const val GPS_HOST = "host"
+            const val DEVICE_PROFILE_DEFAULT = "nestbox"
         }
     }
 
@@ -331,6 +337,7 @@ object Library {
             gpsLat = parseCoordinate(s.opt("gpsLat"), 39.9042, -90.0, 90.0),
             gpsLng = parseCoordinate(s.opt("gpsLng"), 116.4074, -180.0, 180.0),
             gpsAlt = parseCoordinate(s.opt("gpsAlt"), 43.5, -1000.0, 20_000.0),
+            deviceProfile = DeviceProfiles.normalize(s.optString("deviceProfile", Settings.DEVICE_PROFILE_DEFAULT)),
         )
     }
 
@@ -406,7 +413,8 @@ object Library {
                 .put("gps", settings.gps)
                 .put("gpsLat", settings.gpsLat.coerceIn(-90.0, 90.0))
                 .put("gpsLng", settings.gpsLng.coerceIn(-180.0, 180.0))
-                .put("gpsAlt", settings.gpsAlt.coerceIn(-1000.0, 20_000.0)),
+                .put("gpsAlt", settings.gpsAlt.coerceIn(-1000.0, 20_000.0))
+                .put("deviceProfile", DeviceProfiles.normalize(settings.deviceProfile)),
         )
         j.put("display", displayJson(screen))
         writeJson(dir, j)

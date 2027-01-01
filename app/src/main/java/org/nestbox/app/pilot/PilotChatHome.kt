@@ -44,6 +44,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -97,8 +98,11 @@ fun PilotChatHomeScreen(
     val draftAttachments = remember { mutableStateListOf<ChatAttachment>() }
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
+    var showTemplateSheet by remember { mutableStateOf(false) }
+    var showSaveDraftTemplate by remember { mutableStateOf(false) }
     var showConversationSheet by remember { mutableStateOf(false) }
     var pendingExportText by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<PendingChatBackup?>(null) }
     var importing by remember { mutableStateOf(false) }
     var statsMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var actionLogMessageId by remember { mutableStateOf<Long?>(null) }
@@ -115,6 +119,12 @@ fun PilotChatHomeScreen(
         }
     }
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
+
+    LaunchedEffect(state.pendingChatDraft) {
+        val pending = state.pendingChatDraft ?: return@LaunchedEffect
+        state.pendingChatDraft = null
+        draft = pending
+    }
 
     fun toast(message: String) {
         showPilotToast(context, message)
@@ -162,6 +172,45 @@ fun PilotChatHomeScreen(
                     }
                 }
                 toast(if (saved) "已导出全部对话" else "导出失败，请检查存储空间。")
+            }
+        }
+    }
+
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val saved = try {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    state.exportChatBackup(output)
+                } ?: false
+            } catch (_: Exception) {
+                false
+            }
+            toast(if (saved) "已导出备份（对话和图片）" else "备份导出失败，请检查存储空间。")
+        }
+    }
+
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        showConversationSheet = false
+        scope.launch {
+            try {
+                val pending = context.contentResolver.openInputStream(uri)?.use { input ->
+                    state.stageChatBackup(input)
+                }
+                if (pending == null) {
+                    toast("无法读取备份文件。")
+                } else {
+                    pendingImport = pending
+                }
+            } catch (e: ChatBackupException) {
+                toast(e.message ?: "这不是有效的机巧备份。")
+            } catch (_: Exception) {
+                toast("无法读取备份文件。")
             }
         }
     }
@@ -480,6 +529,7 @@ fun PilotChatHomeScreen(
                 canSend = (draft.isNotBlank() || draftAttachments.isNotEmpty()) && !importing,
                 sending = state.chatSending,
                 onPlus = { showAttachmentSheet = true },
+                onTemplates = { showTemplateSheet = true },
                 onModel = { showModelSheet = true },
                 onSend = { send() },
                 onStop = { state.cancelChatTask() },
@@ -525,6 +575,41 @@ fun PilotChatHomeScreen(
                 },
             )
         }
+    }
+
+    if (showTemplateSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showTemplateSheet = false },
+            containerColor = PilotColors.Paper,
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        ) {
+            TaskTemplatesSheet(
+                state = state,
+                draftPrompt = draft,
+                onUse = { prompt ->
+                    draft = prompt
+                    showTemplateSheet = false
+                    toast("已填入任务模板")
+                },
+                onSaveDraft = { showSaveDraftTemplate = true },
+                onClose = { showTemplateSheet = false },
+            )
+        }
+    }
+    if (showSaveDraftTemplate) {
+        val guessedName = draft.lineSequence()
+            .firstOrNull { it.isNotBlank() }
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            ?.take(20)
+            .orEmpty()
+        TemplateEditorDialog(
+            state = state,
+            initialName = guessedName,
+            initialPrompt = draft,
+            onSaved = { showSaveDraftTemplate = false },
+            onDismiss = { showSaveDraftTemplate = false },
+        )
     }
 
     if (showConversationSheet) {
@@ -576,8 +661,105 @@ fun PilotChatHomeScreen(
                         exportLauncher.launch(chatExportFileName())
                     }
                 },
+                onBackup = {
+                    if (state.chatConversations.isEmpty()) {
+                        toast("没有可备份的对话。")
+                    } else {
+                        showConversationSheet = false
+                        backupExportLauncher.launch(chatBackupFileName())
+                    }
+                },
+                onImport = {
+                    showConversationSheet = false
+                    backupImportLauncher.launch(
+                        arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"),
+                    )
+                },
+                onRename = { id, title -> state.renameConversation(id, title) },
             )
         }
+    }
+
+    pendingImport?.let { backup ->
+        var importBusy by remember(backup) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = {
+                if (!importBusy) {
+                    backup.discard()
+                    pendingImport = null
+                }
+            },
+            containerColor = PilotColors.Surface,
+            title = { Text("导入聊天备份") },
+            text = {
+                Column {
+                    Text(
+                        "备份包含 ${backup.snapshot.conversations.size} 段对话、${backup.imageCount} 张图片。",
+                        style = PilotType.BodySmall,
+                        translate = false,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text("合并导入：保留当前对话，把备份中的对话作为新对话加入。", style = PilotType.BodySmall)
+                    Spacer(Modifier.height(5.dp))
+                    Text("覆盖恢复：用备份替换当前全部对话和任务检查点。此操作无法撤销。", style = PilotType.BodySmall, color = PilotColors.Coral)
+                }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(
+                        enabled = !importBusy,
+                        onClick = {
+                            scope.launch {
+                                importBusy = true
+                                val error = state.importChatBackup(
+                                    backup,
+                                    merge = true,
+                                    keepAttachmentPaths = draftAttachments.mapNotNull { it.path.takeIf { p -> p.isNotBlank() } }.toSet(),
+                                )
+                                if (error == null) {
+                                    backup.discard()
+                                    pendingImport = null
+                                    toast("已合并导入备份")
+                                } else {
+                                    toast(error)
+                                    importBusy = false
+                                }
+                            }
+                        },
+                    ) { Text("合并导入", color = PilotColors.PrimaryDeep, fontWeight = FontWeight.Bold) }
+                    TextButton(
+                        enabled = !importBusy,
+                        onClick = {
+                            scope.launch {
+                                importBusy = true
+                                val error = state.importChatBackup(
+                                    backup,
+                                    merge = false,
+                                    keepAttachmentPaths = draftAttachments.mapNotNull { it.path.takeIf { p -> p.isNotBlank() } }.toSet(),
+                                )
+                                if (error == null) {
+                                    backup.discard()
+                                    pendingImport = null
+                                    toast("已恢复备份")
+                                } else {
+                                    toast(error)
+                                    importBusy = false
+                                }
+                            }
+                        },
+                    ) { Text("覆盖恢复", color = PilotColors.Coral, fontWeight = FontWeight.Bold) }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !importBusy,
+                    onClick = {
+                        backup.discard()
+                        pendingImport = null
+                    },
+                ) { Text("取消", color = PilotColors.Muted) }
+            },
+        )
     }
 
     statsMessage?.let { message ->
@@ -611,9 +793,26 @@ private fun ConversationBranchesSheet(
     onDelete: (Long) -> Unit,
     onClearAll: () -> Unit,
     onExport: () -> Unit,
+    onBackup: () -> Unit,
+    onImport: () -> Unit,
+    onRename: (Long, String) -> String?,
 ) {
+    val context = LocalContext.current
     var deleteTarget by remember { mutableStateOf<ChatConversation?>(null) }
     var confirmClearAll by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<ChatConversation?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    val needle = query.trim()
+    val ordered = state.chatConversations.sortedByDescending { it.updatedAt }
+    val visible = if (needle.isEmpty()) {
+        ordered
+    } else {
+        ordered.filter { conversation ->
+            conversation.title.contains(needle, ignoreCase = true) ||
+                conversation.messages.any { it.text.contains(needle, ignoreCase = true) }
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -636,13 +835,61 @@ private fun ConversationBranchesSheet(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xFFF0F4F2))
+                .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PIcon(PilotIcons.Search, 16.dp, PilotColors.Muted)
+            Spacer(Modifier.width(6.dp))
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it.take(80) },
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 12.5.sp, color = PilotColors.Ink),
+                cursorBrush = SolidColor(PilotColors.Primary),
+                modifier = Modifier.weight(1f),
+                decorationBox = { inner ->
+                    Box {
+                        if (query.isEmpty()) {
+                            Text(
+                                "搜索标题或消息内容",
+                                fontSize = 12.5.sp,
+                                color = PilotColors.Faint,
+                            )
+                        }
+                        inner()
+                    }
+                },
+            )
+            if (query.isNotEmpty()) {
+                RoundIconButton(
+                    icon = PilotIcons.Close,
+                    contentDescription = "清空搜索",
+                    onClick = { query = "" },
+                    size = 28.dp,
+                    iconSize = 14.dp,
+                    tint = PilotColors.Muted,
+                )
+            }
+        }
         if (state.chatConversations.isEmpty()) {
             Text(
                 "还没有已保存的对话。先发送一条消息，再从回复下方创建分支。",
                 style = PilotType.BodySmall,
             )
+        } else if (visible.isEmpty()) {
+            Text(
+                "没有匹配「$needle」的对话。",
+                style = PilotType.BodySmall,
+                translate = false,
+            )
         } else {
-            state.chatConversations.sortedByDescending { it.updatedAt }.forEach { conversation ->
+            visible.forEach { conversation ->
                 val active = conversation.id == state.activeConversationId
                 val isBranch = conversation.title.startsWith("分支")
                 val shape = RoundedCornerShape(15.dp)
@@ -701,6 +948,17 @@ private fun ConversationBranchesSheet(
                     Spacer(Modifier.width(2.dp))
                     if (!state.chatSending) {
                         RoundIconButton(
+                            icon = PilotIcons.Edit,
+                            contentDescription = "重命名对话：${conversation.title}",
+                            onClick = {
+                                renameText = conversation.title
+                                renameTarget = conversation
+                            },
+                            size = 30.dp,
+                            iconSize = 15.dp,
+                            tint = PilotColors.Muted,
+                        )
+                        RoundIconButton(
                             icon = PilotIcons.Delete,
                             contentDescription = "删除对话：${conversation.title}",
                             onClick = { deleteTarget = conversation },
@@ -712,8 +970,8 @@ private fun ConversationBranchesSheet(
                 }
             }
         }
+        Spacer(Modifier.height(6.dp))
         if (state.chatConversations.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -731,6 +989,37 @@ private fun ConversationBranchesSheet(
                     )
                 }
                 TextButton(
+                    onClick = onBackup,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        "备份 ZIP",
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = PilotColors.PrimaryDeep,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(
+                onClick = onImport,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    "导入备份",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = PilotColors.PrimaryDeep,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            if (state.chatConversations.isNotEmpty()) {
+                TextButton(
                     onClick = { confirmClearAll = true },
                     modifier = Modifier.weight(1f),
                 ) {
@@ -743,15 +1032,15 @@ private fun ConversationBranchesSheet(
                     )
                 }
             }
-            Text(
-                "导出为 Markdown 文本，图片文件不包含在导出中。",
-                fontSize = 9.5.sp,
-                lineHeight = 14.sp,
-                color = PilotColors.Muted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
+        Text(
+            "Markdown 导出为纯文本，不含图片文件；ZIP 备份包含对话、操作记录和图片，可在「导入备份」中恢复。",
+            fontSize = 9.5.sp,
+            lineHeight = 14.sp,
+            color = PilotColors.Muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(Modifier.height(8.dp))
     }
 
@@ -795,6 +1084,43 @@ private fun ConversationBranchesSheet(
             },
             dismissButton = {
                 TextButton(onClick = { confirmClearAll = false }) {
+                    Text("取消", color = PilotColors.Muted)
+                }
+            },
+            containerColor = PilotColors.Surface,
+        )
+    }
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("重命名对话") },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it.take(40) },
+                    label = { Text("对话名称") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = renameText.isNotBlank() && !state.chatSending,
+                    onClick = {
+                        val error = onRename(target.id, renameText)
+                        if (error == null) {
+                            renameTarget = null
+                            showPilotToast(context, "已重命名对话")
+                        } else {
+                            showPilotToast(context, error)
+                        }
+                    },
+                ) {
+                    Text("保存", color = PilotColors.PrimaryDeep, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) {
                     Text("取消", color = PilotColors.Muted)
                 }
             },
@@ -1227,6 +1553,7 @@ private fun RealChatComposer(
     canSend: Boolean,
     sending: Boolean,
     onPlus: () -> Unit,
+    onTemplates: () -> Unit,
     onModel: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -1283,6 +1610,17 @@ private fun RealChatComposer(
             ) {
                 PIcon(PilotIcons.Plus, 21.dp, PilotColors.InkSoft, "添加附件")
             }
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFF0F4F2))
+                    .clickable(enabled = modelEnabled, onClick = onTemplates),
+                contentAlignment = Alignment.Center,
+            ) {
+                PIcon(PilotIcons.File, 18.dp, if (modelEnabled) PilotColors.InkSoft else PilotColors.Faint, "任务模板")
+            }
             if (importing) {
                 Spacer(Modifier.width(6.dp))
                 CircularProgressIndicator(
@@ -1329,6 +1667,114 @@ private fun RealChatComposer(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TaskTemplatesSheet(
+    state: PilotAppState,
+    draftPrompt: String,
+    onUse: (String) -> Unit,
+    onSaveDraft: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(start = 18.dp, end = 18.dp, bottom = 26.dp),
+    ) {
+        Text(
+            "任务模板",
+            style = PilotType.PageTitle,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "点击模板填入输入框，发送前仍可修改。也可在侧栏的「任务模板」中管理或定时运行。",
+            fontSize = 10.5.sp,
+            lineHeight = 15.sp,
+            color = PilotColors.Muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(14.dp))
+        if (state.taskTemplates.isEmpty()) {
+            Text(
+                "还没有保存的模板。在输入框写好指令后，回到这里即可保存。",
+                style = PilotType.BodySmall,
+            )
+        } else {
+            state.taskTemplates.sortedByDescending { it.createdAt }.forEach { template ->
+                val shape = RoundedCornerShape(15.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 7.dp)
+                        .clip(shape)
+                        .background(PilotColors.Surface)
+                        .border(1.dp, PilotColors.Line, shape)
+                        .clickable { onUse(template.prompt) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(Color(0xFFF0F4F2)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PIcon(PilotIcons.File, 16.dp, PilotColors.InkSoft)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            template.name,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PilotColors.Ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            translate = false,
+                        )
+                        Text(
+                            template.prompt,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            color = PilotColors.Muted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            translate = false,
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    PIcon(PilotIcons.ChevronRight, 15.dp, PilotColors.Muted)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        TextButton(
+            onClick = onSaveDraft,
+            enabled = draftPrompt.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                "把当前草稿保存为模板",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (draftPrompt.isNotBlank()) PilotColors.PrimaryDeep else PilotColors.Faint,
+            )
+        }
+        TextButton(
+            onClick = onClose,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        ) {
+            Text("关闭窗口", fontSize = 12.sp, color = PilotColors.Muted)
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 

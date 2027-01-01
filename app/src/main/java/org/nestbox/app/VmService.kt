@@ -458,6 +458,17 @@ open class VmService : Service() {
             finish()
             return
         }
+        val deviceSettings = Library.settings(dir)
+        if (!DeviceProfiles.prepare(dir, deviceSettings.deviceProfile)) {
+            Log.e(Vm.TAG, "guest $id: cannot apply device profile ${deviceSettings.deviceProfile}")
+            synchronized(lock) {
+                machine.failedToStart(getString(R.string.vm_device_profile_failed))
+            }
+            ContainerLock.release(id)
+            publish()
+            finish()
+            return
+        }
         val log = File(dir, "log").apply { mkdirs() }
         // The renderer has to be up before the guest's surfaceflinger asks
         // for it. On the phone's GPU if the setting allows it and the GPU can

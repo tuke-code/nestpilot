@@ -137,6 +137,31 @@ class PilotEnglishCopyTest {
     }
 
     @Test
+    fun translatesAutomationBackupAndUpdateCopy() {
+        assertEquals("Task templates", PilotEnglishCopy.translate("任务模板"))
+        assertEquals("Scheduled tasks", PilotEnglishCopy.translate("定时任务"))
+        assertEquals("2 saved", PilotEnglishCopy.translate("2 个已保存"))
+        assertEquals("3 scheduled", PilotEnglishCopy.translate("3 个已设置"))
+        assertEquals("Delete template: Morning check-in", PilotEnglishCopy.translate("删除模板：Morning check-in"))
+        assertEquals("Merge", PilotEnglishCopy.translate("合并导入"))
+        assertEquals("Replace all", PilotEnglishCopy.translate("覆盖恢复"))
+        assertEquals("Import backup", PilotEnglishCopy.translate("导入备份"))
+        assertEquals("Close", PilotEnglishCopy.translate("关闭窗口"))
+        assertEquals(
+            "The backup contains 2 conversations and 3 images.",
+            PilotEnglishCopy.translate("备份包含 2 段对话、3 张图片。"),
+        )
+        assertEquals("Rename conversation: Battery task", PilotEnglishCopy.translate("重命名对话：Battery task"))
+        assertEquals("Search titles and messages", PilotEnglishCopy.translate("搜索标题或消息内容"))
+        assertEquals("Next run: 1月1日 21:55", PilotEnglishCopy.translate("下次运行：1月1日 21:55"))
+        assertEquals("Check failed: HTTP 500", PilotEnglishCopy.translate("检查失败：HTTP 500"))
+        assertEquals(
+            "New version 1.0.7 is available (current 1.0.6).",
+            PilotEnglishCopy.translate("发现新版本 1.0.7（当前 1.0.6）。"),
+        )
+    }
+
+    @Test
     fun leavesUnknownContentAndNamesAlone() {
         assertEquals("My Pixel", PilotEnglishCopy.translate("My Pixel"))
         assertEquals("Hello from the model", PilotEnglishCopy.translate("Hello from the model"))

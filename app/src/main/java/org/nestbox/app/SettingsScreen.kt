@@ -80,6 +80,7 @@ fun SettingsScreen(state: SettingsState, actions: SettingsActions, modifier: Mod
     var gpsLat by remember(c.id) { mutableStateOf(c.settings.gpsLat) }
     var gpsLng by remember(c.id) { mutableStateOf(c.settings.gpsLng) }
     var gpsAlt by remember(c.id) { mutableStateOf(c.settings.gpsAlt) }
+    var deviceProfile by remember(c.id) { mutableStateOf(DeviceProfiles.normalize(c.settings.deviceProfile)) }
     var screen by remember(c.id) { mutableStateOf(c.screen) }
     val settings = Library.Settings(
         gpu = gpu, clipboard = clipboard, microphone = microphone, mixSound = mixSound, sensors = sensors,
@@ -89,6 +90,7 @@ fun SettingsScreen(state: SettingsState, actions: SettingsActions, modifier: Mod
         angle = angle,
         battery = battery, batteryLevel = batteryLevel, batteryCharging = batteryCharging,
         gps = gps, gpsLat = gpsLat, gpsLng = gpsLng, gpsAlt = gpsAlt,
+        deviceProfile = deviceProfile,
     )
     val changed = name.trim() != c.name || settings != c.settings || screen != c.screen
 
@@ -237,6 +239,14 @@ fun SettingsScreen(state: SettingsState, actions: SettingsActions, modifier: Mod
                 )
             }
 
+            SectionHeading(stringResource(R.string.settings_device_title))
+            Text(
+                stringResource(R.string.settings_device_detail),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            DeviceProfileChoice(deviceProfile) { deviceProfile = it }
+
             SectionHeading(stringResource(R.string.settings_logs_title))
             Text(
                 stringResource(R.string.settings_logs_note),
@@ -277,6 +287,41 @@ private fun SwitchRow(title: String, detail: String, checked: Boolean, tag: Stri
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.testTag(tag))
+    }
+}
+
+/**
+ * The guest identity as radio buttons, tagged `device-profile-<id>`. Only the
+ * selected profile's properties are added to the original manifest at start;
+ * hardware, ABI and emulator properties keep the image's values.
+ */
+@Composable
+private fun DeviceProfileChoice(selected: String, onSelect: (String) -> Unit) {
+    Column {
+        for (profile in DeviceProfiles.profiles) {
+            val title = if (profile.id == DeviceProfiles.DEFAULT_ID) {
+                stringResource(R.string.settings_device_default_title)
+            } else {
+                profile.label
+            }
+            val detail = if (profile.id == DeviceProfiles.DEFAULT_ID) {
+                stringResource(R.string.settings_device_default_detail)
+            } else {
+                profile.detail
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+                    .selectable(selected = profile.id == selected, onClick = { onSelect(profile.id) })
+                    .testTag("device-profile-${profile.id}"),
+            ) {
+                RadioButton(selected = profile.id == selected, onClick = { onSelect(profile.id) })
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(title, style = MaterialTheme.typography.bodyLarge)
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
     }
 }
 

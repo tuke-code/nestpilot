@@ -87,6 +87,42 @@ class UpdatesTest {
         assertTrue(Updates.check("0.1.0", emptySet()) { throw java.io.IOException("offline") } is Updates.Result.Failed)
     }
 
+    private val atom = """
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <id>tag:github.com,2008:Repository/1/v1.0.1</id>
+            <link rel="alternate" type="text/html" href="https://github.com/tuke-code/nestpilot/releases/tag/v1.0.1"/>
+            <title>Jiqiao 1.0.1</title>
+          </entry>
+        </feed>
+    """.trimIndent()
+    private val releasesAtom = "https://github.com/tuke-code/nestpilot/releases.atom"
+
+    @Test
+    fun rateLimitedApiFallsBackToPublicReleaseFeed() {
+        val asked = ArrayList<String>()
+        val result = Updates.check("0.9.0", setOf("nbox-7-1-arm64")) { url ->
+            asked += url
+            when (url) {
+                latest -> 403 to ""
+                releasesAtom -> 200 to atom
+                else -> 404 to ""
+            }
+        }
+        result as Updates.Result.Found
+        assertEquals("1.0.1", result.release.version)
+        assertEquals("https://github.com/tuke-code/nestpilot/releases/tag/v1.0.1", result.release.page)
+        assertTrue(result.appUpdate)
+        assertTrue(result.romBuilds.isEmpty())
+        assertFalse(result.romsChecked)
+        assertEquals(listOf(latest, releasesAtom), asked)
+
+        val failed = Updates.check("0.9.0", emptySet()) { url ->
+            if (url == latest) 429 to "" else 404 to ""
+        }
+        assertTrue(failed is Updates.Result.Failed)
+    }
+
     @Test
     fun romUpdates() {
         val builds = mapOf("a" to "2026.12.25.2134")
