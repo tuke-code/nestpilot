@@ -56,7 +56,8 @@ class DeviceProfilesTest {
         val samsungProps = samsung.getJSONObject("boot_props")
         assertEquals("SM-N9810", samsungProps.getString("ro.product.model"))
         assertEquals("RFCN702N0TW", samsungProps.getString("ro.serialno"))
-        assertEquals("1", samsungProps.getString("ro.boot.qemu"))
+        assertEquals("0", samsungProps.getString("ro.boot.qemu"))
+        assertEquals("0", samsungProps.getString("ro.kernel.qemu"))
         assertEquals("ranchu", samsungProps.getString("ro.hardware"))
         assertEquals("ROM", samsung.getString("name"))
         assertTrue(File(dir, "rom.base.json").isFile)
@@ -125,6 +126,9 @@ class DeviceProfilesTest {
         for (profile in DeviceProfiles.profiles.filter { it.id != DeviceProfiles.DEFAULT_ID }) {
             assertEquals("${profile.id} debuggable", "0", profile.props["ro.debuggable"])
             assertEquals("${profile.id} adb secure", "1", profile.props["ro.adb.secure"])
+            assertEquals("${profile.id} boot qemu", "0", profile.props["ro.boot.qemu"])
+            assertEquals("${profile.id} kernel qemu", "0", profile.props["ro.kernel.qemu"])
+            assertEquals("${profile.id} logcat boot flag", "-bkernel", profile.props["ro.boot.logcat"])
             assertEquals("${profile.id} characteristics", "phone", profile.props["ro.build.characteristics"])
             assertTrue("${profile.id} build.product", !profile.props["ro.build.product"].isNullOrBlank())
             for (value in profile.props.values) {
@@ -327,6 +331,29 @@ class DeviceProfilesTest {
 
         // A container without the known files is harmless.
         assertTrue(DeviceProfiles.applyImageProperties(temp.newFolder("no-guest"), DeviceProfiles.find("oneplus_8")))
+    }
+
+    @Test
+    fun qemuInitScriptIsPatchedAndRestoredForProfiles() {
+        val dir = temp.newFolder("qemu-init")
+        val root = File(dir, "root")
+        val relative = "vendor/etc/init/hw/init.ranchu.rc"
+        val script = File(root, relative)
+        script.parentFile!!.mkdirs()
+        val original = "on early-init\n    setprop ro.kernel.qemu 1\n    # setprop ro.kernel.qemu 1\non init\n    start qemu-props\n"
+        script.writeText(original)
+
+        assertTrue(DeviceProfiles.applyImageProperties(dir, DeviceProfiles.find("samsung_note20")))
+        val patched = script.readText()
+        assertTrue(patched.contains("\n    setprop ro.kernel.qemu 0\n"))
+        assertTrue(patched.contains("# setprop ro.kernel.qemu 1"))
+        assertTrue(File(dir, ".device-base/image-props/$relative").isFile)
+
+        assertTrue(DeviceProfiles.applyImageProperties(dir, DeviceProfiles.find("xiaomi_12x")))
+        assertTrue(script.readText().contains("\n    setprop ro.kernel.qemu 0\n"))
+
+        assertTrue(DeviceProfiles.applyImageProperties(dir, DeviceProfiles.find(null)))
+        assertEquals(original, script.readText())
     }
 
     @Test

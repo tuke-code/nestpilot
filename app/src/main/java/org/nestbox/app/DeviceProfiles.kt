@@ -55,6 +55,7 @@ object DeviceProfiles {
         "vendor/odm_dlkm/etc/build.prop",
         "odm_dlkm/etc/build.prop",
     )
+    private const val QEMU_INIT_SCRIPT = "vendor/etc/init/hw/init.ranchu.rc"
 
     data class Profile(
         val id: String,
@@ -132,6 +133,9 @@ object DeviceProfiles {
                 "ro.build.characteristics" to "phone",
                 "ro.debuggable" to "0",
                 "ro.adb.secure" to "1",
+                "ro.boot.qemu" to "0",
+                "ro.kernel.qemu" to "0",
+                "ro.boot.logcat" to "-bkernel",
                 "ro.vendor.build.security_patch" to "2025-03-01",
                 "ro.build.fingerprint" to SAMSUNG_FINGERPRINT,
                 "ro.product.build.fingerprint" to SAMSUNG_QSSI_FINGERPRINT,
@@ -196,6 +200,9 @@ object DeviceProfiles {
                 "ro.build.characteristics" to "phone",
                 "ro.debuggable" to "0",
                 "ro.adb.secure" to "1",
+                "ro.boot.qemu" to "0",
+                "ro.kernel.qemu" to "0",
+                "ro.boot.logcat" to "-bkernel",
                 "ro.vendor.build.security_patch" to "2024-10-01",
                 "ro.build.fingerprint" to XIAOMI_FINGERPRINT,
                 "ro.product.build.fingerprint" to XIAOMI_PRODUCT_FINGERPRINT,
@@ -260,6 +267,9 @@ object DeviceProfiles {
                 "ro.build.characteristics" to "phone",
                 "ro.debuggable" to "0",
                 "ro.adb.secure" to "1",
+                "ro.boot.qemu" to "0",
+                "ro.kernel.qemu" to "0",
+                "ro.boot.logcat" to "-bkernel",
                 "ro.vendor.build.security_patch" to "2024-04-05",
                 "ro.build.fingerprint" to ONEPLUS_FINGERPRINT,
                 "ro.product.build.fingerprint" to ONEPLUS_FINGERPRINT,
@@ -416,32 +426,81 @@ object DeviceProfiles {
         val replacements = LinkedHashMap<String, String>()
         for ((key, value) in profile.props) {
             // Hardware and kernel/emulator properties are deliberately not
-            // written into files: they select guest hardware and the renderer.
+            // written into build.prop files: they select guest hardware and
+            // the renderer. The init script's hard-coded legacy QEMU property
+            // is handled separately below.
             if (key.startsWith("ro.hardware") || key.startsWith("ro.kernel.") || key.startsWith("ro.boot.")) {
                 continue
             }
             replacements[key] = value
         }
         replacements.putAll(profile.textProps)
-        if (replacements.isEmpty()) return ok
-        for (relative in IMAGE_PROPERTY_FILES) {
-            val target = File(root, relative)
-            if (!target.isFile) continue
-            try {
-                val original = target.readText()
-                val patched = patchPropertyText(original, replacements)
-                if (patched == original) continue
-                val backup = File(backups, relative)
-                if (!backup.isFile) {
-                    backup.parentFile?.mkdirs()
-                    writeAtomic(backup, original)
+        if (replacements.isNotEmpty()) {
+            for (relative in IMAGE_PROPERTY_FILES) {
+                val target = File(root, relative)
+                if (!target.isFile) continue
+                try {
+                    val original = target.readText()
+                    val patched = patchPropertyText(original, replacements)
+                    if (patched == original) continue
+                    val backup = File(backups, relative)
+                    if (!backup.isFile) {
+                        backup.parentFile?.mkdirs()
+                        writeAtomic(backup, original)
+                    }
+                    target.writeText(patched)
+                } catch (_: Exception) {
+                    ok = false
                 }
-                target.writeText(patched)
-            } catch (_: Exception) {
-                ok = false
+            }
+        }
+        if (profile.props["ro.kernel.qemu"] == "0") {
+            val target = File(root, QEMU_INIT_SCRIPT)
+            if (target.isFile) {
+                try {
+                    val original = target.readText()
+                    val patched = hideQemuKernelProperty(original)
+                    if (patched != original) {
+                        val backup = File(backups, QEMU_INIT_SCRIPT)
+                        if (!backup.isFile) {
+                            backup.parentFile?.mkdirs()
+                            writeAtomic(backup, original)
+                        }
+                        target.writeText(patched)
+                    }
+                } catch (_: Exception) {
+                    ok = false
+                }
             }
         }
         return ok
+    }
+
+    /**
+     * Android 13's init.ranchu.rc sets the deprecated ro.kernel.qemu to 1 in
+     * early-init, before boot properties apply. Rewrite that one existing
+     * line for profiles that hide the QEMU flags, preserving comments,
+     * indentation and line endings.
+     */
+    internal fun hideQemuKernelProperty(text: String): String {
+        if (text.isEmpty()) return text
+        val out = StringBuilder(text.length + 8)
+        val lines = text.split("\n")
+        for (index in lines.indices) {
+            val raw = lines[index]
+            val carriageReturn = raw.endsWith("\r")
+            val line = if (carriageReturn) raw.dropLast(1) else raw
+            val position = line.indexOf("setprop")
+            val replacement = if (position >= 0 && line.trim() == "setprop ro.kernel.qemu 1") {
+                line.substring(0, position) + "setprop ro.kernel.qemu 0"
+            } else {
+                null
+            }
+            out.append(replacement ?: line)
+            if (carriageReturn) out.append('\r')
+            if (index < lines.lastIndex) out.append('\n')
+        }
+        return out.toString()
     }
 
     /**
