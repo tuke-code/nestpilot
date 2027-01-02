@@ -1,6 +1,7 @@
 package org.nestbox.app
 
 import android.app.ActivityManager
+import android.app.AlertDialog
 import android.app.PictureInPictureParams
 import android.content.ContentValues
 import android.content.Context
@@ -53,7 +54,19 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.EditText
 import android.widget.Toast
+import androidx.compose.runtime.CompositionLocalProvider
+import org.json.JSONObject
+import org.nestbox.app.pilot.LocalPilotEnglish
+import org.nestbox.app.pilot.VirtualPhone
+import org.nestbox.app.pilot.WorkflowGestureRecorder
+import org.nestbox.app.pilot.WorkflowRecordingBanner
+import org.nestbox.app.pilot.WorkflowStep
+import org.nestbox.app.pilot.isEnglishUi
+import org.nestbox.app.pilot.pilotLocalized
+import org.nestbox.app.pilot.sharedPilotAppState
+import org.nestbox.app.pilot.showPilotToast
 import java.io.File
 import java.io.IOException
 import kotlin.math.roundToInt
@@ -185,6 +198,15 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** Why the last install failed, shown until dismissed. */
     private var installFailure by mutableStateOf<String?>(null)
+
+    /** A manual workflow recording requested for this display session. */
+    private var workflowRecordRequested = false
+    private var workflowRecordingStarted = false
+    private var workflowPreparing by mutableStateOf(false)
+    private var workflowRecording by mutableStateOf(false)
+    private var workflowRecordStepCount by mutableStateOf(0)
+    private var workflowRecorder: WorkflowGestureRecorder? = null
+    private var lastRecordedBackAt = 0L
 
     /** The phone app being installed into the guest from the panel's Apps tab, or null. */
     private var phoneInstalling by mutableStateOf<String?>(null)
@@ -353,6 +375,8 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         containerId = containerOf(intent)
+        workflowRecordRequested = intent?.getBooleanExtra(EXTRA_RECORD_WORKFLOW, false) == true &&
+            savedInstanceState == null
         containerId?.let {
             val sc = Library.screen(Vm.containerDir(this, it))
             if (sc.isValid) {
@@ -395,7 +419,12 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
                     finishAndRemoveTask()
                     return
                 }
-                if (menuOpen) showMenu(false) else menuActions.guestKey(GuestKeys.BACK)
+                if (menuOpen) {
+                    showMenu(false)
+                } else {
+                    recordWorkflowBackPress(SystemClock.uptimeMillis())
+                    menuActions.guestKey(GuestKeys.BACK)
+                }
             }
         })
         // Over the guest; touches outside the handle and the open menu go through.
@@ -405,6 +434,16 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
                     NestboxTheme {
                         if (!inPictureInPicture) {
                             if (hudEnabled && shown != null) FpsDisplayOverlay(hudFps, hudCpu)
+                            CompositionLocalProvider(
+                                LocalPilotEnglish provides isEnglishUi(this@DisplayActivity),
+                            ) {
+                                WorkflowRecordingBanner(
+                                    preparing = workflowPreparing,
+                                    recording = workflowRecording,
+                                    stepCount = workflowRecordStepCount,
+                                    onStop = { stopWorkflowRecordingForSave() },
+                                )
+                            }
                             DisplayMenu(
                                 menuOpen, { open -> showMenu(open) },
                                 menuState.copy(
@@ -484,6 +523,20 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun same(a: FrameLayout.LayoutParams, b: FrameLayout.LayoutParams) =
         a.width == b.width && a.height == b.height && a.leftMargin == b.leftMargin && a.topMargin == b.topMargin
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val wantsRecording = intent.getBooleanExtra(EXTRA_RECORD_WORKFLOW, false)
+        setIntent(intent)
+        if (!wantsRecording || workflowRecording || workflowPreparing) return
+        intent.removeExtra(EXTRA_RECORD_WORKFLOW)
+        workflowRecordRequested = true
+        workflowRecordingStarted = false
+        workflowRecorder?.onCancel()
+        workflowRecorder = null
+        workflowRecordStepCount = 0
+        containerId?.let { id -> if (link != null) maybeStartWorkflowRecording(id) }
+    }
+
     override fun onStart() {
         super.onStart()
         VmClient.withService(this, containerId = containerId) { _ ->
@@ -531,6 +584,7 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
             // size just learned, or the 16:9 default leaves it squeezed.
             (surface.parent as? View)?.let { layoutGuest(it.width, it.height) }
             present()
+            maybeStartWorkflowRecording(id)
         }
     }
 
@@ -555,6 +609,7 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
         vsync?.stop()
         vsync = null
         shown = null
+        workflowRecorder?.onCancel()
         super.onStop()
     }
 
@@ -827,6 +882,169 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
         val id = containerId ?: return
         ClipSync.newPhoneClip(this, id)?.let { VmClient.offerClipboard(id, it) }
     }
+
+    private fun maybeStartWorkflowRecording(id: String) {
+        if (!workflowRecordRequested || workflowRecordingStarted) return
+        workflowRecordingStarted = true
+        workflowPreparing = true
+        thread(name = "nb-workflow-record") {
+            val ok = try {
+                val result = JSONObject(VirtualPhone(applicationContext, id).press("home"))
+                result.optBoolean("ok", false)
+            } catch (t: Throwable) {
+                Log.w(Vm.TAG, "workflow recording could not return home", t)
+                false
+            }
+            if (ok) Thread.sleep(450)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!workflowRecordRequested) {
+                    workflowPreparing = false
+                    return@runOnUiThread
+                }
+                if (!ok || guestWidth <= 0 || guestHeight <= 0) {
+                    workflowPreparing = false
+                    workflowRecordingStarted = false
+                    showPilotToast(this, "无法开始录制：虚拟手机尚未就绪。")
+                    finish()
+                    return@runOnUiThread
+                }
+                workflowRecorder = WorkflowGestureRecorder(guestWidth, guestHeight) { count ->
+                    workflowRecordStepCount = count
+                }
+                workflowRecordStepCount = 0
+                workflowPreparing = false
+                workflowRecording = true
+            }
+        }
+    }
+
+    private fun cancelWorkflowRecording() {
+        workflowRecordRequested = false
+        workflowRecordingStarted = false
+        workflowPreparing = false
+        workflowRecording = false
+        workflowRecordStepCount = 0
+        workflowRecorder = null
+    }
+
+    private fun stopWorkflowRecordingForSave() {
+        if (!workflowRecording) return
+        val recorder = workflowRecorder ?: return
+        if (recorder.stepCount == 0) {
+            showPilotToast(this, "还没有录到操作，请先在虚拟手机上点击或滑动。")
+            return
+        }
+        val steps = recorder.finish()
+        workflowRecorder = null
+        workflowRecording = false
+        showSaveWorkflowDialog(steps)
+    }
+
+    private fun showSaveWorkflowDialog(steps: List<WorkflowStep>) {
+        val input = EditText(this).apply {
+            hint = pilotLocalized(this@DisplayActivity, "工作流名称")
+            setText(
+                pilotLocalized(this@DisplayActivity, "工作流") + " " +
+                    SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date()),
+            )
+            setSingleLine()
+        }
+        AlertDialog.Builder(this)
+            .setTitle(pilotLocalized(this, "保存工作流"))
+            .setMessage(pilotLocalized(this, "将保存 ${steps.size} 个操作步骤。"))
+            .setView(input)
+            .setPositiveButton(pilotLocalized(this, "保存")) { _, _ ->
+                val error = sharedPilotAppState(applicationContext).addRecordedWorkflow(
+                    name = input.text.toString(),
+                    steps = steps,
+                    recordedWidth = guestWidth,
+                    recordedHeight = guestHeight,
+                    startsFromHome = true,
+                )
+                if (error == null) {
+                    showPilotToast(this, "工作流已保存")
+                    finish()
+                } else {
+                    showPilotToast(this, error)
+                    showSaveWorkflowDialog(steps)
+                }
+            }
+            .setNegativeButton(pilotLocalized(this, "取消"), null)
+            .show()
+    }
+
+    private fun recordWorkflowTouch(e: MotionEvent) {
+        val recorder = workflowRecorder ?: return
+        if (!workflowRecording) return
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val point = guestTouchPoint(e, 0)
+                if (point != null && e.pointerCount == 1) {
+                    recorder.onDown(point.first, point.second, e.eventTime)
+                } else {
+                    recorder.onCancel()
+                }
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> recorder.onMultiTouch()
+            MotionEvent.ACTION_UP -> {
+                val point = guestTouchPoint(e, 0)
+                if (point != null) recorder.onUp(point.first, point.second, e.eventTime) else recorder.onCancel()
+            }
+            MotionEvent.ACTION_CANCEL -> recorder.onCancel()
+        }
+    }
+
+    private fun guestTouchPoint(e: MotionEvent, index: Int): Pair<Int, Int>? {
+        val l = link ?: return null
+        val vw = surface.width
+        val vh = surface.height
+        if (vw <= 0 || vh <= 0 || index >= e.pointerCount) return null
+        val u = e.getX(index) / vw
+        val v = e.getY(index) / vh
+        val (nu, nv) = when (rotation) {
+            1 -> Pair(1 - v, u)
+            2 -> Pair(1 - u, 1 - v)
+            3 -> Pair(v, 1 - u)
+            else -> Pair(u, v)
+        }
+        val x = (nu * l.width).toInt().coerceIn(0, l.width - 1)
+        val y = (nv * l.height).toInt().coerceIn(0, l.height - 1)
+        return x to y
+    }
+
+    private fun recordWorkflowKeyEvent(event: KeyEvent) {
+        if (!workflowRecording || event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return
+        val key = recordedKeyName(event.keyCode) ?: return
+        if (key == "back") {
+            recordWorkflowBackPress(event.eventTime)
+        } else {
+            workflowRecorder?.recordKey(key, event.eventTime)
+        }
+    }
+
+    private fun recordWorkflowBackPress(at: Long) {
+        if (!workflowRecording) return
+        if (lastRecordedBackAt > 0L && at - lastRecordedBackAt < 180L) return
+        lastRecordedBackAt = at
+        workflowRecorder?.recordKey("back", at)
+    }
+
+    private fun recordedKeyName(keyCode: Int): String? = when (keyCode) {
+        KeyEvent.KEYCODE_BACK -> "back"
+        KeyEvent.KEYCODE_HOME -> "home"
+        KeyEvent.KEYCODE_APP_SWITCH -> "recents"
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "enter"
+        KeyEvent.KEYCODE_DEL -> "delete"
+        KeyEvent.KEYCODE_VOLUME_UP -> "volume_up"
+        KeyEvent.KEYCODE_VOLUME_DOWN -> "volume_down"
+        KeyEvent.KEYCODE_VOLUME_MUTE -> "volume_mute"
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "media_play_pause"
+        KeyEvent.KEYCODE_MEDIA_NEXT -> "media_next"
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "media_previous"
+        else -> null
+    }
+
     private fun onGuestTouch(e: MotionEvent) {
         val l = link ?: return
         val (vw, vh) = Pair(surface.width, surface.height)
@@ -857,6 +1075,7 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         }
         l.send(encoder.touch(pointers))
+        recordWorkflowTouch(e)
     }
 
     /**
@@ -879,6 +1098,7 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
             return super.dispatchKeyEvent(event)
         }
         val l = link ?: return super.dispatchKeyEvent(event)
+        recordWorkflowKeyEvent(event)
         if (event.action == KeyEvent.ACTION_MULTIPLE && event.keyCode == KeyEvent.KEYCODE_UNKNOWN) {
             type(l, event.characters ?: return true)
             return true
@@ -931,13 +1151,22 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (!suppressAutoPip && !inPictureInPicture && shown != null) enterPip()
+        if (
+            !suppressAutoPip && !inPictureInPicture && shown != null &&
+            !workflowRecording && !workflowPreparing
+        ) {
+            enterPip()
+        }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPictureInPicture = isInPictureInPictureMode
         if (isInPictureInPictureMode) {
+            if (workflowRecording || workflowPreparing) {
+                cancelWorkflowRecording()
+                showPilotToast(this, "已停止录制，录制内容未保存。")
+            }
             showMenu(false)
             statsOpen = false
         } else {
@@ -957,10 +1186,15 @@ class DisplayActivity : ComponentActivity(), SurfaceHolder.Callback {
     companion object {
         private const val ROTATION_POLL_MS = 250L
         private const val SCHEME = "nestbox-phone"
+        const val EXTRA_RECORD_WORKFLOW = "org.nestbox.app.RECORD_WORKFLOW"
 
         /** Opens [containerId]'s display, in that phone's own task. */
         fun intent(context: Context, containerId: String): Intent =
             Intent(context, DisplayActivity::class.java).setData(Uri.fromParts(SCHEME, containerId, null))
+
+        /** Opens the display and arms manual workflow recording once the guest is ready. */
+        fun recordingIntent(context: Context, containerId: String): Intent =
+            intent(context, containerId).putExtra(EXTRA_RECORD_WORKFLOW, true)
 
         private fun containerOf(intent: Intent?): String? =
             intent?.data?.takeIf { it.scheme == SCHEME }?.schemeSpecificPart

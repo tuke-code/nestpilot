@@ -103,6 +103,8 @@ private sealed interface PilotScreen {
     data object Roms : PilotScreen
     data object Templates : PilotScreen
     data object Schedules : PilotScreen
+    data object Runs : PilotScreen
+    data object Workflows : PilotScreen
 }
 
 /**
@@ -441,7 +443,10 @@ fun PilotRoot() {
     // schedule id. Wait until history, containers and the target VM are ready,
     // then run the saved prompt as a fresh conversation on that VM.
     val pendingScheduleId = ScheduleLaunch.pendingId
-    LaunchedEffect(pendingScheduleId, containersLoaded, setupComplete, state.chatSending, slots, backStack, targetVmId) {
+    LaunchedEffect(
+        pendingScheduleId, containersLoaded, setupComplete, state.chatSending,
+        state.workflowRunning, slots, backStack, targetVmId,
+    ) {
         val scheduleId = pendingScheduleId ?: return@LaunchedEffect
         if (!containersLoaded) return@LaunchedEffect
         val schedule = state.scheduledTasks.firstOrNull { it.id == scheduleId }
@@ -465,7 +470,7 @@ fun PilotRoot() {
             toast("定时任务绑定的虚拟手机已不存在")
             return@LaunchedEffect
         }
-        if (state.chatSending) return@LaunchedEffect
+        if (state.chatSending || state.workflowRunning) return@LaunchedEffect
         if (backStack.lastOrNull() != PilotScreen.ChatHome) backStack = listOf(PilotScreen.ChatHome)
         menuOpen = false
         if (targetVmId != vm.id) {
@@ -475,7 +480,17 @@ fun PilotRoot() {
         when (vmStateOf(slots, vm.id)) {
             VmState.RUNNING -> {
                 if (state.chatMessages.isNotEmpty()) state.startNewConversation()
-                val error = state.sendChatMessage(schedule.prompt, emptyList(), vm.id)
+                val error = state.sendChatMessage(
+                    schedule.prompt,
+                    emptyList(),
+                    vm.id,
+                    RunRequestInfo(
+                        prompt = schedule.prompt,
+                        title = schedule.title,
+                        source = TaskRunSource.SCHEDULED,
+                        scheduleId = schedule.id,
+                    ),
+                )
                 state.markScheduledRun(schedule.id)
                 ScheduleLaunch.pendingId = null
                 toast(if (error == null) "正在执行定时任务：${schedule.title}" else "定时任务未执行：$error")
@@ -748,6 +763,26 @@ fun PilotRoot() {
                         backStack = if (backStack.size > 1) backStack.dropLast(1) else listOf(PilotScreen.ChatHome)
                     },
                 )
+
+                PilotScreen.Runs -> PilotRunHistoryScreen(
+                    runs = state.runHistory,
+                    screenshotDirectory = RunScreenshots.directory(context),
+                    onBack = {
+                        backStack = if (backStack.size > 1) backStack.dropLast(1) else listOf(PilotScreen.ChatHome)
+                    },
+                    onDelete = { id -> state.deleteRunRecord(id) },
+                    onClear = { state.clearRunHistory() },
+                )
+
+                PilotScreen.Workflows -> PilotWorkflowsScreen(
+                    state = state,
+                    targetVmId = targetVmId,
+                    targetVmName = targetVm?.name,
+                    targetVmRunning = targetVmStatus?.state == VmState.RUNNING,
+                    onBack = {
+                        backStack = if (backStack.size > 1) backStack.dropLast(1) else listOf(PilotScreen.ChatHome)
+                    },
+                )
             }
         }
 
@@ -833,6 +868,14 @@ fun PilotRoot() {
                     backStack = listOf(PilotScreen.ChatHome, PilotScreen.Schedules)
                     menuOpen = false
                 }
+                DrawerItem(PilotIcons.Chart, "运行历史", "查看任务结果与失败截图") {
+                    backStack = listOf(PilotScreen.ChatHome, PilotScreen.Runs)
+                    menuOpen = false
+                }
+                DrawerItem(PilotIcons.Sliders, "操作工作流", "录制并回放虚拟手机操作") {
+                    backStack = listOf(PilotScreen.ChatHome, PilotScreen.Workflows)
+                    menuOpen = false
+                }
                 DrawerItem(PilotIcons.Globe, "语言", "跟随系统 · 简体中文 · English") {
                     menuOpen = false
                     languageOpen = true
@@ -854,7 +897,7 @@ fun PilotRoot() {
                 Text("原型说明", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5C7367))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "虚拟手机与 ROM 管理使用机巧内置的 Nestbox 运行时；本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件，API Key 加密保存在本机。支持工具调用的模型可以开关应用、点击/长按、滑动、输入、调节音量和媒体控制，也能启动或停止整台虚拟手机（不是锁屏）。对话里的任务卡显示计划、步骤、进度和操作记录，任务暂停后可一键继续；回复支持流式输出和停止生成。付款、删除、发送、通话、账号、权限和密码/安全设置等操作会先弹出风险确认。侧栏提供任务模板、定时任务、对话备份与搜索、设备身份和检查更新；完整虚拟手机画面支持 Android 系统画中画。屏幕读取优先使用无障碍层级，必要时在本机用截图 OCR 识别文字；不会把截图上传到云端。",
+                    "虚拟手机与 ROM 管理使用机巧内置的 Nestbox 运行时；本地和云端模型可用于真实对话，附件支持拍照、相册和文本文件，API Key 加密保存在本机。支持工具调用的模型可以开关应用、点击/长按、滑动、输入、调节音量和媒体控制，也能启动或停止整台虚拟手机（不是锁屏）。对话里的任务卡显示计划、步骤、进度和操作记录，任务暂停后可一键继续；回复支持流式输出和停止生成。付款、删除、发送、通话、账号、权限和密码/安全设置等操作会先弹出风险确认。侧栏提供任务模板、定时任务、对话备份与搜索、设备身份和检查更新；完整虚拟手机画面支持 Android 系统画中画。屏幕读取优先使用无障碍层级，必要时在本机用截图 OCR 识别文字；不会把截图上传到云端。运行历史会保存最近任务的结果和本机失败截图，可在侧栏查看、删除或清空；操作工作流可录制虚拟手机上的手势和系统按键并重复回放，也支持重命名和删除。",
                     fontSize = 10.5.sp,
                     lineHeight = 16.sp,
                     color = Color(0xFF7C9085),

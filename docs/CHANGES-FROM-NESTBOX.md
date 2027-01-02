@@ -761,7 +761,7 @@ User-facing notes are in `docs/releases/1.0.13.md`.
   `nbox-14-arm64` in ROM management and the 489 MB ROM, ships publicly for
   the first time with this release.
 
-### Unreleased after 1.0.13 (OCR screen fallback)
+### Unreleased after 1.0.13 (OCR fallback, run history and recorded workflows)
 
 `versionName`/`versionCode` stay 1.0.13; no release is created for this
 incremental work.
@@ -790,7 +790,7 @@ incremental work.
   software, not an open-source library. It is bundled in the APK and credited
   in `CREDITS.md` under Google's ML Kit and Google APIs terms. It runs locally;
   no screenshot is sent by this fallback to a cloud OCR service.
-- **Tests and device verification.** The JVM suite has 280 passing tests,
+- **Tests and device verification (OCR).** The JVM suite had 280 passing tests,
   including new OCR cleanup/formatting/lookup tests and guard tests for visual
   elements. On the SM-F926N with the debug build:
   - A synthetic 1080x720 bitmap produced `设置 | WLAN 无线网络 | 保存 Save | 2027 01 02`
@@ -805,6 +805,77 @@ incremental work.
     `Google`, `图库`) alongside accessibility labels.
   - Debug-only `TestProbeActivity` (not in release builds) carries the probes;
     both virtual phones were left running.
+- **Run history.** `PilotAppState.startReply` creates a run record for each
+  reply with a selected virtual phone, and workflow runs create their own
+  records. Records keep title, prompt, source (chat, scheduled, workflow or
+  continue), schedule/workflow IDs, conversation/assistant IDs, virtual phone,
+  model label, status, start/finish times, action count, summary and error.
+  `files/pilot_run_history.json` is written atomically and capped at 100
+  newest runs. A run still marked running when the app next loads is repaired
+  to interrupted. The drawer's **Run history** page shows entries, status tags,
+  expandable details and failure screenshot previews, and supports deleting one
+  entry or clearing all history. Deleting a record also deletes its screenshot.
+  Chat exports and Markdown export do not include run-history screenshots; the
+  run-history file is local to the app.
+- **Failure screenshots.** `RunScreenshots` captures the guest with
+  `/system/bin/screencap` into app-private `files/run_screenshots/<runId>.png`
+  when a phone action reports failure or a chat/workflow run ends in an error.
+  Capture runs on an IO scope with a short timeout and never blocks the agent
+  loop; there is at most one screenshot per run. Screenshots remain in the
+  private directory until the record is deleted or history is cleared. The
+  debug `run-shot` probe and the simulated workflow failure verified capture,
+  thumbnail and full-screen preview; clearing history verified that both the
+  JSON record and PNG were removed. Run history and its screenshots are not
+  part of the existing conversation backup ZIP.
+- **Full-display bounds for dialog windows.** While verifying workflow playback,
+  a coordinate tap on a Gallery "No Storage" dialog was refused because the
+  accessibility dump described only the dialog window (for example 1024x511)
+  while tool coordinates are in full guest-display space. `VirtualPhone.loadScreen`
+  now overlays the container's configured display size, swapped for rotation
+  1/3, via `orientedScreenSize`/`screenWithPhysicalDisplaySize` while keeping the
+  parsed nodes. This fixed coordinate taps on dialogs for both manual
+  workflows and agent `tap`; a dedicated JVM test covers a narrow dialog root
+  becoming a 1080x1920 full screen.
+- **Recorded action workflows.** `PilotWorkflows.kt` adds `WorkflowStep` (tool,
+  JSON arguments, wait-before time), `TaskWorkflow` (name, steps, source,
+  timestamps, recorded display size, start-from-home flag), validation/JSON
+  codec, SharedPreferences storage, a gesture recorder, coordinate scaling and
+  deterministic `WorkflowPlayback`. Supported steps are the normal phone tools
+  plus the recorder's `swipe_gesture`; validation drops unsupported tools,
+  invalid JSON and waits outside 0..15s. A workflow is capped at 80 steps and
+  there can be 30 workflows. The **Action workflows** page lists, expands,
+  renames, deletes and runs workflows against the current chat target VM.
+- **Manual recording and playback.** The Workflows page's **Record actions**
+  opens that phone's DisplayActivity with recording armed. Once the guest is
+  ready, the app returns to home, then records single-finger taps, long
+  presses, drags and supported system keys (Back, Home, Recents, Enter, Delete,
+  volume/media) with timing between steps; multi-touch gestures are ignored.
+  A translucent banner shows live step count and **Stop and save**; saving asks
+  for a name and writes the workflow. Keyboard typing done on the guest's
+  soft keyboard is stored as screen taps; text typed on a host physical
+  keyboard is not recorded in this version. Playback returns the guest to
+  home, scales tap/drag coordinates when the target display size differs,
+  runs through `PhoneTools.execute` and the existing risk gate, records a
+  run-history entry, and captures a failure screenshot on the first failed
+  step. `VirtualPhone.swipePath` is used only for the recorded raw drag. The
+  Workflows page shows progress and has a Stop action. Workflows currently
+  run on the selected phone only (not automatically started) and one workflow
+  can run at a time; starting a chat reply or scheduled run while a workflow is
+  active is refused, and vice versa.
+- **Device verification (run history and workflows).** On the SM-F926N debug
+  build, `run-shot` saved a 1.1 MB guest PNG. A recorded four-step workflow
+  (Gallery icon tap, dialog Cancel tap, an upward drag, then Back) was saved
+  through the real DisplayActivity UI, including its 15s-capped timing, and
+  replayed successfully on Android 14 (4/4 steps, success run record, 4
+  actions after 25.2s). The first playback attempt failed at step 2 with the
+  dialog-window bounds bug above; its failure screenshot was saved and viewed
+  in the run-history UI, including the full-screen screenshot dialog. After
+  the display-size fix the same workflow replayed successfully. Clearing run
+  history removed the failure PNG and JSON entries; the test workflow was then
+  deleted and the chat target restored to Android 13. The JVM suite now has
+  293 passing tests, adding `RunHistoryTest`, `PilotWorkflowTest` and the
+  dialog-bounds test; the two virtual phones were left running with the debug
+  1.0.13 build installed. No version code/name or release tag was changed.
 
 ## Kept from Nestbox
 

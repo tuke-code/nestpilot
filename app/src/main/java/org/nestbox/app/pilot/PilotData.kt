@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.nestbox.app.Vm
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -163,6 +164,24 @@ class PilotAppState(
     var pendingChatDraft by mutableStateOf<String?>(null)
     val taskTemplates = mutableStateListOf<TaskTemplate>().apply { addAll(automationStore.loadTemplates()) }
     val scheduledTasks = mutableStateListOf<ScheduledTask>().apply { addAll(automationStore.loadSchedules()) }
+    private val runStore = RunHistoryStore(appContext)
+    private val runScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val runHandler = Handler(Looper.getMainLooper())
+    private val runScreenshotRequested = ConcurrentHashMap.newKeySet<String>()
+    /** Recent phone-task runs, newest first, with optional local failure screenshots. */
+    val runHistory = mutableStateListOf<TaskRunRecord>().apply { addAll(runStore.load()) }
+    private val workflowStore = WorkflowStore(appContext)
+    /** Recorded deterministic action sequences, newest first. */
+    val workflows = mutableStateListOf<TaskWorkflow>().apply { addAll(workflowStore.load()) }
+    var workflowRunning by mutableStateOf(false)
+        private set
+    var workflowRunId by mutableStateOf<String?>(null)
+        private set
+    var workflowRunName by mutableStateOf<String?>(null)
+        private set
+    var workflowRunProgress by mutableStateOf<String?>(null)
+        private set
+    private var workflowJob: Job? = null
     private val phoneTaskPauseGate = PhoneTaskPauseGate()
     private var chatJob: Job? = null
     private var cancelRequested = false
@@ -780,11 +799,21 @@ class PilotAppState(
     /** Resumes the saved phone task in the same conversation and target without typing “继续”. */
     fun continuePhoneTask(phoneTarget: String?): String? {
         if (chatSending) return "上一条消息还在回复中，请稍候。"
+        if (workflowRunning) return "工作流正在运行，请稍候。"
         val checkpoint = resumablePhoneTask ?: return "没有可继续的任务。"
         if (checkpoint.conversationId != activeConversationId) return "这个检查点属于另一段对话。"
         if (checkpoint.containerId != phoneTarget) return "请先切回任务原来的虚拟手机，再继续。"
         if (!hasChatModel()) return "请先选择或配置一个模型。"
-        return sendChatMessage("继续", emptyList(), phoneTarget)
+        return sendChatMessage(
+            "继续",
+            emptyList(),
+            phoneTarget,
+            RunRequestInfo(
+                prompt = checkpoint.plan.joinToString(" → "),
+                title = "继续：${checkpoint.plan.firstOrNull().orEmpty()}",
+                source = TaskRunSource.CONTINUE,
+            ),
+        )
     }
 
     /** Saves a reusable prompt. Returns a user-facing error, or null when saved. */
@@ -918,6 +947,167 @@ class PilotAppState(
         ScheduleAlarms.rescheduleAll(appContext, scheduledTasks.toList())
     }
 
+    /** Removes one run record and any private failure screenshot it owns. */
+    fun deleteRunRecord(id: String): Boolean {
+        val index = runHistory.indexOfFirst { it.id == id }
+        if (index < 0) return false
+        val removed = runHistory.removeAt(index)
+        runStore.deleteScreenshot(removed.screenshotFile)
+        runStore.save(runHistory.toList())
+        return true
+    }
+
+    /** Clears the run history and removes every saved failure screenshot. */
+    fun clearRunHistory() {
+        runHistory.clear()
+        runStore.deleteAllScreenshots()
+        runStore.save(emptyList())
+    }
+
+    /**
+     * Saves a manually recorded gesture workflow. Returns a user-facing error
+     * or null. Recording starts from the guest home screen, so playback also
+     * returns there first.
+     */
+    fun addRecordedWorkflow(
+        name: String,
+        steps: List<WorkflowStep>,
+        recordedWidth: Int,
+        recordedHeight: Int,
+        startsFromHome: Boolean = true,
+    ): String? {
+        if (workflows.size >= WorkflowCodec.MAX_WORKFLOWS) {
+            return "最多保存 ${WorkflowCodec.MAX_WORKFLOWS} 个工作流。"
+        }
+        val cleanName = WorkflowCodec.normalizeName(name)
+        if (cleanName.isEmpty()) return "请输入工作流名称。"
+        if (steps.isEmpty()) return "没有可保存的操作步骤。"
+        if (steps.size > WorkflowCodec.MAX_STEPS) return "工作流最多保存 ${WorkflowCodec.MAX_STEPS} 步。"
+        if (steps.any { !WorkflowCodec.validStep(it) }) return "工作流中存在无效步骤。"
+        val now = System.currentTimeMillis()
+        workflows.add(
+            0,
+            TaskWorkflow(
+                id = "wf-${UUID.randomUUID()}",
+                name = cleanName,
+                steps = steps.toList(),
+                createdAt = now,
+                updatedAt = now,
+                source = TaskWorkflow.SOURCE_MANUAL,
+                recordedWidth = recordedWidth.coerceAtLeast(0),
+                recordedHeight = recordedHeight.coerceAtLeast(0),
+                startsFromHome = startsFromHome,
+            ),
+        )
+        workflowStore.save(workflows.toList())
+        return null
+    }
+
+    /** Renames a workflow. Returns a user-facing error or null. */
+    fun renameWorkflow(id: String, name: String): String? {
+        val index = workflows.indexOfFirst { it.id == id }
+        if (index < 0) return "找不到这个工作流。"
+        val cleanName = WorkflowCodec.normalizeName(name)
+        if (cleanName.isEmpty()) return "请输入工作流名称。"
+        workflows[index] = workflows[index].copy(name = cleanName, updatedAt = System.currentTimeMillis())
+        workflowStore.save(workflows.toList())
+        return null
+    }
+
+    /** Deletes a workflow; the one currently running cannot be removed. */
+    fun deleteWorkflow(id: String): Boolean {
+        if (workflowRunning && workflowRunId == id) return false
+        val removed = workflows.removeAll { it.id == id }
+        if (removed) workflowStore.save(workflows.toList())
+        return removed
+    }
+
+    /**
+     * Starts a deterministic workflow run on [targetVmId]. The runner checks
+     * the same risk gate as the agents, records a run-history entry and
+     * captures a failure screenshot when a step fails.
+     */
+    fun runWorkflow(id: String, targetVmId: String?): String? {
+        if (chatSending) return "上一条消息还在回复中，请稍候。"
+        if (workflowRunning) return "已有工作流正在运行，请稍候。"
+        val workflow = workflows.firstOrNull { it.id == id } ?: return "找不到这个工作流。"
+        if (targetVmId.isNullOrBlank()) return "请先选择一台虚拟手机。"
+        if (!Vm.isRunning(appContext, targetVmId)) return "请先启动目标虚拟手机，再运行工作流。"
+        val runId = startRunRecord(
+            info = RunRequestInfo(
+                prompt = workflow.name,
+                title = workflow.name,
+                source = TaskRunSource.WORKFLOW,
+                workflowId = workflow.id,
+            ),
+            assistantId = null,
+            conversationId = null,
+            phoneTarget = targetVmId,
+            modelLabel = null,
+        ) ?: return "无法创建运行记录。"
+        workflowRunning = true
+        workflowRunId = runId
+        workflowRunName = workflow.name
+        workflowRunProgress = "准备运行…"
+        workflowJob = chatScope.launch {
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    WorkflowPlayback(
+                        context = appContext,
+                        containerId = targetVmId,
+                        phoneActionGate = phoneActionGate,
+                        onProgress = { number, total, label ->
+                            runHandler.post {
+                                if (workflowRunId == runId) {
+                                    workflowRunProgress = "$number/$total · $label"
+                                }
+                            }
+                        },
+                        onStepCompleted = { completed -> updateRunActionCount(runId, completed) },
+                    ).run(workflow)
+                }
+                if (outcome.ok) {
+                    finishRunRecord(
+                        runId,
+                        TaskRunStatus.SUCCESS,
+                        "已完成 ${outcome.completedSteps} 步。",
+                        null,
+                    )
+                } else {
+                    val message = outcome.error ?: "工作流执行失败。"
+                    finishRunRecord(
+                        runId,
+                        TaskRunStatus.FAILED,
+                        message,
+                        message,
+                    )
+                    requestRunScreenshot(runId, targetVmId)
+                }
+            } catch (ce: CancellationException) {
+                finishRunRecord(runId, TaskRunStatus.CANCELLED, "工作流已停止。", null)
+                throw ce
+            } catch (t: Throwable) {
+                val message = singleLine(t.message ?: "工作流执行失败。")
+                finishRunRecord(runId, TaskRunStatus.FAILED, message, message)
+                requestRunScreenshot(runId, targetVmId)
+            } finally {
+                workflowRunning = false
+                workflowRunId = null
+                workflowRunName = null
+                workflowRunProgress = null
+                workflowJob = null
+            }
+        }
+        return null
+    }
+
+    /** Stops the active workflow after the current blocking phone operation returns. */
+    fun cancelWorkflowRun(): Boolean {
+        val job = workflowJob ?: return false
+        job.cancel()
+        return true
+    }
+
     /**
      * Adds the user turn and a pending assistant bubble, then performs the
      * request off the main thread. Returns a user-facing error if the message
@@ -928,8 +1118,10 @@ class PilotAppState(
         text: String,
         attachments: List<ChatAttachment>,
         phoneTarget: String? = null,
+        runInfo: RunRequestInfo? = null,
     ): String? {
         if (chatSending) return "上一条消息还在回复中，请稍候。"
+        if (workflowRunning) return "工作流正在运行，请稍候。"
         val local = defaultLocalModel()
         val cloud = defaultCloudEndpoint()
         if (local == null && cloud == null) return "请先选择或配置一个模型。"
@@ -978,6 +1170,7 @@ class PilotAppState(
             responseModelLabel(local, cloud),
             phoneTarget,
             resumeTask,
+            runInfo,
         )
         return null
     }
@@ -1020,6 +1213,7 @@ class PilotAppState(
      */
     fun regenerateAssistantMessage(assistantId: Long, phoneTarget: String? = null): String? {
         if (chatSending) return "正在回复中，请稍候。"
+        if (workflowRunning) return "工作流正在运行，请稍候。"
         val local = defaultLocalModel()
         val cloud = defaultCloudEndpoint()
         if (local == null && cloud == null) return "请先选择或配置一个模型。"
@@ -1069,6 +1263,10 @@ class PilotAppState(
             responseModelLabel(local, cloud),
             phoneTarget,
             resumeTask,
+            RunRequestInfo(
+                prompt = lastUser?.text.orEmpty(),
+                title = RunHistoryCodec.titleFor(lastUser?.text.orEmpty()),
+            ),
         )
         return null
     }
@@ -1444,6 +1642,96 @@ class PilotAppState(
         persistChats()
     }
 
+    private fun startRunRecord(
+        info: RunRequestInfo,
+        assistantId: Long?,
+        conversationId: Long?,
+        phoneTarget: String?,
+        modelLabel: String?,
+    ): String? {
+        if (phoneTarget.isNullOrBlank()) return null
+        val prompt = info.prompt.trim().take(RunHistoryCodec.MAX_PROMPT)
+        val record = TaskRunRecord(
+            id = "run-${UUID.randomUUID()}",
+            title = RunHistoryCodec.titleFor(info.title ?: prompt, "手机任务"),
+            prompt = prompt,
+            source = info.source,
+            scheduleId = info.scheduleId,
+            workflowId = info.workflowId,
+            conversationId = conversationId,
+            assistantId = assistantId,
+            vmId = phoneTarget,
+            modelLabel = modelLabel?.takeIf { it.isNotBlank() },
+            startedAt = System.currentTimeMillis(),
+        )
+        runHistory.add(0, record)
+        while (runHistory.size > RunHistoryCodec.MAX_RUNS) {
+            val dropped = runHistory.removeAt(runHistory.lastIndex)
+            runStore.deleteScreenshot(dropped.screenshotFile)
+        }
+        runStore.save(runHistory.toList())
+        return record.id
+    }
+
+    private fun recordRunAction(runId: String?, entry: PhoneActionLogEntry) {
+        updateRunActionCount(runId, entry.index)
+    }
+
+    private fun updateRunActionCount(runId: String?, count: Int) {
+        if (runId == null) return
+        runHandler.post {
+            val index = runHistory.indexOfFirst { it.id == runId }
+            if (index >= 0 && count > runHistory[index].actionCount) {
+                runHistory[index] = runHistory[index].copy(actionCount = count)
+                runStore.save(runHistory.toList())
+            }
+        }
+    }
+
+    private fun finishRunRecord(
+        runId: String?,
+        status: TaskRunStatus,
+        summary: String,
+        error: String?,
+    ) {
+        if (runId == null) return
+        val index = runHistory.indexOfFirst { it.id == runId }
+        if (index < 0 || runHistory[index].status != TaskRunStatus.RUNNING) return
+        runHistory[index] = runHistory[index].copy(
+            status = status,
+            finishedAt = System.currentTimeMillis(),
+            summary = RunHistoryCodec.summarize(summary),
+            error = RunHistoryCodec.truncateError(error),
+        )
+        runStore.save(runHistory.toList())
+    }
+
+    /**
+     * Captures the guest screen once for a failed run. This is best-effort,
+     * runs on the IO scope and never delays the chat loop. A failed capture is
+     * forgotten so the final error handler may try again while the VM lives.
+     */
+    private fun requestRunScreenshot(runId: String?, containerId: String?) {
+        if (runId == null || containerId.isNullOrBlank()) return
+        if (!runScreenshotRequested.add(runId)) return
+        runScope.launch {
+            val name = RunScreenshots.capture(appContext, containerId, runId)
+            if (name == null) {
+                runScreenshotRequested.remove(runId)
+                return@launch
+            }
+            runHandler.post {
+                val index = runHistory.indexOfFirst { it.id == runId }
+                if (index < 0) {
+                    runStore.deleteScreenshot(name)
+                } else {
+                    runHistory[index] = runHistory[index].copy(screenshotFile = name)
+                    runStore.save(runHistory.toList())
+                }
+            }
+        }
+    }
+
     private fun startReply(
         assistantId: Long,
         history: List<ChatMessage>,
@@ -1452,6 +1740,7 @@ class PilotAppState(
         modelLabel: String,
         phoneTarget: String?,
         resumeTask: PhoneTaskResume? = null,
+        runInfo: RunRequestInfo? = null,
     ) {
         val conversationId = activeConversationId
         val mainHandler = Handler(Looper.getMainLooper())
@@ -1462,6 +1751,15 @@ class PilotAppState(
                 }
             }
         }
+        val runId = startRunRecord(
+            info = runInfo ?: RunRequestInfo(
+                prompt = history.lastOrNull { it.role == ChatRole.USER }?.text.orEmpty(),
+            ),
+            assistantId = assistantId,
+            conversationId = conversationId,
+            phoneTarget = phoneTarget,
+            modelLabel = modelLabel,
+        )
         val actionJournal = PhoneActionJournal { entry ->
             mainHandler.post {
                 updateChatMessage(assistantId) { message ->
@@ -1472,6 +1770,8 @@ class PilotAppState(
                 }
                 persistChats()
             }
+            recordRunAction(runId, entry)
+            if (!entry.ok) requestRunScreenshot(runId, phoneTarget)
         }
         chatPhoneTargetId = phoneTarget?.takeIf { it.isNotBlank() }
         phoneTask = null
@@ -1594,6 +1894,7 @@ class PilotAppState(
                                 ),
                             )
                         }
+                        finishRunRecord(runId, TaskRunStatus.SUCCESS, replyText, null)
                         break
                     } catch (ce: CancellationException) {
                         throw ce
@@ -1655,6 +1956,13 @@ class PilotAppState(
                         metrics = ChatMetrics(elapsedMs = elapsed, modelLabel = modelLabel),
                     )
                 }
+                finishRunRecord(
+                    runId,
+                    if (cancelRequested) TaskRunStatus.CANCELLED else TaskRunStatus.INTERRUPTED,
+                    text,
+                    if (cancelRequested) null else text,
+                )
+                if (!cancelRequested) requestRunScreenshot(runId, phoneTarget)
                 throw ce
             } catch (t: Throwable) {
                 attemptToken.set(0)
@@ -1679,6 +1987,8 @@ class PilotAppState(
                         metrics = ChatMetrics(elapsedMs = elapsed, modelLabel = modelLabel),
                     )
                 }
+                finishRunRecord(runId, TaskRunStatus.FAILED, message, message)
+                requestRunScreenshot(runId, phoneTarget)
             } finally {
                 attemptToken.set(0)
                 resumablePhoneTask = phoneTaskResumeAfterReply(
@@ -1697,6 +2007,18 @@ class PilotAppState(
                 cancelRequested = false
                 chatJob = null
                 chatSending = false
+                val pendingRun = runHistory.firstOrNull {
+                    it.id == runId && it.status == TaskRunStatus.RUNNING
+                }
+                if (pendingRun != null) {
+                    finishRunRecord(
+                        runId,
+                        if (completedNormally) TaskRunStatus.SUCCESS else TaskRunStatus.INTERRUPTED,
+                        pendingRun.summary.ifBlank { if (completedNormally) "已完成" else "任务未正常结束。" },
+                        if (completedNormally) null else "任务未正常结束。",
+                    )
+                    if (!completedNormally) requestRunScreenshot(runId, phoneTarget)
+                }
                 persistChats()
             }
         }

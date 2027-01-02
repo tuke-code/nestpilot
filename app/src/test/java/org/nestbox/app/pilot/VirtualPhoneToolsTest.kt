@@ -427,6 +427,33 @@ class VirtualPhoneToolsTest {
         assertEquals("WLAN", parsed.getString("visible"))
     }
 
+    @Test
+    fun physicalDisplaySizeReplacesNarrowDialogWindowBounds() {
+        val dialogXml = """
+            <?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+            <hierarchy rotation="0">
+              <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.android.documentsui" content-desc="" clickable="false" enabled="true" focused="false" bounds="[28,680][1052,1216]">
+                <node index="0" text="Cancel" resource-id="android:id/button2" class="android.widget.Button" package="com.android.documentsui" content-desc="" clickable="true" enabled="true" focused="false" bounds="[420,1060][660,1150]" />
+              </node>
+            </hierarchy>
+        """.trimIndent()
+        val parsed = parseUiScreen(dialogXml)!!
+        assertEquals(1024, parsed.width)
+        assertEquals(536, parsed.height)
+        val fixed = screenWithPhysicalDisplaySize(parsed, 1080, 1920)
+        assertEquals(1080, fixed.width)
+        assertEquals(1920, fixed.height)
+        assertEquals(parsed.nodes, fixed.nodes)
+        val button = fixed.nodes.single { it.text == "Cancel" }
+        assertEquals(540, button.centerX)
+        assertEquals(1105, button.centerY)
+
+        assertEquals(1080 to 1920, orientedScreenSize(1080, 1920, 0))
+        assertEquals(1920 to 1080, orientedScreenSize(1080, 1920, 1))
+        assertEquals(1080 to 1920, orientedScreenSize(1080, 1920, 2))
+        assertEquals(1920 to 1080, orientedScreenSize(1080, 1920, 3))
+    }
+
     private fun node(
         text: String = "",
         desc: String = "",

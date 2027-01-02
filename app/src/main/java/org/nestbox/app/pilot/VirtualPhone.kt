@@ -9,7 +9,9 @@ import android.graphics.BitmapFactory
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import org.nestbox.app.GuestFiles
 import org.nestbox.app.GuestShell
+import org.nestbox.app.Library
 import org.nestbox.app.Vm
 import java.io.File
 import java.util.Locale
@@ -82,6 +84,26 @@ private val APP_NAME_KEY_SEPARATORS = Regex("[\\s_-]+")
 internal fun singleLine(raw: String): String = WHITESPACE.replace(raw, " ").trim()
 
 internal fun compactLabel(raw: String): String = singleLine(raw).take(80)
+
+/** Swap width/height for Android rotations 1/3; use as-is for 0/2. */
+internal fun orientedScreenSize(width: Int, height: Int, rotation: Int): Pair<Int, Int> =
+    if (rotation == 1 || rotation == 3) height to width else width to height
+
+/**
+ * Accessibility dumps of dialogs and popups may describe only that window's
+ * bounds. Tool coordinates are always in full guest-display space, so replace
+ * the parsed window size with the container's physical display size while
+ * keeping the parsed nodes untouched.
+ */
+internal fun screenWithPhysicalDisplaySize(
+    screen: UiScreen,
+    physicalWidth: Int,
+    physicalHeight: Int,
+): UiScreen {
+    if (physicalWidth <= 0 || physicalHeight <= 0) return screen
+    if (screen.width == physicalWidth && screen.height == physicalHeight) return screen
+    return screen.copy(width = physicalWidth, height = physicalHeight)
+}
 
 internal fun unescapeXml(value: String): String {
     if ('&' !in value) return value
@@ -850,6 +872,47 @@ internal class VirtualPhone(
         })
     }
 
+    /** Raw drag used only by recorded workflow steps; coordinates are already validated/scaled. */
+    internal fun swipePath(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int): String {
+        (readyCheck ?: { ensureReady() })()
+        val screen = if (screenLoader != null) screenLoader.invoke() else loadScreen()
+        if (
+            x1 !in 0 until screen.width || y1 !in 0 until screen.height ||
+            x2 !in 0 until screen.width || y2 !in 0 until screen.height
+        ) {
+            return phoneJson(false, "滑动坐标超出虚拟手机屏幕范围 ${screen.width}x${screen.height}。")
+        }
+        val duration = durationMs.coerceIn(50, 5000)
+        val result = guest(
+            listOf("/system/bin/sh", "-c", "input swipe $x1 $y1 $x2 $y2 $duration"),
+            15,
+        )
+        if (commandFailed(result)) {
+            return phoneJson(false, "滑动失败：${outputSummary(result.output)}")
+        }
+        Thread.sleep(300)
+        val foreground = foregroundApp()
+        return phoneJson(true, "已在虚拟手机上滑动。", {
+            put("x1", x1)
+            put("y1", y1)
+            put("x2", x2)
+            put("y2", y2)
+            put("duration_ms", duration)
+            if (foreground != null) put("foreground", foreground.toString())
+        })
+    }
+
+    /** Current guest display size without running OCR; used to scale recorded coordinates. */
+    internal fun currentScreenSize(): Pair<Int, Int>? {
+        if (screenLoader == null) physicalScreenSize()?.let { return it }
+        return try {
+            val screen = if (screenLoader != null) screenLoader.invoke() else loadScreen()
+            screen.width to screen.height
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     fun inputText(text: String, append: Boolean = false): String {
         ensureReady()
         val normalizedText = text.replace("\r\n", "\n").replace('\r', '\n')
@@ -1271,10 +1334,26 @@ internal class VirtualPhone(
         val result = guest(listOf("/system/bin/sh", "-c", command), timeoutSeconds)
         val start = result.output.indexOf("<hierarchy")
         if (start >= 0) {
-            parseUiScreen(result.output.substring(start))?.let { return it to "" }
+            parseUiScreen(result.output.substring(start))?.let {
+                return withPhysicalDisplaySize(it) to ""
+            }
             return null to "$failurePrefix：界面层级为空"
         }
         return null to "$failurePrefix：${outputSummary(result.output)}"
+    }
+
+    private fun physicalScreenSize(): Pair<Int, Int>? {
+        val configured = Library.screen(Vm.containerDir(appContext, containerId))
+        if (!configured.isValid) return null
+        val rotation = runCatching {
+            GuestFiles.rotationFile(appContext, containerId).readText().trim().toInt()
+        }.getOrDefault(0).coerceIn(0, 3)
+        return orientedScreenSize(configured.width, configured.height, rotation)
+    }
+
+    private fun withPhysicalDisplaySize(screen: UiScreen): UiScreen {
+        val (width, height) = physicalScreenSize() ?: return screen
+        return screenWithPhysicalDisplaySize(screen, width, height)
     }
 
     /**
