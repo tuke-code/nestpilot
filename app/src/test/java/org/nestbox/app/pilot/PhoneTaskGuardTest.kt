@@ -134,6 +134,35 @@ class PhoneTaskGuardTest {
     }
 
     @Test
+    fun visualOcrElementsParticipateInScreenChanges() {
+        val journal = PhoneActionJournal()
+        var ocrLabel = "确认"
+        val guard = PhoneTaskGuard(screenProbe = { visualScreenJson(ocrLabel) }, journal = journal)
+        val result = guard.execute("tap", """{"x":10,"y":20}""") {
+            ocrLabel = "完成"
+            okJson("已点击屏幕坐标 (10, 20)。")
+        }
+        assertTrue(JSONObject(result).getBoolean("screen_changed"))
+        val entry = journal.snapshot().single()
+        assertTrue(entry.beforeScreen.orEmpty().contains("确认"))
+        assertTrue(entry.afterScreen.orEmpty().contains("完成"))
+    }
+
+    @Test
+    fun visualReadArgumentsAreRecordedAndUpdateThePreview() {
+        val journal = PhoneActionJournal()
+        val guard = PhoneTaskGuard(screenProbe = { null }, journal = journal)
+        val result = guard.execute("read_screen", """{"visual":true}""") {
+            visualScreenJson("首页")
+        }
+        assertTrue(JSONObject(result).getBoolean("ok"))
+        val entry = journal.snapshot().single()
+        assertEquals("读取屏幕（含截图 OCR）", entry.label)
+        assertEquals("visual=true", entry.arguments)
+        assertTrue(entry.afterScreen.orEmpty().contains("首页"))
+    }
+
+    @Test
     fun inputTextArgumentsAreMaskedInTheJournal() {
         val journal = PhoneActionJournal()
         var screen = "Form"
@@ -159,6 +188,14 @@ class PhoneTaskGuardTest {
             .put("elements", elements)
             .toString()
     }
+
+    private fun visualScreenJson(ocrLabel: String): String =
+        JSONObject()
+            .put("ok", true)
+            .put("app", "com.example.app")
+            .put("elements", JSONArray().put("\"相同\" @(10,30) 可点"))
+            .put("visual_elements", JSONArray().put("\"$ocrLabel\" @(20,40)"))
+            .toString()
 
     private fun okJson(message: String): String =
         JSONObject().put("ok", true).put("message", message).toString()

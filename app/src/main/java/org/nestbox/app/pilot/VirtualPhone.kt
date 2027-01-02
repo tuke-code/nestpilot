@@ -5,6 +5,8 @@
 package org.nestbox.app.pilot
 
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import org.nestbox.app.GuestShell
@@ -59,6 +61,8 @@ private const val SETTINGS_PACKAGE = "com.android.settings"
 private const val MAX_UI_ELEMENTS = 28
 private const val MAX_READY_WAIT_SECONDS = 25L
 private const val MAX_INPUT_TEXT_CHARS = 8000
+private const val OCR_SCREENSHOT_TIMEOUT_SECONDS = 20L
+private const val OCR_LOG_TAG = "NestPilotOcr"
 private val PERMISSION_PROMPT_PACKAGES = setOf(
     "com.android.permissioncontroller",
     "com.google.android.permissioncontroller",
@@ -469,6 +473,7 @@ internal class VirtualPhone(
     private val readyCheck: (() -> Unit)? = null,
     private val screenLoader: (() -> UiScreen)? = null,
     private val tapInput: ((Int, Int, Boolean) -> Unit)? = null,
+    private val ocrLoader: (() -> OcrCapture?)? = null,
 ) {
     private val appContext = context.applicationContext
     private var thirdPartyLabelCache: List<InstalledAppLabels>? = null
@@ -620,17 +625,89 @@ internal class VirtualPhone(
         })
     }
 
-    fun readScreen(): String {
-        ensureReady()
-        val screen = loadScreen()
-        val elements = screenElements(screen)
-        val array = JSONArray()
-        elements.forEach { array.put(it) }
-        return phoneJson(true, "读取到当前虚拟手机界面。", {
-            put("app", screen.packageName)
-            put("screen", "${screen.width}x${screen.height}")
-            put("elements", array)
-            if (elements.size >= MAX_UI_ELEMENTS) put("note", "可见元素较多，列表已截断。")
+    /**
+     * Reads the current guest screen. Accessibility remains the default; when
+     * it has no text elements, when it fails, or when [visual] is requested,
+     * a guest screenshot is recognized locally with ML Kit as a fallback.
+     */
+    fun readScreen(visual: Boolean = false): String {
+        (readyCheck ?: { ensureReady() })()
+        var screen: UiScreen? = null
+        var loadError: String? = null
+        if (screenLoader != null) {
+            screen = screenLoader.invoke()
+        } else {
+            try {
+                screen = loadScreen()
+            } catch (e: PhoneToolException) {
+                loadError = e.message
+            }
+        }
+        val accessibilityElements = screen?.let { screenElements(it) }.orEmpty()
+        val canUseOcr = screenLoader == null || ocrLoader != null
+        val visualOcr = visual && canUseOcr
+        val needsOcr = canUseOcr && (visual || accessibilityElements.isEmpty())
+        val ocr = if (needsOcr) captureOcr() else null
+        val ocrLines = ocr?.lines.orEmpty()
+        val ocrElements = formatOcrElements(ocrLines)
+        if (screen == null && !canUseOcr) {
+            throw PhoneToolException(loadError ?: "无法读取虚拟手机当前界面。")
+        }
+        if (screen == null && ocrElements.isEmpty()) {
+            throw PhoneToolException(
+                (loadError ?: "无法读取虚拟手机当前界面。") +
+                    "截图 OCR 也没有识别到文字（可能正在动画、黑屏或锁屏）。",
+            )
+        }
+
+        val app = screen?.packageName?.takeIf { it.isNotBlank() }
+            ?: foregroundApp()?.packageName.orEmpty()
+        val width = screen?.width ?: ocr?.width ?: 0
+        val height = screen?.height ?: ocr?.height ?: 0
+        val usingOcrElements = accessibilityElements.isEmpty() && ocrElements.isNotEmpty()
+        val primary = if (usingOcrElements) ocrElements else accessibilityElements
+        val visualElements = if (
+            visualOcr && accessibilityElements.isNotEmpty() && ocrElements.isNotEmpty()
+        ) {
+            ocrElements
+        } else {
+            emptyList()
+        }
+
+        val notes = ArrayList<String>()
+        if (primary.size >= MAX_UI_ELEMENTS) notes += "可见元素较多，列表已截断。"
+        if (ocrElements.isNotEmpty() && ocrLines.size > ocrElements.size) {
+            notes += "OCR 文字较多，列表已截断。"
+        }
+        if (accessibilityElements.isEmpty() && ocrElements.isEmpty() && canUseOcr) {
+            notes += "无障碍和截图 OCR 都没有识别到文字。"
+        }
+        if (visualOcr && ocrElements.isEmpty()) notes += "截图 OCR 没有识别到文字。"
+        when {
+            screen == null -> notes += "无障碍读取失败，以下内容来自截图 OCR。"
+            usingOcrElements -> notes += "无障碍没有可用文字元素，以下内容来自截图 OCR。"
+        }
+        when {
+            visualElements.isNotEmpty() ->
+                notes += "visual_elements 是截图 OCR 文字，其余来自无障碍；可按坐标用 tap 点击。"
+            usingOcrElements -> notes += "这些 OCR 元素可用 tap_text 查找，或用 tap 按坐标点击。"
+        }
+
+        val message = when {
+            screen == null -> "无障碍读取失败，已通过截图 OCR 读取当前界面。"
+            visualOcr -> "读取到当前虚拟手机界面（含截图 OCR）。"
+            usingOcrElements -> "读取到当前虚拟手机界面（截图 OCR）。"
+            else -> "读取到当前虚拟手机界面。"
+        }
+        return phoneJson(true, message, {
+            if (app.isNotBlank()) put("app", app)
+            if (width > 0 && height > 0) put("screen", "${width}x${height}")
+            put("elements", JSONArray(primary))
+            if (visualElements.isNotEmpty()) put("visual_elements", JSONArray(visualElements))
+            if (ocr != null) put("ocr", true)
+            if (usingOcrElements) put("elements_source", "ocr")
+            if (visualElements.isNotEmpty()) put("elements_source", "accessibility")
+            if (notes.isNotEmpty()) put("note", notes.joinToString(" "))
         })
     }
 
@@ -638,15 +715,58 @@ internal class VirtualPhone(
         (readyCheck ?: { ensureReady() })()
         val query = singleLine(text)
         if (query.isEmpty()) return phoneJson(false, "缺少要点击的文字。")
-        val screen = if (screenLoader != null) screenLoader.invoke() else loadScreen()
-        val node = findTapNode(screen, query)
-            ?: return phoneJson(false, "没有找到文字「${compactLabel(query)}」。", {
+        var screen: UiScreen? = null
+        var screenError: PhoneToolException? = null
+        if (screenLoader != null) {
+            screen = screenLoader.invoke()
+        } else {
+            try {
+                screen = loadScreen()
+            } catch (e: PhoneToolException) {
+                screenError = e
+            }
+        }
+        var node = screen?.let { findTapNode(it, query) }
+        var usedOcr = false
+        var ocrCapture: OcrCapture? = null
+        if (node == null && (screenLoader == null || ocrLoader != null)) {
+            // WebViews, canvases and games often omit labels from the
+            // accessibility tree, so look for the same text in screenshot OCR.
+            ocrCapture = captureOcr()
+            val capture = ocrCapture
+            if (capture != null && capture.lines.isNotEmpty()) {
+                val app = screen?.packageName?.takeIf { it.isNotBlank() }
+                    ?: foregroundApp()?.packageName.orEmpty()
+                val ocrUi = ocrScreen(capture.lines, app, capture.width, capture.height)
+                val ocrNode = findTapNode(ocrUi, query)
+                if (ocrNode != null) {
+                    screen = ocrUi
+                    node = ocrNode
+                    usedOcr = true
+                } else if (screen == null) {
+                    screen = ocrUi
+                }
+            }
+        }
+        if (node == null) {
+            if (screen == null) {
+                throw screenError ?: PhoneToolException("无法读取虚拟手机当前界面。")
+            }
+            val missing = if (screenError != null) {
+                "无障碍读取失败，截图 OCR 也没有找到文字「${compactLabel(query)}」。"
+            } else {
+                "没有找到文字「${compactLabel(query)}」。"
+            }
+            return phoneJson(false, missing, {
                 put("visible", JSONArray(visibleLabels(screen)))
+                if (ocrCapture?.lines?.isNotEmpty() == true) put("ocr", true)
             })
-        val risk = assessTapRisk(node.label, screen)
+        }
+        val targetScreen = screen ?: throw PhoneToolException("无法读取虚拟手机当前界面。")
+        val risk = assessTapRisk(node.label, targetScreen)
         if (risk != null) {
             val denied = requireConfirmationOrDeny(
-                riskConfirmationMessage(risk, screen.packageName, label = node.label),
+                riskConfirmationMessage(risk, targetScreen.packageName, label = node.label),
                 risk.kind.code,
             )
             if (denied != null) return phoneJson(false, denied)
@@ -674,6 +794,7 @@ internal class VirtualPhone(
             put("y", node.centerY)
             if (longPress) put("long_press", true)
             if (foreground != null) put("foreground", foreground.toString())
+            if (usedOcr) put("source", "ocr")
         })
     }
 
@@ -1091,6 +1212,55 @@ internal class VirtualPhone(
         if (stock != null) return stock
         val detail = listOf(fastDetail, stockDetail).filter { it.isNotBlank() }.joinToString("；")
         throw PhoneToolException("无法读取虚拟手机当前界面（可能正在动画、黑屏或锁屏）。${detail.ifEmpty { "没有返回错误信息。" }}")
+    }
+
+    /**
+     * Captures the guest display with its own `screencap` and recognizes text
+     * locally. The PNG lives under the shared container root only while OCR
+     * runs and is always removed. Returns null when capture or OCR has no
+     * usable text; the caller keeps the accessibility error then.
+     */
+    private fun captureOcr(): OcrCapture? {
+        if (ocrLoader != null) {
+            return try {
+                ocrLoader.invoke()
+            } catch (t: Throwable) {
+                Log.w(OCR_LOG_TAG, "OCR loader failed: ${t.javaClass.simpleName}: ${t.message}")
+                null
+            }
+        }
+        if (screenLoader != null) return null
+        val name = ".nestpilot-ocr-${System.nanoTime()}.png"
+        val guestPath = "/data/local/tmp/$name"
+        val hostFile = File(Vm.containerDir(appContext, containerId), "root/data/local/tmp/$name")
+        return try {
+            hostFile.delete()
+            val result = guest(
+                listOf("/system/bin/screencap", "-p", guestPath),
+                OCR_SCREENSHOT_TIMEOUT_SECONDS,
+            )
+            if (commandFailed(result) || !hostFile.isFile || hostFile.length() == 0L) {
+                Log.w(OCR_LOG_TAG, "screencap failed: ${outputSummary(result.output)}")
+                null
+            } else {
+                val bitmap = BitmapFactory.decodeFile(hostFile.path)
+                if (bitmap == null) {
+                    Log.w(OCR_LOG_TAG, "screencap could not be decoded (${hostFile.length()} bytes)")
+                    null
+                } else {
+                    try {
+                        OcrCapture(ScreenOcr.recognize(bitmap), bitmap.width, bitmap.height)
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(OCR_LOG_TAG, "Screen OCR failed: ${t.javaClass.simpleName}: ${t.message}")
+            null
+        } finally {
+            hostFile.delete()
+        }
     }
 
     private fun runScreenDump(

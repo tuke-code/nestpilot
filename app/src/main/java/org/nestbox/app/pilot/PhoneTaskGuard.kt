@@ -217,18 +217,28 @@ internal class PhoneTaskGuard(
         if (raw.isNullOrBlank()) return null
         val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
         if (!obj.optBoolean("ok", true)) return null
-        val elements = obj.optJSONArray("elements") ?: return null
-        if (elements.length() == 0) return null
+        val elements = obj.optJSONArray("elements")
+        val visual = obj.optJSONArray("visual_elements")
+        val sources = listOfNotNull(elements, visual)
+        if (sources.all { it.length() == 0 }) return null
         val app = obj.optString("app").ifBlank { "unknown" }
         val previews = ArrayList<String>()
-        for (i in 0 until elements.length()) {
-            val rawElement = elements.optString(i).trim()
-            if (rawElement.isEmpty()) continue
-            val visible = rawElement.replace(COORDINATES, "").trim()
-            if (visible.isNotEmpty() && previews.size < 5) previews += visible
+        for (source in sources) {
+            for (i in 0 until source.length()) {
+                if (previews.size >= 5) break
+                val rawElement = source.optString(i).trim()
+                if (rawElement.isEmpty()) continue
+                val visible = rawElement.replace(COORDINATES, "").trim()
+                if (visible.isNotEmpty()) previews += visible
+            }
+        }
+        val signature = buildString {
+            append(app).append('|')
+            if (elements != null) append(elements.toString())
+            if (visual != null) append('|').append(visual.toString())
         }
         return ScreenState(
-            signature = app + "|" + elements.toString(),
+            signature = signature,
             preview = (app + "：" + previews.joinToString(" | ")).take(220),
         )
     }
@@ -239,7 +249,7 @@ internal class PhoneTaskGuard(
         return when (name) {
             "open_app" -> "打开应用 ${cleanLabel(obj?.optString("app").orEmpty())}"
             "close_app" -> "关闭应用"
-            "read_screen" -> "读取屏幕"
+            "read_screen" -> if (obj?.optBoolean("visual") == true) "读取屏幕（含截图 OCR）" else "读取屏幕"
             "tap_text" -> "点击「${cleanLabel(obj?.optString("text").orEmpty())}」"
             "tap" -> "点击屏幕 (${obj?.optInt("x") ?: 0}, ${obj?.optInt("y") ?: 0})"
             "swipe" -> "滑动屏幕"
@@ -267,7 +277,7 @@ internal class PhoneTaskGuard(
                 "text=•••• (${text.length} chars)$append"
             }
             "open_settings" -> "section=${obj.optString("section")}"
-            "read_screen" -> ""
+            "read_screen" -> if (obj.optBoolean("visual")) "visual=true" else ""
             else -> args
         }.take(ARGUMENT_LIMIT)
     }

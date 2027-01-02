@@ -761,6 +761,51 @@ User-facing notes are in `docs/releases/1.0.13.md`.
   `nbox-14-arm64` in ROM management and the 489 MB ROM, ships publicly for
   the first time with this release.
 
+### Unreleased after 1.0.13 (OCR screen fallback)
+
+`versionName`/`versionCode` stay 1.0.13; no release is created for this
+incremental work.
+
+- **Screenshot OCR.** `read_screen` takes an optional `visual=true` parameter.
+  Accessibility remains the default and is still tried first. When it returns
+  no text elements, fails, or `visual=true` is passed, the phone agent captures
+  the guest display with `/system/bin/screencap` and runs bundled, on-device
+  ML Kit OCR (`com.google.mlkit:text-recognition-chinese:16.0.1`; the bundled
+  model reads Chinese and mixed Latin text). OCR lines are cleaned, deduplicated
+  and capped at 20 for the model, with tap-center coordinates. A visual read
+  returns both `elements` (accessibility) and `visual_elements` (OCR); when
+  accessibility is empty or failed, OCR lines become `elements`, with `ocr=true`
+  and `elements_source=ocr`. The temporary PNG under the container's
+  `/data/local/tmp` is deleted after recognition, and no screenshot is uploaded
+  to a cloud service.
+- **tap_text fallback.** When the accessibility tree has no matching label,
+  `tap_text` takes a fresh screenshot and retries against OCR text. It uses the
+  same risk confirmation path and reports `source=ocr` on success.
+- **Guard and prompts.** `PhoneTaskGuard` includes `visual_elements` in the
+  screen signature/preview and records `visual=true` in action arguments. The
+  shared phone-agent system prompt and tool descriptions explain when to use
+  `visual=true`. The in-app prototype copy (Chinese/English) now mentions local
+  screenshot OCR.
+- **Dependency and licence.** ML Kit Text Recognition v2 is proprietary Google
+  software, not an open-source library. It is bundled in the APK and credited
+  in `CREDITS.md` under Google's ML Kit and Google APIs terms. It runs locally;
+  no screenshot is sent by this fallback to a cloud OCR service.
+- **Tests and device verification.** The JVM suite has 280 passing tests,
+  including new OCR cleanup/formatting/lookup tests and guard tests for visual
+  elements. On the SM-F926N with the debug build:
+  - A synthetic 1080x720 bitmap produced `设置 | WLAN 无线网络 | 保存 Save | 2027 01 02`
+    (four lines).
+  - A fake-accessibility + fake-OCR probe returned both element arrays from
+    `read_screen(visual=true)` and `tap_text("截图按钮")` tapped (200,330) with
+    `source=ocr`.
+  - Android 14 `android-14-nestbox` Settings returned accessibility plus 14 OCR
+    lines, including `Settings`, `Search settings`, `Network & internet`, `Apps`
+    and `Battery`, with `ocr=true`.
+  - Android 13 `android-13-nestbox` launcher returned three OCR lines (time,
+    `Google`, `图库`) alongside accessibility labels.
+  - Debug-only `TestProbeActivity` (not in release builds) carries the probes;
+    both virtual phones were left running.
+
 ## Kept from Nestbox
 
 The virtual-phone engine and its supporting modules are retained: the

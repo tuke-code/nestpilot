@@ -165,6 +165,10 @@ dependencies {
     // Official on-device inference runtime for the LiteRT-LM models offered
     // in the local-model screen. Apache-2.0; see CREDITS.md.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    // On-device OCR for the phone agent's screenshot fallback. The bundled
+    // Chinese model reads Chinese and Latin text without a Google account or
+    // network; see CREDITS.md.
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     // Wireless debugging pairing (phone check): libadb from the pinned source

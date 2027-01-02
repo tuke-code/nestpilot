@@ -408,6 +408,12 @@ class VirtualPhoneToolsTest {
                 .getJSONObject("properties")
                 .has("app"),
         )
+        assertTrue(
+            JSONObject(READ_SCREEN_TOOL_JSON)
+                .getJSONObject("parameters")
+                .getJSONObject("properties")
+                .has("visual"),
+        )
     }
 
     @Test

@@ -40,7 +40,7 @@ The agent opened NetEase Cloud Music (网易云音乐) inside the Android 13 vir
 
 ## Features
 
-- **Real phone operation.** Supported local and cloud models can call phone tools: `open_app`, `close_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text`, `press`, `open_settings`, `set_task_plan` and `vm_power`. Screens are read through the virtual phone’s accessibility hierarchy, not from the preview image.
+- **Real phone operation.** Supported local and cloud models can call phone tools: `open_app`, `close_app`, `read_screen`, `tap_text`, `tap`, `swipe`, `input_text`, `press`, `open_settings`, `set_task_plan` and `vm_power`. Screens are read through the virtual phone’s accessibility hierarchy; when it has no usable text or fails, or when a visual read is requested, a guest screenshot is recognized on-device with bundled ML Kit OCR. `tap_text` also falls back to OCR for labels missing from the accessibility tree, under the same risk checks. Screenshots stay on the host phone and are never sent to a cloud model by this fallback.
 - **Visible plan and progress.** While a task runs, an inline task card shows the model’s steps, the current action and a progress bar. The card is part of the conversation and scrolls with it.
 - **Pause, cancel and continue.** Tapping **Take over** pauses the agent while you use the phone; returning resumes it. Tasks can be cancelled and later continued from their last completed step. Stopping the target virtual phone also cancels its task.
 - **Task guardrails.** Phone actions compare the accessibility screen before and after; repeated identical calls, repeated failures and actions that leave the screen unchanged pause the task instead of running forever. A paused checkpoint card shows the saved plan and completed-action count with a one-tap **Continue task** button. Empty replies from the selected model are retried once automatically; a second empty reply pauses with a clear error.
@@ -122,6 +122,7 @@ Jiqiao is based on **Nestbox by BrainCluster and contributors**. The upstream ru
 
 - New Jiqiao code: **GPL-3.0-or-later**. See [LICENSE](LICENSE) and [CREDITS.md](CREDITS.md).
 - Local inference uses the Apache-2.0 LiteRT-LM runtime; model sources, pinned revisions and licences are in [docs/LOCAL-MODELS.md](docs/LOCAL-MODELS.md).
+- On-device OCR uses the proprietary Google ML Kit Text Recognition v2 bundled with the app; it runs locally and its terms are noted in [CREDITS.md](CREDITS.md).
 - Cloud provider request shapes and key storage are in [docs/CLOUD-PROVIDERS.md](docs/CLOUD-PROVIDERS.md).
 - The list of modifications from upstream Nestbox is in [docs/CHANGES-FROM-NESTBOX.md](docs/CHANGES-FROM-NESTBOX.md).
 - Upstream project: [BrainCluster/nestbox](https://github.com/BrainCluster/nestbox).

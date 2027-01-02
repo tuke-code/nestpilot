@@ -25,11 +25,11 @@ internal val CLOSE_APP_TOOL_JSON = """
 """.trim()
 
 internal val READ_SCREEN_TOOL_JSON = """
-{"name":"read_screen","description":"读取虚拟手机当前屏幕的应用包名、屏幕大小和可见文字元素（带中心坐标）。操作前或不确定界面时调用。","parameters":{"type":"object","properties":{}}}
+{"name":"read_screen","description":"读取虚拟手机当前屏幕的应用包名、屏幕大小和可见文字元素（带中心坐标）。默认读取无障碍；元素为空或读取失败时会自动用本机截图 OCR。传 visual=true 可额外返回截图 OCR 文字 visual_elements。操作前或不确定界面时调用。","parameters":{"type":"object","properties":{"visual":{"type":"boolean","description":"可选；true 时额外用本机 OCR 读取当前截图，结果在 visual_elements"}}}}
 """.trim()
 
 internal val TAP_TEXT_TOOL_JSON = """
-{"name":"tap_text","description":"点击虚拟手机当前屏幕上文字或无障碍描述匹配的元素。优先于 tap 使用；找不到时会返回当前可见文字。","parameters":{"type":"object","properties":{"text":{"type":"string","description":"要点击的可见文字或描述，例如 WLAN"},"long_press":{"type":"boolean","description":"可选；true 表示长按而不是轻点"}},"required":["text"]}}
+{"name":"tap_text","description":"点击虚拟手机当前屏幕上文字或无障碍描述匹配的元素。优先于 tap 使用；无障碍找不到时会再用本机截图 OCR 查找，仍找不到时返回当前可见文字。","parameters":{"type":"object","properties":{"text":{"type":"string","description":"要点击的可见文字或描述，例如 WLAN"},"long_press":{"type":"boolean","description":"可选；true 表示长按而不是轻点"}},"required":["text"]}}
 """.trim()
 
 internal val TAP_TOOL_JSON = """
@@ -89,9 +89,10 @@ internal object PhoneTools {
             onProgress("正在操作虚拟手机：关闭应用")
             phone.closeApp(app)
         },
-        PhoneToolSpec(READ_SCREEN_TOOL_JSON) { phone, _, onProgress ->
-            onProgress("正在读取虚拟手机界面")
-            phone.readScreen()
+        PhoneToolSpec(READ_SCREEN_TOOL_JSON) { phone, params, onProgress ->
+            val visual = params.booleanArg("visual")
+            onProgress(if (visual) "正在读取虚拟手机界面（含截图 OCR）" else "正在读取虚拟手机界面")
+            phone.readScreen(visual)
         },
         PhoneToolSpec(TAP_TEXT_TOOL_JSON) { phone, params, onProgress ->
             val text = params.textArg("text", "label", "target", "query")

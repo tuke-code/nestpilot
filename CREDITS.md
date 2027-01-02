@@ -31,6 +31,13 @@
   Android runtime artifact `com.google.ai.edge.litertlm:litertlm-android:0.21.0`
   from Google Maven for the local-model trial screen, together with its
   transitive LiteRT dependencies.
+- **ML Kit Text Recognition v2 (Chinese bundled model)** — Google; proprietary,
+  subject to the [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms)
+  and [Google APIs Terms of Service](https://developers.google.com/terms).
+  NestPilot bundles `com.google.mlkit:text-recognition-chinese:16.0.1` and its
+  transitive ML Kit / Google Play Services Tasks libraries as an on-device OCR
+  fallback. Screenshots are passed to the bundled recognizer on the host phone
+  and are not sent by NestPilot to a cloud OCR service.
 - **Local model weights** are downloaded by the user at runtime, never
   bundled in this repository or the APK. The first catalogue pins these public
   Hugging Face LiteRT-LM repositories:

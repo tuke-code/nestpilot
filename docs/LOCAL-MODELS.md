@@ -176,10 +176,19 @@ labels, content descriptions and tap centers using a bundled no-idle
 UIAutomator helper, with stock `uiautomator dump` as fallback. The stock
 command waits for the UI to go idle and fails on continuously animated screens
 (including NetEase Cloud Music); the helper reads the root directly and
-briefly retries a temporarily null root during transitions. `tap_text` ranks
-exact, clickable, enabled and then text-versus-description matches before
-tapping, so clickable containers win over their child labels; text and
-coordinate taps accept an optional long-press flag.
+briefly retries a temporarily null root during transitions. When the
+accessibility tree has no text elements or fails, or when `visual=true` is
+passed, `read_screen` captures a guest screenshot with `/system/bin/screencap`
+and runs bundled, on-device ML Kit OCR (Chinese plus mixed Latin text). It
+returns up to 20 OCR lines with tap centers: `visual_elements` alongside
+accessibility elements for a visual read, or `elements` with `ocr=true` when
+accessibility is empty or failed. The temporary PNG is deleted after OCR and
+is never sent to a cloud model. `tap_text` also retries against a fresh OCR
+read when accessibility has no match, keeping the same risk confirmation
+path. `tap_text` ranks exact, clickable, enabled and then
+text-versus-description matches before tapping, so clickable containers win
+over their child labels; text and coordinate taps accept an optional
+long-press flag.
 `input_text` requires a focused EditText, replaces its content by default
 (`append=true` appends), types short printable ASCII directly and pastes longer,
 multiline or non-ASCII text (Chinese, other scripts, emoji) through the guest
@@ -204,10 +213,10 @@ cancel/back/backgrounding/timeout deny it. This detector is best-effort and
 cannot see unlabeled custom-drawn controls. Cloud endpoints use the same tools
 through `CloudAgent` and native function calling (see
 [CLOUD-PROVIDERS.md](CLOUD-PROVIDERS.md)); a cloud relay that rejects tools
-falls back to plain text chat with a notice. There is no stop button, no
-general confirmation for other destructive actions, and no screenshot/vision
-fallback; those limits and the app-level behaviour are listed in the README
-and the change log.
+falls back to plain text chat with a notice. There is no general confirmation
+for other destructive actions. Screenshot pixels are never sent to a cloud
+model by the OCR fallback: OCR runs locally and only text is returned to the
+agent. Other app-level behaviour is listed in the README and the change log.
 
 Each assistant reply records total elapsed time (including the model load for
 that turn). When LiteRT-LM reports `plain_steps` / `mtp_emitted_tokens` in its
